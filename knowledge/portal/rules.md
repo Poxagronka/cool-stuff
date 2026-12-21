@@ -315,3 +315,12 @@ retry coming. `_shape()` now skips a file it cannot stat, the same way `parse()`
 directly above it swallows `OSError` on purpose. The failure is in the safe
 direction: a missed file makes the shape come out smaller than the truth, which
 is a difference, and a difference is what makes the next check reload.
+
+**R20.** Boards live in the database keyed by url, the same as hidden (R18):
+the notes never learn of them. A pin is resolved through `Index.by_url`, which
+holds the visible cards only, so a hidden card never shows on a board page, a
+shared board or a cover. The pin row stays, so unhiding brings the card back.
+A url that has no visible card cannot be pinned at all. Every board mutation
+names the owner inside the sql (`WHERE id = ? AND owner = ?`): the board id is
+whatever the browser sent, and the menu that draws only your own boards is not
+the check.

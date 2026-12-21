@@ -43,3 +43,11 @@ HIDE_ICON = (
 ICON_LINK = '<link rel="icon" type="image/svg+xml" href="/favicon.svg">'
 
 NAME = "cool stuff"
+
+# the save control on every card: a bookmark, the shape every board app uses
+SAVE_ICON = (
+    '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" '
+    'fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">'
+    '<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>'
+    "</svg>"
+)

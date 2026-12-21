@@ -215,6 +215,9 @@ class Index:
         self.root = root
         self.hidden = frozenset(hidden)
         self.items: list[Item] = []
+        # the visible notes by url: boards and likes resolve through this and
+        # nothing else, so a hidden card can never surface on one of them
+        self.by_url: dict[str, Item] = {}
         # the hidden notes, parsed and set aside: the profile page lists them
         # by title, and only the vault knows what a url is called
         self.buried: list[Item] = []
@@ -275,6 +278,7 @@ class Index:
         found.sort(key=lambda i: i.shared_at, reverse=True)
         buried.sort(key=lambda i: i.shared_at, reverse=True)
         self.items = found
+        self.by_url = {item.url: item for item in found}
         self.buried = buried
         terms = Terms()
         for item in found:

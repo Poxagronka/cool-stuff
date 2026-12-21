@@ -1,6 +1,8 @@
 """The public page. One file, no build step, no framework."""
 
-from . import brand, graph, sheet
+import html
+
+from . import authweb, brand, graph, sheet
 
 _PAGE = """<!doctype html>
 <html lang="en">
@@ -61,6 +63,7 @@ _PAGE = """<!doctype html>
     transition: color .18s var(--ease);
   }
   .who:hover { color: var(--text); }
+  .who ~ .who { margin-left: 0; }
 
   .field { position: relative; padding-bottom: 16px; }
   .field input {
@@ -242,6 +245,37 @@ _PAGE = """<!doctype html>
     font-variant-numeric: tabular-nums;
   }
   .meta s { text-decoration: none; opacity: .5; }
+  /* the save control sits at the end of the meta row, so it never moves the
+     text of a card and is always there for the keyboard */
+  .save {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
+    font: inherit; font-size: 11.5px; padding: 3px 8px; border-radius: 6px;
+    color: var(--dim); background: transparent; border: 1px solid var(--line);
+    cursor: pointer; transition: color .16s var(--ease), border-color .16s var(--ease);
+  }
+  .save:hover, .save[aria-expanded="true"] { color: var(--text); border-color: var(--line-hi); }
+  .save:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
+  /* the menu a save opens: the viewer's boards, and a box to name a new one */
+  .pop {
+    position: absolute; z-index: 30; width: 240px; padding: 6px;
+    background: var(--raise); border: 1px solid var(--line-hi); border-radius: 10px;
+    box-shadow: 0 12px 30px rgb(0 0 0 / .45); font-size: 13px;
+  }
+  .plist { max-height: 240px; overflow-y: auto; color: var(--dim); }
+  .prow {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px;
+    font: inherit; color: var(--text); text-align: left; background: none;
+    border: 0; border-radius: 6px; cursor: pointer;
+  }
+  .prow:hover, .prow:focus-visible { background: #1b1b1f; outline: none; }
+  .tick { width: 12px; flex: none; }
+  .pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pnew {
+    width: 100%; margin-top: 6px; padding: 8px 9px; font: inherit; color: var(--text);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 7px; outline: none;
+  }
+  .pnew:focus { border-color: var(--dim); }
+  .psay { color: var(--dim); font-size: 12px; padding: 4px 2px 0; }
 
   .note { color: var(--dim); text-align: center; padding: 90px 0; font-size: 14px; }
   .note b { color: var(--text); font-weight: 500; }
@@ -271,6 +305,7 @@ _PAGE = """<!doctype html>
     <div class="bar">
       <span class="mark">{glyph}cool stuff</span>
       <span class="count" id="count"></span>
+      <a class="who" href="{me_href}">boards</a>
       <a class="who" href="/me">profile</a>
     </div>
     <div class="field">
@@ -293,6 +328,12 @@ _PAGE = """<!doctype html>
 
 <footer>Links from one Telegram chat. Grows on its own.</footer>
 {sheet_markup}
+<div class="pop" id="pop" role="dialog" aria-label="Save to a board" hidden>
+  <div class="plist" id="plist"></div>
+  <input class="pnew" id="pnew" type="text" maxlength="60" autocomplete="off"
+         placeholder="New board, then Enter" aria-label="New board">
+  <div class="psay" id="psay" hidden></div>
+</div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -321,6 +362,8 @@ const shown = new Map();
 // so a flipped flag in a console buys the flipper nothing
 const ADMIN = {admin};
 const HIDE_SVG = `{hide_icon}`;
+
+const SAVE_SVG = `{save_icon}`;
 
 const hideButton = it => ADMIN
   ? `<button type="button" class="hide" data-hide="${esc(it.url)}"
@@ -398,7 +441,10 @@ function card(it, i) {
       ${quote}
       <div class="tagline">${tags}</div>
       ${outlink(it.url, it.domain)}
-      <div class="meta">${esc(it.date)}${by}${kept}${dead}</div>
+      <div class="meta">${esc(it.date)}${by}${kept}${dead}
+        <button type="button" class="save" data-save="${esc(it.url)}"
+          aria-haspopup="dialog" aria-expanded="false"
+          aria-label="Save ${esc(it.title || it.domain)} to a board">${SAVE_SVG}Save</button></div>
     </div></article>`;
 }
 
@@ -534,7 +580,121 @@ async function hideCard(url) {
   Web.pull(filters());
 }
 
+// the save menu. one element for the whole page, moved to whichever card asked.
+// board names are typed by people, so they only ever reach it as textContent
+const Pins = (() => {
+  const pop = $("#pop"), list = $("#plist"), input = $("#pnew"), said = $("#psay");
+  let url = "", anchor = null, mine = 0;
+
+  function say(text) { said.hidden = !text; said.textContent = text || ""; }
+
+  function mark(el, on) {
+    el.setAttribute("aria-pressed", on ? "true" : "false");
+    el.firstChild.textContent = on ? "\u2713" : "";
+  }
+
+  function row(b) {
+    const el = document.createElement("button");
+    el.type = "button"; el.className = "prow"; el.dataset.board = b.id;
+    const tick = document.createElement("span"), name = document.createElement("span");
+    tick.className = "tick"; name.className = "pname"; name.textContent = b.name;
+    el.append(tick, name);
+    mark(el, b.has);
+    return el;
+  }
+
+  function place() {
+    const r = anchor.getBoundingClientRect();
+    pop.style.top = `${r.bottom + scrollY + 6}px`;
+    pop.style.left = `${Math.max(8, Math.min(r.right - 240, innerWidth - 256)) + scrollX}px`;
+  }
+
+  async function open(button) {
+    const again = anchor === button;
+    shut(again);
+    if (again) return;
+    anchor = button; url = button.dataset.save;
+    button.setAttribute("aria-expanded", "true");
+    list.textContent = "Loading your boards\u2026"; input.value = ""; say("");
+    pop.hidden = false; place(); input.focus();
+    // a ticket, like every other request on the page: a slow answer for the
+    // card before must not fill the menu of this one
+    const t = ++mine;
+    let data;
+    try {
+      const r = await fetch("/api/boards?" + new URLSearchParams({ url }));
+      if (!r.ok) throw new Error(r.status);
+      data = await r.json();
+    } catch (err) {
+      if (t === mine) list.textContent = "Could not load your boards.";
+      return;
+    }
+    if (t !== mine) return;
+    list.replaceChildren(...data.map(row));
+    if (!data.length) list.textContent = "No boards yet.";
+  }
+
+  function shut(focus = true) {
+    mine++;
+    if (pop.hidden) return;
+    pop.hidden = true;
+    if (anchor) {
+      anchor.setAttribute("aria-expanded", "false");
+      if (focus) anchor.focus();
+    }
+    anchor = null;
+  }
+
+  async function post(path, body) {
+    try {
+      return await fetch(path, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (err) { return null; }
+  }
+
+  async function toggle(el) {
+    const was = el.getAttribute("aria-pressed") === "true", t = mine;
+    mark(el, !was); say("");
+    const r = await post("/api/pin", { board: Number(el.dataset.board), url });
+    // a late failure belongs to a menu that may since have moved to another card
+    if ((!r || !r.ok) && t === mine) { mark(el, was); say("That did not save. Try again."); }
+  }
+
+  input.addEventListener("keydown", async e => {
+    if (e.key !== "Enter" || !input.value.trim() || input.disabled) return;
+    e.preventDefault();
+    const name = input.value, t = mine;
+    // one create at a time: a second Enter would only come back as a clash
+    input.disabled = true;
+    const r = await post("/api/boards", { name, url });
+    const made = r && r.ok ? await r.json().catch(() => null) : null;
+    input.disabled = false;
+    if (t !== mine) return;
+    input.focus();
+    if (!made) {
+      say(r && r.status === 400
+        ? "That name is taken, or empty." : "Could not reach the server.");
+      return;
+    }
+    if (!list.querySelector(".prow")) list.textContent = "";
+    list.prepend(row(made));
+    input.value = ""; say("");
+  });
+
+  return { open, shut, toggle, get isOpen() { return !pop.hidden; } };
+})();
+
 document.addEventListener("click", e => {
+  // the save menu first: its rows and its button live on top of the card
+  const board = e.target.closest("[data-board]");
+  if (board) { Pins.toggle(board); return; }
+  if (e.target.closest("#pop")) return;
+  const save = e.target.closest("[data-save]");
+  if (save) { e.preventDefault(); Pins.open(save); return; }
+  // a click anywhere else closes the menu and still does what it would have
+  Pins.shut(false);
   const kill = e.target.closest("[data-hide]");
   if (kill) { e.preventDefault(); hideCard(kill.dataset.hide); return; }
   const tag = e.target.closest("[data-tag]");
@@ -583,7 +743,10 @@ $("#more").addEventListener("click", () => load(false));
 
 // "/" focuses the search box, the way every search-first page does it
 addEventListener("keydown", e => {
+  if (e.key === "Escape" && Pins.isOpen) { Pins.shut(); return; }
   if (e.key === "Escape" && Sheet.isOpen) { Sheet.shut(); return; }
+  // a board name can hold a "/", and typing it must not jump to the search box
+  if (Pins.isOpen) return;
   // the search box is behind the panel: sending focus there would step straight
   // out of the modal and past the trap that keeps tab inside it
   if (Sheet.isOpen) return;
@@ -653,6 +816,7 @@ _FILLED = (
     _PAGE.replace("{icon}", brand.ICON_LINK)
     .replace("{glyph}", brand.GLYPH)
     .replace("{hide_icon}", brand.HIDE_ICON)
+    .replace("{save_icon}", brand.SAVE_ICON)
     .replace("{graph_css}", graph.CSS)
     .replace("{graph_markup}", graph.MARKUP)
     .replace("{graph_js}", graph.JS)
@@ -662,15 +826,16 @@ _FILLED = (
 )
 
 
-def page(admin: bool = False) -> str:
+def page(admin: bool = False, name: str = "") -> str:
     """The page as this reader gets it.
 
-    The only thing that differs is whether the hide control is drawn. It is a
-    boolean written into the script rather than a whole second template: the
-    button is one element, and the endpoint behind it is what actually decides
-    who may hide anything.
+    Two things differ: whether the hide control is drawn, and where the link
+    to the reader's own boards goes. The flag is a boolean written into the
+    script rather than a whole second template: the button is one element, and
+    the endpoint behind it is what actually decides who may hide anything.
     """
-    return _FILLED.replace("{admin}", "true" if admin else "false")
+    return (_FILLED.replace("{admin}", "true" if admin else "false")
+            .replace("{me_href}", html.escape(authweb.user_href(name))))
 
 
 # the ordinary reader's page, and what the placeholder test reads
