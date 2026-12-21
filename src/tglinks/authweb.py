@@ -5,6 +5,7 @@ the search javascript.
 """
 
 import html
+from urllib.parse import quote
 
 from . import brand
 
@@ -229,6 +230,7 @@ def profile(account, invites, base: str, error: str = "", said: str = "",
         '<div class="head">'
         f"<h1>{html.escape(account['name'])}</h1>"
         '<a href="/">&larr; back to search</a></div>'
+        f'<p><a href="/u/{quote(account["name"], safe="")}">Your boards</a></p>'
         '<form method="post" action="/me/invite"><button>Create an invite link</button></form>'
         f"{bad}"
         '<div class="sub">invites you sent</div>'

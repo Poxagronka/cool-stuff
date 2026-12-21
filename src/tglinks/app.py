@@ -13,8 +13,8 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Requ
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from . import (
-    accounts, ask, authweb, brand, db, gitvault, hidden, pipeline, portal,
-    saved, translate, urls, vault, web,
+    accounts, ask, authweb, boards, boardweb, brand, db, gitvault, hidden,
+    pipeline, portal, saved, translate, urls, vault, web,
 )
 from .config import (
     DB_PATH, GITHUB_TOKEN, SSH_KEY, TG_BOT_TOKEN, TG_CHAT, VAULT_PATH, VAULT_REPO,
@@ -52,6 +52,7 @@ async def startup() -> None:
     app.state.conn = db.connect(DB_PATH)
     accounts.setup(app.state.conn)
     hidden.setup(app.state.conn)
+    boards.setup(app.state.conn)
     root = Path(VAULT_PATH)
     ssh_cmd = gitvault.install_ssh_key(SSH_KEY)
     if ssh_cmd:
@@ -72,9 +73,10 @@ async def startup() -> None:
     app.state.pull = asyncio.create_task(sweep())
 
 
-# telegram posts here and nobody is logged in for it; the rest of the door is
-# shut, including every api route the page itself calls
-OPEN_PATHS = ("/webhook", "/health", "/join", "/signin", "/favicon.svg")
+# telegram posts here and nobody is logged in for it, and /b/<token> is one
+# public board for whoever holds its link; the rest of the door is shut,
+# including every api route the page itself calls
+OPEN_PATHS = ("/webhook", "/health", "/join", "/signin", "/favicon.svg", "/b")
 
 
 @app.middleware("http")
@@ -257,6 +259,148 @@ async def change_password(request: Request) -> Response:
     ), status_code=400 if trouble else 200)
 
 
+def visible_url(raw) -> str:
+    """The url if a card on the site still carries it, else empty.
+
+    Boards resolve through the visible index only, so a hidden card or a url
+    nobody ever posted cannot be put on one.
+    """
+    url = hidden.clean_url(raw)
+    return url if url in app.state.index.by_url else ""
+
+
+async def json_body(request: Request) -> dict:
+    payload = await request.json()
+    return payload if isinstance(payload, dict) else {}
+
+
+def board_json(row, has: set[int]) -> dict:
+    return {"id": row["id"], "name": row["name"], "public": bool(row["public"]),
+            "count": row["count"], "has": row["id"] in has}
+
+
+@app.get("/api/boards")
+async def my_boards(request: Request, url: str = "") -> list[dict]:
+    """The viewer's boards for the save menu, each saying whether it holds the url."""
+    me = request.state.account["id"]
+    has = boards.holding(app.state.conn, me, url) if url else set()
+    return [board_json(row, has)
+            for row in boards.boards_of(app.state.conn, me, only_public=False)]
+
+
+@app.post("/api/boards")
+async def new_board_api(request: Request) -> dict:
+    """A new private board, with the card already on it when one is given."""
+    me = request.state.account["id"]
+    payload = await json_body(request)
+    row = boards.create(app.state.conn, me, str(payload.get("name") or ""))
+    if row is None:
+        raise HTTPException(status_code=400, detail="that name is taken or empty")
+    url = visible_url(payload.get("url"))
+    if url:
+        boards.toggle_pin(app.state.conn, me, row["id"], url)
+    return {"id": row["id"], "name": row["name"], "public": False,
+            "count": 1 if url else 0, "has": bool(url)}
+
+
+@app.post("/api/pin")
+async def pin_card(request: Request) -> dict:
+    """Put a card on one of your boards, or take it off."""
+    payload = await json_body(request)
+    url = visible_url(payload.get("url"))
+    try:
+        board_id = int(payload.get("board"))
+    except (TypeError, ValueError):
+        board_id = 0
+    has = boards.toggle_pin(
+        app.state.conn, request.state.account["id"], board_id, url) if url else None
+    if has is None:
+        raise HTTPException(status_code=404, detail="no such board or card")
+    return {"has": has}
+
+
+def not_found() -> HTMLResponse:
+    return HTMLResponse(boardweb.missing(), status_code=404)
+
+
+@app.get("/u/{name}", response_class=HTMLResponse)
+async def user_page(name: str, request: Request) -> HTMLResponse:
+    owner = accounts.by_name(app.state.conn, name)
+    if owner is None:
+        return not_found()
+    mine = owner["id"] == request.state.account["id"]
+    return HTMLResponse(boardweb.user_page(
+        app.state.conn, app.state.index.by_url, owner, mine))
+
+
+@app.get("/u/{name}/{board_id}", response_class=HTMLResponse)
+async def board_page(name: str, board_id: int, request: Request) -> HTMLResponse:
+    owner = accounts.by_name(app.state.conn, name)
+    row = boards.board_by_id(app.state.conn, board_id)
+    if owner is None or row is None or row["owner"] != owner["id"]:
+        return not_found()
+    mine = owner["id"] == request.state.account["id"]
+    # a private board is the same 404 as a missing one: its existence is private too
+    if not (mine or row["public"]):
+        return not_found()
+    items = boardweb.visible(boards.pins(app.state.conn, row["id"]), app.state.index.by_url)
+    share = f"{site_root(request)}/b/{row['token']}"
+    return HTMLResponse(boardweb.board_page(row, owner["name"], items, mine, share))
+
+
+@app.get("/b/{token}", response_class=HTMLResponse)
+async def shared_board(token: str) -> HTMLResponse:
+    """The one read path past the door: a public board for whoever has the link."""
+    row = boards.board_by_token(app.state.conn, token)
+    if row is None or not row["public"]:
+        return not_found()
+    owner = accounts.by_id(app.state.conn, row["owner"])
+    items = boardweb.visible(boards.pins(app.state.conn, row["id"]), app.state.index.by_url)
+    return HTMLResponse(boardweb.shared_page(row, owner["name"] if owner else "", items))
+
+
+def own_board(request: Request, board_id: int):
+    """The board if the viewer owns it, else a 404 — the browser's id is not proof."""
+    row = boards.board_by_id(app.state.conn, board_id)
+    if row is None or row["owner"] != request.state.account["id"]:
+        raise HTTPException(status_code=404, detail="no such board")
+    return row
+
+
+def board_href(request: Request, board_id: int) -> str:
+    return f"{boardweb.user_href(request.state.account['name'])}/{board_id}"
+
+
+@app.post("/boards/new")
+async def new_board_form(request: Request) -> Response:
+    form = await fields(request)
+    # a bad or taken name lands back on the page that lists the boards it clashed with
+    boards.create(app.state.conn, request.state.account["id"], form.get("name", [""])[0])
+    return RedirectResponse(boardweb.user_href(request.state.account["name"]), status_code=303)
+
+
+@app.post("/boards/{board_id}/public")
+async def flip_board(board_id: int, request: Request) -> Response:
+    row = own_board(request, board_id)
+    boards.set_public(app.state.conn, row["owner"], board_id, not row["public"])
+    return RedirectResponse(board_href(request, board_id), status_code=303)
+
+
+@app.post("/boards/{board_id}/delete")
+async def delete_board(board_id: int, request: Request) -> Response:
+    row = own_board(request, board_id)
+    boards.delete(app.state.conn, row["owner"], board_id)
+    return RedirectResponse(boardweb.user_href(request.state.account["name"]), status_code=303)
+
+
+@app.post("/boards/{board_id}/unpin")
+async def unpin_card(board_id: int, request: Request) -> Response:
+    row = own_board(request, board_id)
+    form = await fields(request)
+    boards.unpin(app.state.conn, row["owner"], board_id, form.get("url", [""])[0])
+    return RedirectResponse(board_href(request, board_id), status_code=303)
+
+
 @app.post("/logout")
 async def logout(request: Request) -> Response:
     accounts.end_session(app.state.conn, request.cookies.get(accounts.COOKIE, ""))
@@ -269,7 +413,8 @@ async def logout(request: Request) -> Response:
 async def home(request: Request) -> str:
     # the same page for everyone bar one button, and the button is only the
     # half of it that shows: /api/hide asks again on its own
-    return web.page(accounts.is_admin(request.state.account))
+    account = request.state.account
+    return web.page(accounts.is_admin(account), account["name"])
 
 
 @app.get("/favicon.svg")

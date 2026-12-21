@@ -24,7 +24,9 @@ invite-only: `accounts` (invites, passwords, sessions), `authweb` (the sign-in,
 join and profile pages), and `scripts/invite.py` which mints the first invite on
 the machine. One account is an admin (`scripts/admin.py` grants it) and can take
 a card off the site; `hidden` keeps those urls and the profile page puts them
-back. You arrive on an invite link and pick a name and a password; you
+back. `boards` keeps each member's boards of cards in the database and
+`boardweb` draws `/u/<name>`, a board, and the shared board at `/b/<token>`.
+You arrive on an invite link and pick a name and a password; you
 come back through `/signin`. `brand` holds the favicon and the header glyph.
 `saved` is the scheduled pull of the owner's Saved Messages: the Telethon
 session off the volume, a watermark in `state`, one run at a time, and the
@@ -116,6 +118,12 @@ Details in `research/` and `PLAN.md`, the state of the environment in
   collector never learns of it: a hidden link still deduplicates and still
   collects context →
   [knowledge/portal/rules.md](knowledge/portal/rules.md) R18
+- `/b/<token>` is the one read path past the door: one public board, nothing
+  else, and private or unknown is the same 404 →
+  [knowledge/accounts/rules.md](knowledge/accounts/rules.md) R13
+- A board resolves its pins through the visible index only, and every board
+  change checks the owner in sql → [knowledge/portal/rules.md](knowledge/portal/rules.md)
+  R20
 - The model in the site search writes no answer, it only calls `search` →
   [knowledge/portal/rules.md](knowledge/portal/rules.md) R1
 - The model's category guess is a hint, not a filter: on zero hits the search
