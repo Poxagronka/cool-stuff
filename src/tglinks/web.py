@@ -1,9 +1,8 @@
 """The public page. One file, no build step, no framework."""
 
 import html
-from urllib.parse import quote
 
-from . import brand, graph, sheet
+from . import authweb, brand, graph, sheet
 
 _PAGE = """<!doctype html>
 <html lang="en">
@@ -656,25 +655,31 @@ const Pins = (() => {
   }
 
   async function toggle(el) {
-    const was = el.getAttribute("aria-pressed") === "true";
+    const was = el.getAttribute("aria-pressed") === "true", t = mine;
     mark(el, !was); say("");
     const r = await post("/api/pin", { board: Number(el.dataset.board), url });
-    if (!r || !r.ok) { mark(el, was); say("That did not save. Try again."); }
+    // a late failure belongs to a menu that may since have moved to another card
+    if ((!r || !r.ok) && t === mine) { mark(el, was); say("That did not save. Try again."); }
   }
 
   input.addEventListener("keydown", async e => {
-    if (e.key !== "Enter" || !input.value.trim()) return;
+    if (e.key !== "Enter" || !input.value.trim() || input.disabled) return;
     e.preventDefault();
     const name = input.value, t = mine;
+    // one create at a time: a second Enter would only come back as a clash
+    input.disabled = true;
     const r = await post("/api/boards", { name, url });
+    const made = r && r.ok ? await r.json().catch(() => null) : null;
+    input.disabled = false;
     if (t !== mine) return;
-    if (!r || !r.ok) {
+    input.focus();
+    if (!made) {
       say(r && r.status === 400
-        ? "You already have a board by that name." : "Could not reach the server.");
+        ? "That name is taken, or empty." : "Could not reach the server.");
       return;
     }
     if (!list.querySelector(".prow")) list.textContent = "";
-    list.prepend(row(await r.json()));
+    list.prepend(row(made));
     input.value = ""; say("");
   });
 
@@ -830,7 +835,7 @@ def page(admin: bool = False, name: str = "") -> str:
     the endpoint behind it is what actually decides who may hide anything.
     """
     return (_FILLED.replace("{admin}", "true" if admin else "false")
-            .replace("{me_href}", html.escape("/u/" + quote(name, safe=""))))
+            .replace("{me_href}", html.escape(authweb.user_href(name))))
 
 
 # the ordinary reader's page, and what the placeholder test reads

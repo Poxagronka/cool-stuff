@@ -73,9 +73,17 @@ def create(conn: sqlite3.Connection, owner: int, name: str,
 
 
 def set_public(conn: sqlite3.Connection, owner: int, board_id: int, on: bool) -> bool:
-    done = conn.execute(
-        "UPDATE board SET public = ? WHERE id = ? AND owner = ?", (int(on), board_id, owner)
-    ).rowcount
+    """Open or close the shared link. Opening it again mints a new token: making
+    the board private is how a leaked link is revoked, and it must stay dead."""
+    if on:
+        done = conn.execute(
+            "UPDATE board SET public = 1, token = ? WHERE id = ? AND owner = ? AND public = 0",
+            (secrets.token_urlsafe(16), board_id, owner),
+        ).rowcount
+    else:
+        done = conn.execute(
+            "UPDATE board SET public = 0 WHERE id = ? AND owner = ?", (board_id, owner)
+        ).rowcount
     conn.commit()
     return bool(done)
 
@@ -110,8 +118,10 @@ def toggle_pin(conn: sqlite3.Connection, owner: int, board_id: int, url: str) ->
     held = conn.execute("SELECT COUNT(*) FROM pin WHERE board_id = ?", (board_id,)).fetchone()[0]
     if held >= PINS_MAX:
         return None
+    # or ignore: two tabs pinning the same card at once is not an error
     conn.execute(
-        "INSERT INTO pin(board_id, url, pinned_at) VALUES(?,?,?)", (board_id, url, _now())
+        "INSERT OR IGNORE INTO pin(board_id, url, pinned_at) VALUES(?,?,?)",
+        (board_id, url, _now()),
     )
     conn.commit()
     return True

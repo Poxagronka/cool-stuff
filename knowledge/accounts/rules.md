@@ -71,7 +71,8 @@ not draw the button is not a check.
 board and nothing else: its name, its owner's name and its cards, with no
 forms and no links into the site. A private board and an unknown token answer
 the same 404, so the link does not even reveal that a private board exists. The
-token is `secrets.token_urlsafe(16)`, unguessable, and it never changes: making
-the board private is how a leaked link is revoked. Everything else about
+token is `secrets.token_urlsafe(16)` and unguessable. Making the board private
+is how a leaked link is revoked, and making it public again mints a new token,
+so the revoked link stays dead. Everything else about
 boards — `/u/<name>`, `/u/<name>/<id>`, `/boards/...`, `/api/boards`,
 `/api/pin` — stays behind the session like any other route.

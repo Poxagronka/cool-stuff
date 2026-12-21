@@ -123,6 +123,11 @@ document.addEventListener("click", e => {
 """
 
 
+def user_href(name: str) -> str:
+    """Where someone's boards live. The name is typed by a person, so it is quoted."""
+    return "/u/" + quote(name, safe="")
+
+
 def page(title: str, body: str, width: str = "380px", script: str = "") -> str:
     return SHELL % {"title": title, "body": body, "width": width, "script": script}
 
@@ -230,7 +235,7 @@ def profile(account, invites, base: str, error: str = "", said: str = "",
         '<div class="head">'
         f"<h1>{html.escape(account['name'])}</h1>"
         '<a href="/">&larr; back to search</a></div>'
-        f'<p><a href="/u/{quote(account["name"], safe="")}">Your boards</a></p>'
+        f'<p><a href="{user_href(account["name"])}">Your boards</a></p>'
         '<form method="post" action="/me/invite"><button>Create an invite link</button></form>'
         f"{bad}"
         '<div class="sub">invites you sent</div>'

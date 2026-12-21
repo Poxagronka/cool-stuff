@@ -10,7 +10,6 @@ whole, so escaping is not the check.
 import html
 import re
 import sqlite3
-from urllib.parse import quote
 
 from . import authweb, boards
 from .portal import Item
@@ -54,10 +53,6 @@ def _href(url: str) -> str:
     return _e(url) if WEB_URL.match(url or "") else ""
 
 
-def user_href(name: str) -> str:
-    return "/u/" + quote(name, safe="")
-
-
 def card(item: Item, extra: str = "") -> str:
     """One note as a static card. `extra` is the owner's control, if any."""
     src = _href(item.image)
@@ -93,7 +88,7 @@ def _tile(owner: str, row: sqlite3.Row, items: list[Item], mine: bool) -> str:
         badge = f' <span class="tag">{"public" if row["public"] else "private"}</span>'
     count = len(items)
     return (
-        f'<div class="c"><a class="cover" href="{user_href(owner)}/{row["id"]}">{shot}'
+        f'<div class="c"><a class="cover" href="{authweb.user_href(owner)}/{row["id"]}">{shot}'
         f'<div class="in"><b>{_e(row["name"])}</b>'
         f'<div class="dm">{count} {"card" if count == 1 else "cards"}{badge}</div>'
         "</div></a></div>"
@@ -155,7 +150,7 @@ def board_page(row: sqlite3.Row, owner: str, items: list[Item], mine: bool,
     body = (
         STYLE + '<div class="head">'
         f"<h1>{_e(row['name'])}</h1>"
-        f'<a href="{user_href(owner)}">&larr; {_e(owner)}</a></div>'
+        f'<a href="{authweb.user_href(owner)}">&larr; {_e(owner)}</a></div>'
         + (_owner_bar(row, share) if mine else "")
         + _grid(cards, "Nothing on this board yet. Save cards to it from the search page.")
     )

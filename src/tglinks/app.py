@@ -270,7 +270,10 @@ def visible_url(raw) -> str:
 
 
 async def json_body(request: Request) -> dict:
-    payload = await request.json()
+    try:
+        payload = await request.json()
+    except ValueError:
+        return {}
     return payload if isinstance(payload, dict) else {}
 
 
@@ -295,7 +298,8 @@ async def new_board_api(request: Request) -> dict:
     payload = await json_body(request)
     row = boards.create(app.state.conn, me, str(payload.get("name") or ""))
     if row is None:
-        raise HTTPException(status_code=400, detail="that name is taken or empty")
+        raise HTTPException(status_code=400, detail="the name is taken or empty, "
+                            "or there are too many boards")
     url = visible_url(payload.get("url"))
     if url:
         boards.toggle_pin(app.state.conn, me, row["id"], url)
@@ -310,7 +314,10 @@ async def pin_card(request: Request) -> dict:
     url = visible_url(payload.get("url"))
     try:
         board_id = int(payload.get("board"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        board_id = 0
+    # sqlite holds 64 bits, and a bigger id is no board at all
+    if not 0 < board_id < 2**63:
         board_id = 0
     has = boards.toggle_pin(
         app.state.conn, request.state.account["id"], board_id, url) if url else None
@@ -368,7 +375,7 @@ def own_board(request: Request, board_id: int):
 
 
 def board_href(request: Request, board_id: int) -> str:
-    return f"{boardweb.user_href(request.state.account['name'])}/{board_id}"
+    return f"{authweb.user_href(request.state.account['name'])}/{board_id}"
 
 
 @app.post("/boards/new")
@@ -376,7 +383,7 @@ async def new_board_form(request: Request) -> Response:
     form = await fields(request)
     # a bad or taken name lands back on the page that lists the boards it clashed with
     boards.create(app.state.conn, request.state.account["id"], form.get("name", [""])[0])
-    return RedirectResponse(boardweb.user_href(request.state.account["name"]), status_code=303)
+    return RedirectResponse(authweb.user_href(request.state.account["name"]), status_code=303)
 
 
 @app.post("/boards/{board_id}/public")
@@ -390,7 +397,7 @@ async def flip_board(board_id: int, request: Request) -> Response:
 async def delete_board(board_id: int, request: Request) -> Response:
     row = own_board(request, board_id)
     boards.delete(app.state.conn, row["owner"], board_id)
-    return RedirectResponse(boardweb.user_href(request.state.account["name"]), status_code=303)
+    return RedirectResponse(authweb.user_href(request.state.account["name"]), status_code=303)
 
 
 @app.post("/boards/{board_id}/unpin")

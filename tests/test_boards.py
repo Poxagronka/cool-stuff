@@ -183,6 +183,8 @@ def test_a_public_board_opens_by_its_link_and_stays_safe(conn, site):
     for url in (JACKET, HOSTILE):
         boards.toggle_pin(conn, darina["id"], board["id"], url)
     run(app_module.flip_board(board["id"], Ask(darina)))
+    # publishing mints the token the link carries
+    board = boards.board_by_id(conn, board["id"])
 
     page = run(app_module.shared_board(board["token"]))
     body = html_of(page)
@@ -236,3 +238,21 @@ def test_the_page_links_to_the_viewers_boards():
     page = web.page(False, "Darina K")
     assert 'href="/u/Darina%20K"' in page
     assert 'data-save="${esc(it.url)}"' in page
+
+
+def test_publishing_again_mints_a_new_link(conn):
+    darina = account(conn, "Darina")
+    board = boards.create(conn, darina["id"], "Shoes")
+    assert boards.set_public(conn, darina["id"], board["id"], True)
+    first = boards.board_by_id(conn, board["id"])["token"]
+    boards.set_public(conn, darina["id"], board["id"], False)
+    boards.set_public(conn, darina["id"], board["id"], True)
+    assert boards.board_by_token(conn, first) is None
+
+
+def test_a_malformed_pin_is_a_404_not_a_crash(conn, site):
+    darina = account(conn, "Darina")
+    for board in ("x", None, float("inf"), 2**70, [1]):
+        with pytest.raises(HTTPException) as refused:
+            run(app_module.pin_card(Ask(darina, {"board": board, "url": JACKET})))
+        assert refused.value.status_code == 404
