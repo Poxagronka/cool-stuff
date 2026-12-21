@@ -1,13 +1,14 @@
 """Boards: whose they are, who sees them, and what never shows on one."""
 
 import asyncio
+import re
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import pytest
 from fastapi import HTTPException
 
-from tglinks import accounts, boards, db, hidden, portal, vault
+from tglinks import accounts, boards, boardweb, db, hidden, portal, vault
 from tglinks import app as app_module
 
 PASS = "correct horse battery"
@@ -31,6 +32,7 @@ def site(conn, tmp_path):
     root = tmp_path / "vault"
     vault.write(root, {
         "url": JACKET, "domain": "arcteryx.com", "title": "Beta Jacket",
+        "image": "https://example.test/coat?a=1&b=2",
         "description": "A light shell.", "category": "clothing",
         "tags": ["outdoor"], "shared_at": "2024-05-11T10:00:00",
     }, [])
@@ -196,10 +198,23 @@ def test_a_public_board_opens_by_its_link_and_stays_safe(conn, site):
     assert 'href="javascript:' not in body and 'src="javascript:' not in body
     # read-only: no controls and no way into the site
     assert "<form" not in body and '<a href="/' not in body
+    assert "<button" not in body and "<script" not in body
+    assert not re.search(r'<a\b[^>]*href="/', body)
+    assert f'href="{JACKET}"' in body
 
     # the owner sees the share link on the board page
     own = html_of(run(app_module.board_page("Darina", board["id"], Ask(darina))))
     assert f"https://links.test/b/{board['token']}" in own
+    assert f'data-copy="https://links.test/b/{board["token"]}"' in own
+    assert ">Public<" in own and ">Make private<" in own and ">Copy link<" in own
+    assert "<code>" not in own
+    assert 'aria-label="Remove &lt;script&gt;alert(1)&lt;/script&gt; from board"' in own
+    assert 'href="javascript:' not in own and 'src="javascript:' not in own
+    visitor = account(conn, "Sasha")
+    other = html_of(run(app_module.board_page("Darina", board["id"], Ask(visitor), taken=1)))
+    assert "Beta Jacket" in other and board["token"] not in other
+    assert "<form" not in other and "<details" not in other and "<button" not in other
+    assert "already has it" not in other
     # making it private again is how a leaked link is revoked
     run(app_module.flip_board(board["id"], Ask(darina)))
     assert run(app_module.shared_board(board["token"])).status_code == 404
@@ -281,5 +296,61 @@ def test_a_taken_name_comes_back_to_the_board_with_a_reason(conn, site):
     assert out.status_code == 303 and out.headers["location"].endswith("?taken=1")
     page = html_of(run(app_module.board_page("Darina", shoes["id"], Ask(darina), taken=1)))
     assert "already has it" in page and 'action="/boards/' in page
+    assert '<details class="board-editor" open>' in page
+    assert 'aria-describedby="name-error"' in page and 'id="name-error"' in page
     with pytest.raises(HTTPException):
         run(app_module.rename_board(shoes["id"], Ask(account(conn, "Sasha"), form={"name": "x"})))
+
+
+def test_owner_edits_a_private_board_on_demand(conn, site):
+    darina = account(conn, "Darina")
+    board = boards.create(conn, darina["id"], 'Shoes & "boots" <3')
+    boards.toggle_pin(conn, darina["id"], board["id"], JACKET)
+    page = html_of(run(app_module.board_page("Darina", board["id"], Ask(darina))))
+    title = "Shoes &amp; &quot;boots&quot; &lt;3"
+    assert f"<h1>{title}</h1>" in page
+    editor = page.split('<details class="board-editor">')[1].split("</details>")[0]
+    assert 'aria-label="Rename"' in editor and f'value="{title}"' in editor
+    assert f'method="post" action="/boards/{board["id"]}/rename"' in editor
+    assert 'name="name"' in editor and ">Save<" in editor and ">Cancel<" in editor
+    assert ">Make public<" in page and board["token"] not in page and "data-copy=" not in page
+    assert f'action="/boards/{board["id"]}/delete"' in page
+    assert f'action="/boards/{board["id"]}/unpin"' in page
+    assert f'name="url" value="{JACKET}"' in page
+    assert 'aria-label="Remove Beta Jacket from board"' in page
+    assert "Shoes" not in page.split("<script>")[1]
+
+
+def test_board_tiles_use_only_visible_web_covers(conn, site):
+    darina, sasha = account(conn, "Darina"), account(conn, "Sasha")
+    board = boards.create(conn, darina["id"], "Gear")
+    boards.create(conn, darina["id"], "Books", public=True)
+    for url in (JACKET, HOSTILE):
+        boards.toggle_pin(conn, darina["id"], board["id"], url)
+    mine = html_of(run(app_module.user_page("Darina", Ask(darina))))
+    assert '<details class="board-editor">' in mine and ">+ New board<" in mine
+    assert 'method="post" action="/boards/new"' in mine and 'name="name"' in mine
+    assert f'href="/u/Darina/{board["id"]}"' in mine
+    assert "2 cards" in mine and "Private</span>" in mine
+    assert 'src="https://example.test/coat?a=1&amp;b=2"' in mine and 'src="javascript:' not in mine
+    hidden.hide(conn, JACKET)
+    app_module.reread_hidden()
+    reduced = html_of(run(app_module.user_page("Darina", Ask(darina))))
+    assert "1 card" in reduced and "<img" not in reduced
+    other = html_of(run(app_module.user_page("Darina", Ask(sasha))))
+    assert "Books" in other and "Gear" not in other and "0 cards" in other
+    assert "<details" not in other and "<form" not in other
+
+
+def test_board_classes_do_not_redefine_the_shell():
+    page = boardweb.shared_page({"name": "Shoes"}, "Darina", [])
+    names = re.findall(r"^  ((?:\.[a-z][a-z-]*)+) \{", page, re.M)
+    assert len(names) == len(set(names))
+
+
+def test_the_delete_control_does_not_need_javascript(conn, site):
+    darina = account(conn, "Darina")
+    board = boards.create(conn, darina["id"], "Shoes")
+    page = html_of(run(app_module.board_page("Darina", board["id"], Ask(darina))))
+    form = page.split(f'action="/boards/{board["id"]}/delete"', 1)[1].split(">", 1)[0]
+    assert "hidden" not in form
