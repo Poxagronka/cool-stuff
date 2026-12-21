@@ -1,5 +1,5 @@
 httpx>=0.28
-selectolax>=0.4.11
+selectolax>=0.4.11,<1
 python-dotenv>=1.0
 PyYAML>=6.0
 fastapi>=0.115
