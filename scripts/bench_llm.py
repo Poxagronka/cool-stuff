@@ -32,17 +32,15 @@ from tglinks import ask, categorize, llm, portal  # noqa: E402
 
 SEARCH_MODELS = [
     "groq/openai/gpt-oss-120b",
-    "groq/llama-3.3-70b-versatile",
+    "groq/qwen/qwen3.8-27b",
     "gemini/gemini-3.6-flash",
     "gemini/gemini-3.5-flash-lite",
-    "anthropic/claude-haiku-4-5-20251001",
 ]
 SORT_MODELS = [
     "groq/openai/gpt-oss-120b",
-    "groq/llama-3.3-70b-versatile",
+    "groq/qwen/qwen3.8-27b",
     "gemini/gemini-3.6-flash",
     "gemini/gemini-3.5-flash-lite",
-    "anthropic/claude-sonnet-5",
 ]
 
 # a question someone would really type, and a note that really is in the vault.
@@ -59,7 +57,7 @@ GOLDEN = [
     ("ru", "мешочек для магнезии", "Chalk Bag"),
     ("ru", "посуда из икеи", "IKEA"),
     ("ru", "где скопировать эмодзи", "EmojiDB"),
-    ("ru", "штаны для велосипеда", "Barrel Legged Pant"),
+    ("ru", "штаны для велосипеда", "Barrel-Legged Pant"),
     ("ru", "потолочные вентиляторы", "Ceiling fans"),
     ("ru", "снаряжение для похода лёгкое", "Ultralight Outdoor Gear"),
 ]
@@ -82,12 +80,11 @@ def sample(limit: int) -> list[dict]:
 
 
 async def plan_with(spec: str, question: str, hint: str) -> tuple[dict | None, float, str]:
-    tool = llm.Tool(ask.TOOL["name"], ask.TOOL["description"], ask.TOOL["input_schema"])
     start = time.time()
     try:
         data, _ = await llm.call(
-            llm.chain(spec), ask.SYSTEM, f"<question>{question}</question>", tool,
-            hint=hint, max_tokens=400, timeout=40,
+            llm.chain(spec), ask.SYSTEM, f"<question>{question}</question>", ask.TOOL,
+            hint=hint, max_tokens=1024, timeout=40,
         )
         return data, time.time() - start, ""
     except llm.Unavailable as err:
@@ -95,14 +92,12 @@ async def plan_with(spec: str, question: str, hint: str) -> tuple[dict | None, f
 
 
 async def sort_with(spec: str, entry: dict) -> tuple[dict | None, float, str]:
-    tool = llm.Tool(
-        categorize.TOOL["name"], categorize.TOOL["description"], categorize.TOOL["input_schema"]
-    )
     prompt = categorize.build_prompt(entry["url"], entry, [])
     start = time.time()
     try:
         data, _ = await llm.call(
-            llm.chain(spec), categorize.SYSTEM, prompt, tool, max_tokens=700, timeout=60,
+            llm.chain(spec), categorize.SYSTEM, prompt, categorize.TOOL, max_tokens=700,
+            timeout=60,
         )
         return data, time.time() - start, ""
     except llm.Unavailable as err:
@@ -157,10 +152,7 @@ async def run_search(index: portal.Index, models: list[str], pause: float) -> No
                 lines.append(f"    {lang} {question!r} -> FAILED {err}")
                 continue
             plan = ask.coerce(data, {t for t, _ in tags})
-            picked = [plan["tag"]] if plan["tag"] else []
-            hits = index.find(plan["query"], plan["category"], picked, mode="any")
-            if not hits and (plan["category"] or picked):
-                hits = index.find(plan["query"], mode="any")   # as the endpoint does
+            hits = index.find(plan["query"], mode="any")   # as the endpoint does
             top = [h.title for h in hits[:5]]
             hit = any(re.search(target, t, re.I) for t in top)
             found += hit

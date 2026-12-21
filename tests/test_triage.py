@@ -42,10 +42,10 @@ def test_a_private_host_is_dropped_without_a_provider():
     assert why == "private by host"
 
 
-def test_no_verdict_means_no_note():
+def test_no_verdict_is_undecided():
     # an empty chain stands in for every provider being down at once
     kept, why = asyncio.run(triage.keep("https://shop.com/jacket", {}, "", []))
-    assert not kept
+    assert kept is None
     assert why == "no verdict"
 
 

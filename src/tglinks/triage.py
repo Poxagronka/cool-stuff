@@ -123,8 +123,12 @@ def prompt(url: str, meta: dict, note: str) -> str:
     return "\n".join(lines)
 
 
-async def keep(url: str, meta: dict, note: str, chain: list[llm.Step]) -> tuple[bool, str]:
-    """Whether this privately saved link may become a note, and why."""
+async def keep(url: str, meta: dict, note: str, chain: list[llm.Step]) -> tuple[bool | None, str]:
+    """Whether this privately saved link may become a note, and why.
+
+    None is "not decided": no provider gave a verdict. It is never a yes, and
+    it is not a no either: the caller leaves the link for the next run.
+    """
     if obviously_private(url):
         return False, "private by host"
     try:
@@ -133,14 +137,14 @@ async def keep(url: str, meta: dict, note: str, chain: list[llm.Step]) -> tuple[
         )
     except llm.Unavailable as err:
         # no verdict is not a yes: an ungated private link is the one mistake
-        # this module exists to prevent
-        log.warning("triage unavailable, dropping %s: %s", url, err)
-        return False, "no verdict"
+        # this module exists to prevent. it is not a no either, so it waits
+        log.warning("triage unavailable, left undecided: %s", type(err).__name__)
+        return None, "no verdict"
     verdict = data.get("keep")
     if not isinstance(verdict, bool):
         # llm.call already refuses a payload of the wrong shape, and this is the
         # one gate where a truthy "false" would be published rather than merely
         # wrong, so it does not lean on that alone
-        log.warning("triage verdict is not a boolean, dropping %s", url)
-        return False, "no verdict"
+        log.warning("triage verdict is not a boolean, left undecided")
+        return None, "no verdict"
     return verdict, str(data.get("reason") or "")[:200]

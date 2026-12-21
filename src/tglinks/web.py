@@ -794,8 +794,9 @@ async function ask(question) {
   const data = await r.json();
   if (mine !== ticket) return;
   const p = data.plan;
-  state.q = p.query; state.category = p.category;
-  state.tags = p.tag ? [p.tag] : []; state.offset = 0;
+  // the model's category and tag are a guess: shown, but applied neither by the
+  // server nor by the next page and the web
+  state.q = p.query; state.category = ""; state.tags = []; state.offset = 0;
   const bits = [p.query && `<b>${esc(p.query)}</b>`,
                 p.category && esc(look(NAMES, p.category))].filter(Boolean).join("  ·  ");
   plan.innerHTML = `${esc(p.reply)}${bits ? " → " + bits : ""}`;

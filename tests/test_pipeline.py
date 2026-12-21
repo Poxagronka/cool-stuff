@@ -12,7 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import backfill  # noqa: E402
 
 from tglinks import app as app_module  # noqa: E402
-from tglinks import canon, categorize, db, enrich, pictures, pipeline, triage, urls, vault  # noqa: E402
+from tglinks import (  # noqa: E402
+    canon, categorize, db, enrich, llm, pictures, pipeline, saved, triage, urls, vault,
+)
 
 
 @pytest.mark.parametrize(
@@ -769,3 +771,66 @@ def test_page_text_is_capped():
     from tglinks import pagetext
     html = "<html><body><main>" + "<p>довольно длинное предложение про куртку</p>" * 500
     assert len(pagetext.readable(html, limit=500)) <= 500
+
+
+def providers(monkeypatch, *answers):
+    """Each run of the gate gets the next answer: None is every provider down."""
+    queue = list(answers)
+
+    async def call(steps, system, user, tool, **kwargs):
+        verdict = queue.pop(0)
+        if verdict is None:
+            raise llm.Unavailable("everything is down")
+        return {"keep": verdict, "reason": "said so"}, None
+
+    monkeypatch.setattr(llm, "call", call)
+
+
+def pending(conn):
+    # the same count /health reports
+    return conn.execute("SELECT COUNT(*) AS n FROM entry WHERE status = 'new'").fetchone()["n"]
+
+
+@pytest.mark.parametrize("verdict, status, published", [(True, "ok", True),
+                                                         (False, "skipped", False)])
+def test_no_verdict_waits_for_the_next_run(tmp_path, monkeypatch, verdict, status, published):
+    """Every provider down is not a no: the link stays pending, unpublished."""
+    conn = db.connect(tmp_path / "t.db")
+    cluster = saved_cluster(conn)
+    stub_enrichment(monkeypatch)
+    providers(monkeypatch, None, verdict)
+    root = tmp_path / "vault"
+
+    assert asyncio.run(pipeline.process_entry(conn, cluster, root)) is None
+    assert conn.execute("SELECT status FROM entry").fetchone()[0] == "new"
+    assert pending(conn) == 1
+    assert not list(root.rglob("*.md"))
+
+    path = asyncio.run(pipeline.process_entry(conn, cluster, root))
+    assert conn.execute("SELECT status FROM entry").fetchone()[0] == status
+    assert (path is not None) is published
+    assert bool(list(root.rglob("*.md"))) is published
+    assert pending(conn) == 0
+
+
+def test_an_undecided_link_is_asked_once_per_run(tmp_path, monkeypatch):
+    """A run walks the list it read at the start, so a waiting link cannot loop."""
+    conn = db.connect(tmp_path / "t.db")
+    cluster = saved_cluster(conn)
+    stub_enrichment(monkeypatch)
+    asked = []
+
+    async def call(steps, system, user, tool, **kwargs):
+        asked.append(1)
+        raise llm.Unavailable("everything is down")
+
+    monkeypatch.setattr(llm, "call", call)
+
+    async def run():
+        return await saved.write_notes(conn, tmp_path / "vault", saved.waiting(conn),
+                                       asyncio.Lock())
+
+    assert asyncio.run(run()) == []
+    assert asked == [1]
+    # and the next run finds it waiting
+    assert saved.waiting(conn) == [cluster]

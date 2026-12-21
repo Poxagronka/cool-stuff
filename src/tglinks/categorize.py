@@ -12,8 +12,8 @@ from .config import CATEGORIES
 
 CHAIN = os.getenv(
     "SORT_CHAIN",
-    "groq/openai/gpt-oss-120b,gemini/gemini-3.5-flash-lite,"
-    "anthropic/claude-sonnet-5",
+    "gemini/gemini-3.5-flash-lite,groq/openai/gpt-oss-120b,"
+    "groq/qwen/qwen3.8-27b",
 )
 
 # how many tags a note carries. six of them, on a vault this size, meant most

@@ -344,3 +344,58 @@ def test_merging_keeps_a_note_at_its_best_place(tmp_path):
     # c is last of three as typed and first once translated, so it climbs over
     # b. a and c both lead a run, and the tie goes to the query as it was typed
     assert [i.url for i in portal.merge_hits([a, b, c], [c])] == ["a", "c", "b"]
+
+
+def shelf(tmp_path, *notes):
+    """One note per (title, description, tags), newest last."""
+    for n, (title, description, tags) in enumerate(notes):
+        vault.write(tmp_path, {
+            "url": f"https://example.com/{n}", "domain": "example.com", "title": title,
+            "description": description, "category": "misc", "tags": tags,
+            "shared_at": f"2024-01-{n + 1:02d}T10:00:00",
+        }, [])
+    index = portal.Index(tmp_path)
+    index.load()
+    return index
+
+
+def test_an_exact_word_beats_a_rare_look_alike(tmp_path):
+    """"ai" put a travel pillow for the airplane above every ai note."""
+    index = shelf(
+        tmp_path,
+        ("Prompt Kit", "An ai helper.", ["ai"]),
+        ("Agent Desk", "An ai agent.", ["ai"]),
+        ("Trtl Pillow", "For the airplane.", ["airplane"]),
+        ("Shoe Rack", "Holds a shoe.", ["shoe"]),
+        ("Shoe Tree", "Keeps a shoe.", ["shoe"]),
+        ("Lace Kit", "A shoelace.", ["shoelace"]),
+    )
+    assert [i.title for i in index.find("ai")] == ["Agent Desk", "Prompt Kit"]
+    # a longer word is still offered, but under the exact one however rare it is
+    assert [i.title for i in index.find("shoe")][-1] == "Lace Kit"
+
+
+def test_a_plural_finds_the_singular_notes(tmp_path):
+    index = shelf(
+        tmp_path,
+        ("Rover Pack", "A backpack.", ["backpack"]),
+        ("Day Packs", "Three backpacks.", ["backpacks"]),
+    )
+    assert sorted(i.title for i in index.find("backpacks")) == ["Day Packs", "Rover Pack"]
+
+
+def test_a_question_s_glue_words_do_not_match(tmp_path):
+    index = shelf(
+        tmp_path,
+        ("Brass Pen", "The pen to write in the dark.", ["pen"]),
+        ("Carpathian Routes", "Hiking routes.", ["hiking"]),
+    )
+    question = "where to find routes in the carpathians"
+    assert [i.title for i in index.find(question, mode="any")] == ["Carpathian Routes"]
+    # nothing but glue is still searched for, rather than turning into everything
+    assert [i.title for i in index.find("the", mode="any")] == ["Brass Pen"]
+
+
+def test_a_decomposed_accent_finds_the_composed_note(tmp_path):
+    index = shelf(tmp_path, ("P\u00e1ramo Jacket", "A jacket.", ["jacket"]))
+    assert index.search("Pa\u0301ramo")[1] == 1

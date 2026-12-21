@@ -19,17 +19,35 @@ allowlist and a length cap. The model is not a trusted source, not even our own.
 public and the owner pays for the tokens.
 
 **R5.** Search is tokenised, not substring. Both the notes and the question are
-cut into words, folded to latin (so «найк» and "nike" are the same token) and
-matched term by term: exact, then prefix, then a difflib near-match for typos,
-then substring, each worth less than the one before. A word's contribution is
-its IDF, so a rare brand name outweighs "app" appearing in half the vault, and a
-hit in the title or keywords counts triple a hit in the body. See
-`src/tglinks/textsearch.py`.
+NFC-normalised, cut into words, folded to latin (so «хока» and "hoka" are the
+same token) and matched term by term: exact, then prefix, then a difflib
+near-match for typos, then substring, each worth less than the one before. The
+folding is a transliteration, not a dictionary: «найк» becomes `naik` and
+reaches nike only through the translation (R17). A hit in the title or keywords
+counts triple a hit in the body. See `src/tglinks/textsearch.py`.
 
-**R5.2.** The model's `category`/`tag` guess is a hint, not a filter. When the
-plan returns no hits, the server drops the category and tag and searches again
-on the words alone. Without that, one wrong guess ("потолочные вентиляторы" →
-`tech`) turns a perfectly good query into an empty page.
+**R5.2.** The model's `category` and `tag` are shown, never applied. The server
+searches the model's words alone in any mode, and the page does not carry them
+into the next page or the tag web either. Filtering by them, even with a retry
+on zero hits, kept 0.61 of the right notes in the top ten over 46 real plans
+against 0.84 for the words alone: in any mode the tag word nearly always leaves
+one hit, so the retry never fired ("веломаршруты по побережью" + `cycling` gave
+one unrelated site). `coerce()` still checks both fields against the known
+lists (R3).
+
+**R5.3.** A word is worth the rarity of what was typed, not of what it was read
+as. The rarity is counted over the notes holding any reading of the typed word,
+cached beside its expansion, and the reading's quality decides between them:
+exact 1.0, prefix 0.85, guess 0.65. Scored per reading, `ai` put a travel pillow
+first because `airplane` is rare, and 9 `backpacks` pages sat above 28 exact
+`backpack` notes. Three matching rules go with it: no prefix expansion under
+three letters; a word ending in `s` (longer than three, not `ss`) also reads as
+its singular at full worth, as models R9 folds tags; and a word the vault does
+not hold is guessed at as a typo even when a longer word starts with it
+(`parfume` reached only `parfumerie`). A folded word still never guesses (R16).
+In any mode a fixed set of english glue words (`textsearch.GLUE`) is dropped
+unless nothing else is left: "where to find routes in the carpathians" matched
+553 of 887 notes on `to`, `in` and `the`.
 
 **R5.1.** Search has two modes. The search box is strict mode: every word must
 match, since a person knows what they are typing. A question through the model is
@@ -278,7 +296,10 @@ captions and "куртк" is the kurtka inside one. The wrong fixes here are add
 which costs english typos their match.
 
 **R17.** A foreign query is searched in both alphabets at once, never as a
-fallback. The vault is written in english and keeps russian captions verbatim,
+fallback. Foreign means another alphabet, or any language whose word the vault
+does not know: a typed word with neither an exact nor a prefix reading sends a
+latin query to the translator too (`Laufschuhe`, `mochila`). Only letters count
+as another alphabet, so `’`, `–`, `€` or an emoji cost no call. The vault is written in english and keeps russian captions verbatim,
 so a russian word has matches on both sides; translating only after the lexical
 search came back empty meant that matching a single russian caption hid the
 whole english half. `both_alphabets()` runs the query as typed and translated
@@ -286,6 +307,13 @@ and merges the two lists on url, each note at its best rank in either. This is
 also why R16 matters more than it looks: nine junk hits are not zero, so the
 old fallback never fired at all. Translations are memoised per query string —
 the box searches on every keystroke and MyMemory is metered by the character.
+Only an answer is memoised, "nothing recognised" included; a timeout or a spent
+budget is not, or the query stays untranslated until 512 newer ones evict it.
+The translation is resolved before either search runs, and both run with no
+await between them, so a card hidden mid-translation cannot leak through the
+half searched first. A translated phrase that finds nothing in all mode is
+searched again in any mode: those are the translator's words, not the
+person's.
 
 **R18.** Hidden is a property of the url and it lives in the database
 (`hidden_url`), never in the note. The vault is the collection and hiding is a

@@ -19,7 +19,7 @@ behind a challenge page.
 import asyncio
 import logging
 import os
-import re
+import unicodedata
 from datetime import date
 
 import httpx
@@ -30,17 +30,22 @@ API_URL = "https://api.mymemory.translated.net/get"
 # their ceiling is 5000 characters a day anonymously and 50000 with an email on
 # the request; we stay under whichever applies rather than find out by being
 # cut off in the middle of someone's search
-EMAIL = os.getenv("TRANSLATE_EMAIL", "poxagronka@gmail.com")
+EMAIL = os.getenv("TRANSLATE_EMAIL", "")
 DAILY_CHARS = int(os.getenv("TRANSLATE_DAILY_CHARS", "40000" if EMAIL else "4000"))
-TIMEOUT = float(os.getenv("TRANSLATE_TIMEOUT", "5"))
-
-# anything past latin extended-b: cyrillic, greek, cjk and the rest. plain
-# accented latin is not worth a round trip, the index already holds those words
-FOREIGN = re.compile("[^\\u0000-\\u024f]")
+# the box waits on this, so a slow day at mymemory must not hold a keystroke
+TIMEOUT = float(os.getenv("TRANSLATE_TIMEOUT", "2"))
 
 
 def foreign(text: str) -> bool:
-    return bool(FOREIGN.search(text or ""))
+    """Whether a letter past latin extended-b is in it: cyrillic, greek, cjk.
+
+    Only letters count. A curly apostrophe, a dash, a euro sign or an emoji is
+    not another language, and "women’s jacket" is not worth a round trip.
+    """
+    return any(
+        ord(ch) > 0x24F and unicodedata.category(ch).startswith("L")
+        for ch in text or ""
+    )
 
 
 class Translator:
@@ -63,12 +68,17 @@ class Translator:
             self.spent += cost
             return True
 
-    async def to_english(self, text: str, today: date | None = None) -> str:
-        """The english of it, or "" when the free path did not deliver."""
+    async def to_english(self, text: str, today: date | None = None) -> str | None:
+        """The english of it, "" when it recognised nothing, None when it could not answer.
+
+        The two misses differ for whoever remembers the answer: "nothing
+        recognised" holds tomorrow as well, a timeout or a spent budget does not.
+        """
         text = (text or "").strip()[:200]
-        # already english as far as the alphabet goes: nothing to spend on
-        if not foreign(text) or not await self.take(len(text), today or date.today()):
+        if not text:
             return ""
+        if not await self.take(len(text), today or date.today()):
+            return None
         params = {"q": text, "langpair": "Autodetect|en"}
         if self.email:
             params["de"] = self.email
@@ -77,13 +87,15 @@ class Translator:
                 resp = await client.get(API_URL, params=params)
                 resp.raise_for_status()
                 data = resp.json()
-            if data.get("quotaFinished") or int(data.get("responseStatus", 0)) != 200:
-                log.info("free translation quota: %s", data.get("responseDetails"))
-                return ""
+            status = int(data.get("responseStatus", 0))
+            if data.get("quotaFinished") or status != 200:
+                log.info("free translation refused: status %s", status)
+                return None
             out = str(data["responseData"]["translatedText"] or "").strip()
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as err:
-            log.info("free translation unavailable: %s", err)
-            return ""
+            # the class only: an http error carries the url, and the url the query
+            log.info("free translation unavailable: %s", type(err).__name__)
+            return None
         # unchanged text means it recognised nothing, and text still in another
         # alphabet means it did not reach english. both are a miss
         if out.lower() == text.lower() or foreign(out):

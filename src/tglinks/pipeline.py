@@ -17,12 +17,12 @@ CONTEXT_WINDOW = timedelta(minutes=5)
 NEIGHBOURS = 15
 HAS_URL = re.compile(r"(https?://|www\.)\S+", re.I)
 
-# the gate on privately saved links. a free provider does the reading and
-# anthropic catches whatever it cannot, because no verdict means no note
+# the gate on privately saved links. three free providers in turn, because no
+# verdict means no note
 TRIAGE_CHAIN = os.getenv(
     "TRIAGE_CHAIN",
-    "groq/openai/gpt-oss-120b,gemini/gemini-3.5-flash-lite,"
-    "anthropic/claude-haiku-4-5-20251001",
+    "gemini/gemini-3.5-flash-lite,groq/openai/gpt-oss-120b,"
+    "groq/qwen/qwen3.8-27b",
 )
 
 
@@ -363,6 +363,12 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
             "domain": domain, "title": meta.title,
             "description": meta.description, "page_text": page,
         }, note, llm.chain(TRIAGE_CHAIN))
+        if allowed is None:
+            # nobody could decide. the entry stays `new`: it is not published,
+            # it counts as pending, and the next run asks again. a run walks a
+            # list it read once, so this is one attempt per entry per run
+            log.info("triage undecided, left for the next run: cluster %s", cluster_id)
+            return None
         if not allowed:
             return skipped(conn, cluster_id, resolved, why)
 
