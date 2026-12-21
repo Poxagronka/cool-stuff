@@ -346,3 +346,11 @@ def test_board_classes_do_not_redefine_the_shell():
     page = boardweb.shared_page({"name": "Shoes"}, "Darina", [])
     names = re.findall(r"^  ((?:\.[a-z][a-z-]*)+) \{", page, re.M)
     assert len(names) == len(set(names))
+
+
+def test_the_delete_control_does_not_need_javascript(conn, site):
+    darina = account(conn, "Darina")
+    board = boards.create(conn, darina["id"], "Shoes")
+    page = html_of(run(app_module.board_page("Darina", board["id"], Ask(darina))))
+    form = page.split(f'action="/boards/{board["id"]}/delete"', 1)[1].split(">", 1)[0]
+    assert "hidden" not in form

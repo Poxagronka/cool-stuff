@@ -160,7 +160,7 @@ def _actions(row: sqlite3.Row, share: str) -> str:
     return (
         f'<div class="board-actions">{copy}'
         f'<form method="post" action="{act}/public"><button>{flip}</button></form>'
-        f'<form method="post" action="{act}/delete" data-delete hidden>'
+        f'<form method="post" action="{act}/delete" data-delete>'
         f'<button aria-label="Delete board" title="Delete board">{TRASH}</button></form></div>'
     )
 

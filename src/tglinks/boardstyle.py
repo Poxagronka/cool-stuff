@@ -167,7 +167,6 @@ if (deletion) {
   deletion.addEventListener("submit", event => {
     if (!confirm("Delete this board? The cards stay on the site.")) event.preventDefault();
   });
-  deletion.hidden = false;
 }
 
 const copy = document.querySelector("[data-copy]");
