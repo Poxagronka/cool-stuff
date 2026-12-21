@@ -11,9 +11,9 @@ replaced by the links inside it) → `canon` (url canonicalisation and dedup) �
 `enrich` (the enrichment ladder, `sites` for per-site resolvers, `pagetext` for
 the clean page text) → `triage` (only for privately saved links) → `categorize`
 → `vault` (notes) → `gitvault` (push). Every model call goes through `llm`: one
-forced tool call, free provider first, Anthropic as the fallback. Everything the
-model writes into the vault — titles, descriptions, keywords — is English; the
-chat quotes keep the language they were said in.
+forced tool call, free providers only, each one falling through to the next.
+Everything the model writes into the vault — titles, descriptions, keywords —
+is English; the chat quotes keep the language they were said in.
 `app.py` is the webhook and the site (`portal` for the index, `textsearch` for
 the matching, `web` for the page, `graph` for the tag web it draws on a canvas,
 `sheet` for the panel that opens on a card and shows the whole note,
@@ -126,8 +126,8 @@ Details in `research/` and `PLAN.md`, the state of the environment in
   R20
 - The model in the site search writes no answer, it only calls `search` →
   [knowledge/portal/rules.md](knowledge/portal/rules.md) R1
-- The model's category guess is a hint, not a filter: on zero hits the search
-  runs again without it → same file, R5.2
+- The model's category and tag are shown, never applied: as a filter they lost
+  the right notes even with a retry on zero hits → same file, R5.2
 - The tag web is a canvas because tag strings are model-written text off the
   web, and nothing off the web is parsed as markup → same file, R8
 - The web draws fourteen bubbles, not sixty — that, not the drifting, is what

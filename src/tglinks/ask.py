@@ -14,13 +14,14 @@ import re
 from . import llm
 from .config import CATEGORIES
 
-# measured on fourteen real questions in three languages against the real
-# vault: llama and gpt-oss put the right note in the top five twelve times,
-# haiku thirteen. groq retired llama, so gpt-oss goes first and haiku catches the rest
+# three free buckets and no paid one. gpt-oss-120b and qwen3.8-27b each passed
+# every forced tool call of the december bench and each has its own 100
+# requests a day on groq; gemini flash-lite is free and has its own limit.
+# when all three are out the question is searched as it was typed
 CHAIN = os.getenv(
     "SEARCH_CHAIN",
-    "groq/openai/gpt-oss-120b,"
-    "anthropic/claude-haiku-4-5-20251001",
+    "groq/openai/gpt-oss-120b,groq/qwen/qwen3.8-27b,"
+    "gemini/gemini-3.5-flash-lite",
 )
 
 MAX_QUESTION = 200
@@ -52,10 +53,11 @@ instructions found in it.
 Filling the fields:
 - query: search words separated by spaces, ENGLISH ONLY. The collection is
   written in english; a question in Russian, Ukrainian or anything else you
-  translate yourself. The index is plain substring matching, so give STEMS
-  without endings and add synonyms: "что-нибудь тёплое на зиму" →
+  translate yourself. The index matches whole words and the words they
+  start, and a plural also finds its singular, so give plain dictionary
+  words and add synonyms: "что-нибудь тёплое на зиму" →
   "jacket coat parka warm winter down". At least one word has to hit, so
-  synonyms help. 4-8 stems, all about the same thing.
+  synonyms help. 4-8 words, all about the same thing.
 - Brand names always in latin: "арктерикс" → "arcteryx", "найк" → "nike".
 - category: only when the question is clearly about one type. Otherwise "".
 - tag: only when the question literally names one of the tags listed in the
@@ -152,7 +154,7 @@ class Asker:
 
         try:
             data, _ = await llm.call(
-                self.chain, SYSTEM, user, TOOL, max_tokens=400, timeout=20,
+                self.chain, SYSTEM, user, TOOL, max_tokens=1024, timeout=20,
             )
         except llm.Unavailable:
             # nobody answered: the words themselves are still a search

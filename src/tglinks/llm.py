@@ -4,13 +4,14 @@ Both places this project needs a model — sorting a new link, turning a questio
 into search words — want the same thing: a single forced tool call with a
 schema, no prose. Groq, Cerebras and Google all speak the OpenAI chat
 completions dialect and all have a free daily allowance; Anthropic speaks its
-own and costs money. So the work goes to a free provider and falls through to
-Anthropic when that one is out of quota, down, or answers with nonsense.
+own and costs money. The default chains name free providers only: the work goes
+to one and falls through to the next when that one is out of quota, down, or
+answers with nonsense. Anthropic stays here for a chain an env override names.
 
 Falling through is deliberate rather than clever: a provider that returns
 anything other than a well-formed call to the one tool it was given is treated
-as unavailable. Quality is what the fallback protects — better to pay for one
-request than to write a bad note that stays in the vault.
+as unavailable. Quality is what the fallback protects — better no answer than
+a bad note that stays in the vault.
 """
 
 import asyncio
@@ -251,9 +252,11 @@ async def once(client: httpx.AsyncClient, step: Step, system: str, hint: str,
     try:
         resp = await client.post(step.url, json=body, headers=headers)
     except httpx.HTTPError as err:
-        raise Unavailable(f"{type(err).__name__}: {err}") from err
+        raise Unavailable(type(err).__name__) from err
     if resp.status_code != 200:
-        raise Unavailable(f"http {resp.status_code}: {resp.text[:200]}")
+        # the status only: an error body can quote the request back, and the
+        # request holds what someone asked
+        raise Unavailable(f"http {resp.status_code}")
     try:
         data = resp.json()
     except ValueError as err:

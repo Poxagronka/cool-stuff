@@ -169,3 +169,12 @@ def test_the_gate_drops_a_verdict_that_is_not_a_boolean(monkeypatch):
     )
     assert not kept
     assert why == "no verdict"
+
+
+def test_a_model_id_with_a_slash_keeps_it():
+    """The provider ends at the first slash; the model id may hold more of them."""
+    steps = llm.chain("groq/qwen/qwen3.8-27b, groq/openai/gpt-oss-120b,anthropic/claude-haiku-5-5")
+    assert [(s.provider, s.model) for s in steps] == [
+        ("groq", "qwen/qwen3.8-27b"), ("groq", "openai/gpt-oss-120b"),
+        ("anthropic", "claude-haiku-5-5"),
+    ]

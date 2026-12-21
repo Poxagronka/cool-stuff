@@ -30,7 +30,42 @@ def build(*docs: str) -> Terms:
 
 def test_a_rare_word_counts_for_more_than_a_common_one():
     terms = build(*["jacket"] * 9, "jacket arcteryx")
-    assert terms.idf("arcteryx") > terms.idf("jacket")
+    assert terms.rarity("arcteryx") > terms.rarity("jacket")
+
+
+def test_two_letters_are_not_the_start_of_a_word():
+    """"ai" is not the start of "airplane"."""
+    assert build("ai tools", "airplane pillow").expand("ai") == [("ai", 1.0)]
+
+
+def test_a_plural_also_reads_as_its_singular():
+    found = dict(build("backpack", "backpacks").expand("backpacks"))
+    assert found == {"backpacks": 1.0, "backpack": 1.0}
+    # and only where a word is left: "glass" is not a plural
+    assert dict(build("glass", "glas").expand("glass")) == {"glass": 1.0}
+
+
+def test_a_typo_is_guessed_even_when_a_longer_word_starts_with_it():
+    """"parfume" is perfume, not only the parfumerie it is the start of."""
+    found = dict(build("perfume", "parfumerie").expand("parfume"))
+    assert found["parfumerie"] == 0.85
+    assert found["perfume"] == 0.65
+
+
+def test_a_folded_word_is_still_not_guessed_at():
+    assert build("perfume").expand("parfume", no_guessing=True) == []
+
+
+def test_the_rarity_is_the_typed_word_not_its_readings():
+    """A rare look-alike must not make the reading it brings worth more."""
+    terms = build(*["backpack"] * 8, "backpacks")
+    assert terms.rarity("backpack") == terms.rarity("backpacks")
+
+
+def test_a_decomposed_accent_is_the_same_word():
+    """A mac pastes "á" as "a" and a mark, and the mark split the word in two."""
+    nfd = "Pa\u0301ramo"
+    assert tokens(nfd) == tokens("P\u00e1ramo") == ["p\u00e1ramo"]
 
 
 def test_an_exact_word_beats_the_longer_word_it_starts():

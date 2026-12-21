@@ -21,6 +21,10 @@ from .config import (
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+# httpx logs every request url at info, and a translation's url is the query
+# someone typed into the box
+for _chatty in ("httpx", "httpcore"):
+    logging.getLogger(_chatty).setLevel(logging.WARNING)
 log = logging.getLogger("tglinks")
 
 # telegram signs webhook calls with this header when setWebhook set a secret
@@ -449,14 +453,26 @@ _ENGLISH_MAX = 512
 
 
 async def english_of(query: str) -> str:
-    """The english of a foreign query, or "" when it could not be had."""
+    """The english of a query, or "" when it could not be had.
+
+    Only an answer is remembered, "nothing recognised" included. A timeout or a
+    spent budget is not one: remembering it kept the query untranslated until
+    512 newer ones pushed it out.
+    """
     if query in _english:
         return _english[query]
     out = await _translator.to_english(query)
+    if out is None:
+        return ""
     if len(_english) >= _ENGLISH_MAX:
         del _english[next(iter(_english))]
     _english[query] = out
     return out
+
+
+def needs_english(index: portal.Index, q: str) -> bool:
+    """Another alphabet, or a word the vault does not know: "laufschuhe" is latin too."""
+    return translate.foreign(q) or index.unknown(q)
 
 
 async def both_alphabets(
@@ -468,14 +484,20 @@ async def both_alphabets(
     they were said, so a russian word has matches on both sides. Translating
     only when the first half comes back empty hid the english half whenever the
     russian half found anything at all.
+
+    The translation is had first and both searches run after it with nothing
+    awaited between them: a card hidden while the translator was out would
+    otherwise come back in the half searched before the wait.
     """
+    english = await english_of(q) if needs_english(index, q) else ""
     hits = index.find(q, category, picked)
-    if not translate.foreign(q):
-        return hits, ""
-    english = await english_of(q)
     if not english:
         return hits, ""
-    return portal.merge_hits(hits, index.find(english, category, picked)), english
+    # a translated phrase is the translator's words, not the person's, so when
+    # all of them together find nothing any one of them is enough
+    found = index.find(english, category, picked) or index.find(
+        english, category, picked, mode="any")
+    return portal.merge_hits(hits, found), english
 
 
 @app.get("/api/search")
@@ -515,9 +537,11 @@ async def ask_endpoint(request: Request) -> dict:
 
     index = live_index()
     # the cheap path first: a plain translation costs nothing and answers most
-    # of what people type. haiku is only worth it when that finds nothing
+    # of what people type. the model is only worth it when that finds nothing.
+    # a latin question goes to the model as it is: the model translates, and
+    # a free translator handed english tends to hand it back reworded
     if translate.foreign(question):
-        english = await _translator.to_english(question)
+        english = await english_of(question)
         if english:
             hits = index.find(english, mode="any")
             if hits:
@@ -529,19 +553,14 @@ async def ask_endpoint(request: Request) -> dict:
                 }
 
     plan = await _asker.plan(question, index.top_tags(60))
-    if not any((plan["query"], plan["category"], plan["tag"])):
+    if not plan["query"]:
         # the model refused the question. an empty query would list the whole
         # vault, and that reads as if the refusal had been ignored
         return {"plan": plan, "items": [], "total": 0}
-    picked = [plan["tag"]] if plan["tag"] else []
-    hits = index.find(plan["query"], plan["category"], picked, mode="any")
-    if not hits and (plan["category"] or picked):
-        # the category was the model's guess, not the person's. when the guess
-        # is wrong it turns a good answer into an empty page, so it is dropped
-        # rather than defended
-        plan = {**plan, "category": "", "tag": ""}
-        picked = []
-        hits = index.find(plan["query"], mode="any")
+    # the category and the tag are the model's guess, not the person's, and
+    # they are shown, never applied: over 46 real plans the filter kept 0.61 of
+    # the right notes in the top ten and the words alone 0.84
+    hits = index.find(plan["query"], mode="any")
     return {"plan": plan, "items": [i.public() for i in hits[:60]], "total": len(hits)}
 
 

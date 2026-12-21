@@ -17,6 +17,7 @@ fix that, none of which need a model or a service:
 import difflib
 import math
 import re
+import unicodedata
 
 WORD = re.compile(r"[^\W_]+", re.U)
 
@@ -35,6 +36,14 @@ MAX_TOKENS = 500
 # left alone the cache grows with every new bit of nonsense typed until the
 # index reloads. past the limit the oldest entry makes room.
 MAX_CACHE = 2048
+
+# the words of a question that say nothing about what is wanted. they only
+# matter where any one word is enough to match: "where to find routes in the
+# carpathians" matched 553 of 887 notes on "to", "in" and "the" alone
+GLUE = frozenset("""a an and are as at be but by can do does for from has have
+how i in is it its me my of on or so some something than that the their there
+these this to was were what when where which while who why will with you your
+any find looking need want best good show""".split())
 
 # ru and uk, folded the way a person would type the name in latin rather than
 # the way a standard would: "х" is the h of hoka, not a kh nobody writes
@@ -67,13 +76,23 @@ def query_tokens(text: str) -> list[tuple[str, bool]]:
     whatever happens to be closest, and "be" always is.
     """
     out = []
-    for raw in WORD.findall((text or "")[:MAX_TEXT].lower()):
+    # one spelling of "á" for both sides: a mac pastes it as "a" plus a mark,
+    # and the mark alone is not a letter, so "páramo" came apart into two words
+    text = unicodedata.normalize("NFC", (text or "")[:MAX_TEXT]).lower()
+    for raw in WORD.findall(text):
         word = latin(raw)
         if word and word not in NOISE:
             out.append((word, folded(raw)))
             if len(out) >= MAX_TOKENS:
                 break
     return out
+
+
+def singular(word: str) -> str:
+    """"backpacks" and "backpack" are one shelf: the trailing s comes off."""
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
 
 
 def tokens(text: str) -> list[str]:
@@ -85,30 +104,47 @@ class Terms:
     """Which words the vault holds, how rare each one is, and what a typo meant."""
 
     def __init__(self) -> None:
+        # which notes carry each word, by the order they were added
+        self.notes: dict[str, list[int]] = {}
         self.df: dict[str, int] = {}
         self.total = 0
         self.vocab: list[str] = []
-        self.cache: dict[tuple[str, bool], list[tuple[str, float]]] = {}
+        self.cache: dict[tuple[str, bool], tuple[list[tuple[str, float]], float]] = {}
 
     def add(self, words: set[str]) -> None:
-        self.total += 1
         for word in words:
-            self.df[word] = self.df.get(word, 0) + 1
+            self.notes.setdefault(word, []).append(self.total)
+        self.total += 1
 
     def finish(self) -> None:
+        self.df = {word: len(held) for word, held in self.notes.items()}
         self.vocab = sorted(self.df)
         self.cache = {}
 
-    def idf(self, term: str) -> float:
-        """A word in every note tells us nothing; a word in two notes tells us a lot."""
-        return math.log(1 + self.total / max(1, self.df.get(term, 1)))
-
     def expand(self, word: str, no_guessing: bool = False) -> list[tuple[str, float]]:
-        """Terms this word could mean, best first, each with what it is worth.
+        """Terms this word could mean, best first, each with what it is worth."""
+        return self.reading(word, no_guessing)[0]
 
-        Exact is worth all of it. A longer word starting the same way is nearly
-        as good ("shoe" wanting "shoes"). Only when neither exists is it worth
-        guessing at a misspelling, and only then at a word buried inside another.
+    def rarity(self, word: str, no_guessing: bool = False) -> float:
+        """How much this typed word says, over every note any reading of it reaches."""
+        return self.reading(word, no_guessing)[1]
+
+    def reading(self, word: str, no_guessing: bool = False) -> tuple[list[tuple[str, float]], float]:
+        """What the word could mean, and how rare the typed word is.
+
+        Exact is worth all of it, and so is the singular of a plural. A longer
+        word starting the same way is nearly as good ("shoe" wanting "shoes"),
+        but only from three letters on: "ai" is not the start of "airplane".
+        A word the vault does not hold is guessed at as a misspelling even when
+        some longer word starts with it ("parfume" is perfume, not only
+        parfumerie), and only when nothing else answers is it looked for buried
+        inside another word.
+
+        The rarity belongs to the typed word, not to each reading: a word in
+        two notes and a word in two hundred are both what "backpack" may mean,
+        but the exact one must not lose to a rare look-alike. So it is counted
+        over the notes holding any reading, and the reading's own quality
+        decides between them.
 
         `no_guessing` is for a word folded out of another alphabet. Exact and
         prefix still hold there — "хока" is hoka, and "куртк" is the kurtka a
@@ -121,27 +157,25 @@ class Terms:
         if found is not None:
             return found
         out: dict[str, float] = {}
-        if word in self.df:
-            out[word] = 1.0
-        for term in self.vocab:
-            if len(term) > len(word) and term.startswith(word):
-                out.setdefault(term, 0.85)
-        if no_guessing:
-            ranked = sorted(out.items(), key=lambda kv: (-kv[1], kv[0]))[:24]
-            self._remember((word, no_guessing), ranked)
-            return ranked
-        if not out:
+        base = singular(word)
+        for exact in (word, base):
+            if exact in self.df:
+                out[exact] = 1.0
+        if len(base) >= 3:
+            for term in self.vocab:
+                if len(term) > len(base) and term.startswith(base):
+                    out.setdefault(term, 0.85)
+        if not no_guessing and word not in self.df and base not in self.df:
             for term in difflib.get_close_matches(word, self.vocab, n=6, cutoff=0.8):
                 out.setdefault(term, 0.65)
-        if not out:
-            for term in self.vocab:
-                if word in term:
-                    out.setdefault(term, 0.5)
+            if not out:
+                for term in self.vocab:
+                    if word in term:
+                        out.setdefault(term, 0.5)
         ranked = sorted(out.items(), key=lambda kv: (-kv[1], kv[0]))[:24]
-        self._remember((word, no_guessing), ranked)
-        return ranked
-
-    def _remember(self, key: tuple[str, bool], ranked: list[tuple[str, float]]) -> None:
+        held = set().union(*(self.notes[term] for term, _ in ranked))
+        found = ranked, math.log(1 + self.total / max(1, len(held)))
         if len(self.cache) >= MAX_CACHE:
             del self.cache[next(iter(self.cache))]
-        self.cache[key] = ranked
+        self.cache[(word, no_guessing)] = found
+        return found

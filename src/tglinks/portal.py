@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from .textsearch import Terms, query_tokens, tokens
+from .textsearch import GLUE, Terms, query_tokens, tokens
 
 FRONT = re.compile(r"^---\n(.*?)\n---", re.S)
 QUOTE_HEAD = re.compile(r"^>\s*\*\*(.+?)\*\*,\s*(\S*)\s*$")
@@ -329,6 +329,13 @@ class Index:
             "picked": [t for t in chosen if t in keep],
         }
 
+    def unknown(self, query: str) -> bool:
+        """Whether some typed word is neither a word of the vault nor the start of one."""
+        return any(
+            not any(quality >= 0.85 for _, quality in self.terms.expand(w, no_guessing=f))
+            for w, f in query_tokens(query)
+        )
+
     def find(self, query: str, category: str = "", tags: list[str] | None = None,
              mode: str = "all") -> list[Item]:
         """Everything that matches, in order. The caller slices it.
@@ -347,10 +354,13 @@ class Index:
 
     def _match(self, words: list[tuple[str, bool]], category: str, tags: list[str],
                mode: str = "all") -> list[Item]:
-        # what each typed word could mean, worked out once against the whole
-        # vocabulary rather than once per note. a word folded out of cyrillic
-        # only ever means itself: see textsearch.query_tokens
-        plan = [self.terms.expand(w, no_guessing=folded) for w, folded in words]
+        if mode == "any":
+            # a question's glue words are not search words, unless nothing else is left
+            words = [pair for pair in words if pair[0] not in GLUE] or words
+        # what each typed word could mean, and how rare it is, worked out once
+        # against the whole vocabulary rather than once per note. a word folded
+        # out of cyrillic only ever means itself: see textsearch.query_tokens
+        plan = [self.terms.reading(w, no_guessing=folded) for w, folded in words]
         scored = []
         for item in self.items:
             if category and item.category != category:
@@ -358,7 +368,7 @@ class Index:
             if any(t not in item.tags for t in tags):
                 continue
             score, matched = 0.0, 0
-            for options in plan:
+            for options, rarity in plan:
                 best = 0.0
                 for term, quality in options:
                     strong = item.words.get(term)
@@ -367,7 +377,7 @@ class Index:
                     # a word in the title or the tags is worth three of the
                     # same word in a passing remark, and a word only two notes
                     # carry is worth more than one half the vault carries
-                    best = max(best, self.terms.idf(term) * quality * (3.0 if strong else 1.0))
+                    best = max(best, rarity * quality * (3.0 if strong else 1.0))
                 if best:
                     matched += 1
                     score += best

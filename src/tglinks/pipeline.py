@@ -17,12 +17,12 @@ CONTEXT_WINDOW = timedelta(minutes=5)
 NEIGHBOURS = 15
 HAS_URL = re.compile(r"(https?://|www\.)\S+", re.I)
 
-# the gate on privately saved links. a free provider does the reading and
-# anthropic catches whatever it cannot, because no verdict means no note
+# the gate on privately saved links. three free providers in turn, because no
+# verdict means no note
 TRIAGE_CHAIN = os.getenv(
     "TRIAGE_CHAIN",
-    "groq/openai/gpt-oss-120b,gemini/gemini-3.5-flash-lite,"
-    "anthropic/claude-haiku-4-5-20251001",
+    "gemini/gemini-3.5-flash-lite,groq/openai/gpt-oss-120b,"
+    "groq/qwen/qwen3.8-27b",
 )
 
 
