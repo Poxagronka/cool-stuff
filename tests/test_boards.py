@@ -256,3 +256,30 @@ def test_a_malformed_pin_is_a_404_not_a_crash(conn, site):
         with pytest.raises(HTTPException) as refused:
             run(app_module.pin_card(Ask(darina, {"board": board, "url": JACKET})))
         assert refused.value.status_code == 404
+
+
+def test_a_board_is_renamed_by_its_owner_only(conn):
+    darina, sasha = account(conn, "Darina"), account(conn, "Sasha")
+    shoes = boards.create(conn, darina["id"], "Shoes")
+    boards.create(conn, darina["id"], "Rings")
+    assert boards.rename(conn, darina["id"], shoes["id"], "  Sneakers ") is True
+    assert boards.board_by_id(conn, shoes["id"])["name"] == "Sneakers"
+    # a case-only change is a rename, not a clash with itself
+    assert boards.rename(conn, darina["id"], shoes["id"], "sneakers") is True
+    assert boards.rename(conn, darina["id"], shoes["id"], "RINGS") is False
+    assert boards.rename(conn, darina["id"], shoes["id"], "   ") is False
+    assert boards.rename(conn, sasha["id"], shoes["id"], "Mine now") is False
+    assert boards.board_by_id(conn, shoes["id"])["name"] == "sneakers"
+
+
+def test_a_taken_name_comes_back_to_the_board_with_a_reason(conn, site):
+    darina = account(conn, "Darina")
+    shoes = boards.create(conn, darina["id"], "Shoes")
+    boards.create(conn, darina["id"], "Rings")
+    who = Ask(darina, form={"name": "rings"})
+    out = run(app_module.rename_board(shoes["id"], who))
+    assert out.status_code == 303 and out.headers["location"].endswith("?taken=1")
+    page = html_of(run(app_module.board_page("Darina", shoes["id"], Ask(darina), taken=1)))
+    assert "already has it" in page and 'action="/boards/' in page
+    with pytest.raises(HTTPException):
+        run(app_module.rename_board(shoes["id"], Ask(account(conn, "Sasha"), form={"name": "x"})))

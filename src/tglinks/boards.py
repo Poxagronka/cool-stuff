@@ -88,6 +88,21 @@ def set_public(conn: sqlite3.Connection, owner: int, board_id: int, on: bool) ->
     return bool(done)
 
 
+def rename(conn: sqlite3.Connection, owner: int, board_id: int, name: str) -> bool:
+    """False for a bad name, a name another of the owner's boards holds, or not yours."""
+    clean = clean_name(name)
+    if not clean:
+        return False
+    try:
+        done = conn.execute(
+            "UPDATE board SET name = ? WHERE id = ? AND owner = ?", (clean, board_id, owner)
+        ).rowcount
+    except sqlite3.IntegrityError:
+        return False
+    conn.commit()
+    return bool(done)
+
+
 def delete(conn: sqlite3.Connection, owner: int, board_id: int) -> bool:
     """The board and its pins together, or nothing at all when it is not yours."""
     with conn:
