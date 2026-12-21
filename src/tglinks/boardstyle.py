@@ -1,0 +1,190 @@
+"""Styles for all three board views and progressive enhancement for owners."""
+
+STYLE = """<style>
+  body {
+    align-items: start; grid-template-columns: minmax(0, 1fr);
+    padding: 32px clamp(16px, 4vw, 24px); --muted: #9c9ca6;
+  }
+  body > .sheet { position: relative; overflow-wrap: anywhere; }
+  .sheet :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  .sheet button { margin: 0; padding: 0 12px; min-height: 36px; font-size: 13px; }
+  .board-back {
+    position: absolute; top: 0; right: 0; max-width: 55%; overflow: hidden;
+    white-space: nowrap; text-overflow: ellipsis; font-size: 13px;
+    color: var(--muted); text-decoration: none;
+  }
+  .board-back:hover, .board-editor a:hover { color: var(--text); }
+  .board-heading {
+    display: flex; align-items: center; gap: 10px; min-height: 44px; position: relative;
+  }
+  .board-heading h1 {
+    margin: 0; font-size: clamp(25px, 4vw, 32px); line-height: 1.2; letter-spacing: -.025em;
+  }
+  .board-editor { flex: none; }
+  .board-editor summary {
+    display: grid; place-items: center; list-style: none; cursor: pointer;
+    width: 36px; height: 36px; border-radius: 50%; color: var(--muted);
+  }
+  .board-editor summary::-webkit-details-marker { display: none; }
+  .board-editor .board-new {
+    width: auto; padding: 0 14px; background: var(--text); color: var(--bg);
+    border-radius: 20px; font-size: 13px; font-weight: 600;
+  }
+  .board-editor:has(.board-new) { margin-left: auto; }
+  .board-editor .board-new:hover { opacity: .88; }
+  /* keep the original title's footprint, even if it wraps onto several lines */
+  .board-heading:has(details[open]) h1, .board-editor[open] summary { visibility: hidden; }
+  .board-editor form {
+    position: absolute; top: 0; left: 0; width: min(100%, 560px); height: 44px;
+    display: flex; gap: 8px; align-items: center;
+  }
+  .board-editor input[type=text] {
+    min-width: 0; font-size: 16px; height: 38px; padding: 0 10px; border-color: var(--line-hi);
+  }
+  .board-editor a {
+    padding: 8px 4px; font-size: 13px; text-decoration: none; color: var(--muted);
+  }
+  .board-editor form button, .board-editor a { flex: none; white-space: nowrap; }
+  #name-error { margin: 8px 0; color: #e29b9b; font-size: 13px; }
+  .board-meta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    color: var(--muted); font-size: 13px;
+  }
+  .board-heading ~ .board-meta { min-height: 36px; margin-top: 6px; }
+  .board-badge {
+    display: inline-flex; gap: 4px; align-items: center; padding: 3px 9px;
+    border-radius: 20px; background: #222226; font-size: 12px; color: #ceced4;
+  }
+  .board-badge svg, .pin-link svg { width: 13px; height: 13px; flex: none; }
+  .board-actions { display: flex; align-items: center; margin-left: auto; }
+  .board-actions button {
+    background: transparent; color: var(--muted); border: none; padding: 0 9px;
+    white-space: nowrap; min-width: 36px;
+  }
+  .board-actions button:not([hidden]) {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .board-actions button:hover, .board-editor summary:not(.board-new):hover {
+    color: var(--text); background: var(--line); opacity: 1;
+  }
+  .board-actions [data-delete] button:hover { color: #e29b9b; }
+  .board-actions [data-copy] { color: var(--text); min-width: 94px; }
+  .board-actions a { color: var(--text); }
+
+  .board-grid {
+    display: grid; gap: 16px; margin-top: 22px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  }
+  .board-empty { margin-top: 22px; padding: 36px 0; border-top: 1px solid var(--line); }
+  .board-item {
+    position: relative; display: flex; flex-direction: column; overflow: hidden;
+    border: 1px solid var(--line); border-radius: 14px; background: var(--raise);
+    color: inherit; text-decoration: none; transition: border-color .2s var(--ease);
+  }
+  .board-item:hover, .board-item:focus-within { border-color: var(--line-hi); }
+  .board-frame {
+    position: relative; display: grid; place-items: center; overflow: hidden;
+    flex: none; width: 100%; aspect-ratio: 16 / 9; background: #19191d; color: #52525d;
+  }
+  .board-frame .glyph { width: 36px; height: 36px; }
+  .board-frame img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    background: #17171b; filter: grayscale(.35) contrast(1.02);
+    transition: filter .35s var(--ease), transform .5s var(--ease);
+  }
+  .board-item:hover img { filter: none; transform: scale(1.02); }
+  .pin-word {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    background: radial-gradient(120% 140% at 20% 0%, hsl(var(--h) 32% 26%), hsl(var(--h) 24% 13%) 70%);
+  }
+  .pin-word b {
+    max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: hsl(var(--h) 30% 84%); font-size: 14px; font-weight: 500; letter-spacing: .02em;
+  }
+  .board-body { display: flex; flex-direction: column; gap: 8px; padding: 14px 15px 15px; flex: 1; }
+  .board-body h2 {
+    margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; letter-spacing: -.01em;
+  }
+  .board-body p { margin: 0; flex: 1; font-size: 13.5px; color: var(--muted); }
+  .board-body .board-meta { margin-top: auto; justify-content: space-between; }
+  .pin-link {
+    align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+    padding: 4px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg);
+    font-size: 12px; color: var(--muted); text-decoration: none;
+  }
+  .pin-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a.pin-link:hover { border-color: var(--line-hi); color: var(--text); }
+  .pin-remove { position: absolute; top: 8px; right: 8px; opacity: 0; }
+  .pin-remove button {
+    display: grid; place-items: center; padding: 0; width: 36px; border-radius: 50%;
+    color: var(--text); background: #0b0b0cce; border: 1px solid #ffffff30;
+  }
+  .board-item:hover .pin-remove, .board-item:focus-within .pin-remove { opacity: 1; }
+  @media (hover: none) {
+    .pin-remove { opacity: 1; }
+  }
+  @media (max-width: 480px) {
+    .board-actions button { padding: 0 5px; font-size: 12px; }
+    .board-actions [data-copy] { min-width: 84px; }
+  }
+</style>"""
+
+SCRIPT = """
+<script>
+const editor = document.querySelector(".board-editor");
+const form = editor.querySelector("form");
+const cancel = form.querySelector("a");
+const field = form.elements.namedItem("name");
+function startEditing() {
+  field.focus();
+  field.select();
+}
+function cancelEditing() {
+  form.reset();
+  editor.open = false;
+  editor.querySelector("summary").focus();
+  if (field.hasAttribute("aria-invalid")) {
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-describedby");
+    document.getElementById("name-error").remove();
+    history.replaceState(null, "", cancel.href);
+  }
+}
+editor.addEventListener("toggle", () => {
+  if (editor.open) startEditing();
+});
+cancel.addEventListener("click", event => {
+  event.preventDefault();
+  cancelEditing();
+});
+document.addEventListener("keydown", event => {
+  if (editor.open && event.key === "Escape" && !event.isComposing) cancelEditing();
+});
+if (editor.open) startEditing();
+
+const deletion = document.querySelector("[data-delete]");
+if (deletion) {
+  deletion.addEventListener("submit", event => {
+    if (!confirm("Delete this board? The cards stay on the site.")) event.preventDefault();
+  });
+  deletion.hidden = false;
+}
+
+const copy = document.querySelector("[data-copy]");
+if (copy) {
+  const label = copy.querySelector("span");
+  let timer;
+  copy.hidden = false;
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(copy.dataset.copy);
+      label.textContent = "Copied";
+      clearTimeout(timer);
+      timer = setTimeout(() => { label.textContent = "Copy link"; }, 1400);
+    } catch {
+      prompt("Copy this board link", copy.dataset.copy);
+    }
+  });
+}
+</script>
+"""
