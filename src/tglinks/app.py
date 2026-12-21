@@ -345,7 +345,8 @@ async def user_page(name: str, request: Request) -> HTMLResponse:
 
 
 @app.get("/u/{name}/{board_id}", response_class=HTMLResponse)
-async def board_page(name: str, board_id: int, request: Request) -> HTMLResponse:
+async def board_page(name: str, board_id: int, request: Request,
+                     taken: int = 0) -> HTMLResponse:
     owner = accounts.by_name(app.state.conn, name)
     row = boards.board_by_id(app.state.conn, board_id)
     if owner is None or row is None or row["owner"] != owner["id"]:
@@ -356,7 +357,7 @@ async def board_page(name: str, board_id: int, request: Request) -> HTMLResponse
         return not_found()
     items = boardweb.visible(boards.pins(app.state.conn, row["id"]), app.state.index.by_url)
     share = f"{site_root(request)}/b/{row['token']}"
-    return HTMLResponse(boardweb.board_page(row, owner["name"], items, mine, share))
+    return HTMLResponse(boardweb.board_page(row, owner["name"], items, mine, share, bool(taken)))
 
 
 @app.get("/b/{token}", response_class=HTMLResponse)
@@ -395,6 +396,16 @@ async def flip_board(board_id: int, request: Request) -> Response:
     row = own_board(request, board_id)
     boards.set_public(app.state.conn, row["owner"], board_id, not row["public"])
     return RedirectResponse(board_href(request, board_id), status_code=303)
+
+
+@app.post("/boards/{board_id}/rename")
+async def rename_board(board_id: int, request: Request) -> Response:
+    row = own_board(request, board_id)
+    form = await fields(request)
+    done = boards.rename(app.state.conn, row["owner"], board_id, form.get("name", [""])[0])
+    # the board is theirs, so a refusal means an empty name or one already in use
+    where = board_href(request, board_id) + ("" if done else "?taken=1")
+    return RedirectResponse(where, status_code=303)
 
 
 @app.post("/boards/{board_id}/delete")

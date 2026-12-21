@@ -121,14 +121,22 @@ def user_page(conn: sqlite3.Connection, by_url: dict[str, Item],
     return authweb.page(f"cool stuff — {_e(name)}", body, width=WIDTH)
 
 
-def _owner_bar(row: sqlite3.Row, share: str) -> str:
+def _owner_bar(row: sqlite3.Row, share: str, taken: bool) -> str:
     act = f"/boards/{row['id']}"
     flip = "Make private" if row["public"] else "Make public"
+    bad = ('<div class="bad">That name is empty, or another of your boards already has it.</div>'
+           if taken else "")
+    rename = (
+        f'<form class="inline" style="margin-bottom:12px" method="post" action="{act}/rename">'
+        f'<input name="name" type="text" maxlength="60" value="{_e(row["name"])}" '
+        'aria-label="Board name" required>'
+        f'<button class="copy">Rename</button></form>{bad}'
+    )
     link = ""
     if row["public"]:
         link = (f"<code>{_e(share)}</code>"
                 f'<button class="copy" type="button" data-copy="{_e(share)}">copy link</button>')
-    return (
+    return rename + (
         '<div class="bar">'
         f'<form method="post" action="{act}/public"><button class="copy">{flip}</button></form>'
         f"{link}"
@@ -139,7 +147,7 @@ def _owner_bar(row: sqlite3.Row, share: str) -> str:
 
 
 def board_page(row: sqlite3.Row, owner: str, items: list[Item], mine: bool,
-               share: str) -> str:
+               share: str, taken: bool = False) -> str:
     """A board inside the site. The owner also gets the controls."""
     act = f"/boards/{row['id']}/unpin"
 
@@ -153,7 +161,7 @@ def board_page(row: sqlite3.Row, owner: str, items: list[Item], mine: bool,
         STYLE + '<div class="head">'
         f"<h1>{_e(row['name'])}</h1>"
         f'<a href="{authweb.user_href(owner)}">&larr; {_e(owner)}</a></div>'
-        + (_owner_bar(row, share) if mine else "")
+        + (_owner_bar(row, share, taken) if mine else "")
         + _grid(cards, "Nothing on this board yet. Save cards to it from the search page.")
     )
     return authweb.page(f"cool stuff — {_e(row['name'])}", body, width=WIDTH,
