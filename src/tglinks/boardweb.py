@@ -18,6 +18,8 @@ WEB_URL = re.compile(r"^https?://", re.I)
 WIDTH = "1100px"
 
 STYLE = """<style>
+  /* the shell centres a short form; a board grows downwards from the top */
+  body { align-items: start; }
   .grid { display: grid; gap: 14px; margin-top: 14px;
           grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
   .c { display: flex; flex-direction: column; overflow: hidden;
