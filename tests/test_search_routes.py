@@ -100,3 +100,10 @@ def test_the_model_s_category_and_tag_are_not_applied(index, monkeypatch):
     monkeypatch.setattr(app_module._asker, "plan", plan)
     found = asyncio.run(app_module.ask_endpoint(Question("a jacket or a shoe")))
     assert sorted(i["title"] for i in found["items"]) == ["Hoka Running Shoe", "Shell Jacket"]
+
+
+def test_a_word_still_being_typed_costs_no_translation(index, translator):
+    """"ja" is the start of "jacket" on its way, not a foreign word."""
+    box(index, "shell ja")
+    box(index, "shell jac")
+    assert translator.asked == []

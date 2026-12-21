@@ -330,9 +330,15 @@ class Index:
         }
 
     def unknown(self, query: str) -> bool:
-        """Whether some typed word is neither a word of the vault nor the start of one."""
+        """Whether some typed word is neither a word of the vault nor the start of one.
+
+        Under three letters nothing is a prefix (textsearch), so such a word
+        never counts: it is mostly the start of a word still being typed, and
+        each keystroke would otherwise go to the translator.
+        """
         return any(
-            not any(quality >= 0.85 for _, quality in self.terms.expand(w, no_guessing=f))
+            len(w) >= 3
+            and not any(quality >= 0.85 for _, quality in self.terms.expand(w, no_guessing=f))
             for w, f in query_tokens(query)
         )
 
