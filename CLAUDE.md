@@ -189,7 +189,8 @@ Details in `research/` and `PLAN.md`, the state of the environment in
 - Anything built out of the vault goes in the user turn as data, never in the
   system message → same file, R8
 - The triage gate is the only thing between a saved-messages link and the
-  vault, so no verdict drops the link → same file, R6
+  vault, so no verdict is never a yes: the link stays pending and the next run
+  asks again → same file, R6
 - Which free model can actually do which job, and which ones look free but are
   not → [knowledge/models/knowledge.md](knowledge/models/knowledge.md)
 

@@ -167,7 +167,7 @@ def test_the_gate_drops_a_verdict_that_is_not_a_boolean(monkeypatch):
     kept, why = asyncio.run(
         triage.keep("https://shop.com/x", {}, "", llm.chain("groq/a"))
     )
-    assert not kept
+    assert kept is None
     assert why == "no verdict"
 
 

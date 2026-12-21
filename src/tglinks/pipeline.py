@@ -363,6 +363,12 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
             "domain": domain, "title": meta.title,
             "description": meta.description, "page_text": page,
         }, note, llm.chain(TRIAGE_CHAIN))
+        if allowed is None:
+            # nobody could decide. the entry stays `new`: it is not published,
+            # it counts as pending, and the next run asks again. a run walks a
+            # list it read once, so this is one attempt per entry per run
+            log.info("triage undecided, left for the next run: cluster %s", cluster_id)
+            return None
         if not allowed:
             return skipped(conn, cluster_id, resolved, why)
 

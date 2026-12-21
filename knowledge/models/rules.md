@@ -27,10 +27,14 @@ not discard: `categorize.listed()` accepts both. Throwing the string away once
 cost 316 of 374 notes their keywords, and nothing in the pipeline noticed
 because the field was merely empty, not wrong.
 
-**R6.** No verdict from the triage gate means the link is dropped. What the
-gate lets through is published with the chat lines that came with it, marked
-`source: saved` — so an unreachable provider must not turn into an implicit
-yes. Hosts that are private or adult by construction never reach a model at
+**R6.** No verdict from the triage gate means "not decided yet", never an
+implicit yes. What the gate lets through is published with the chat lines that
+came with it, marked `source: saved`, so an unreachable provider must not let a
+private link through. It is not a no either: dropping it marked the link
+`skipped` like a real refusal, and nothing ever asked again. The entry stays
+`new`, counts in `/health`'s pending, and the next run asks once more; a run
+walks the list it read at the start, so one attempt per entry per run. A real
+`keep: false` is still `skipped`. Hosts that are private or adult by construction never reach a model at
 all: a model that has to be asked "is this porn" will occasionally say no.
 Which lines count as "came with it" is telegram R10, not this rule.
 

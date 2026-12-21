@@ -104,5 +104,4 @@ The chains now, free providers only, three separate buckets each:
   Gemini goes first so Groq's 100 a day stay for the search box. With all three
   out the note is written with the fallback fields (`categorize.FALLBACK`).
 - `TRIAGE_CHAIN`: same order as sort. With all three out the link gets no
-  verdict and is marked `skipped` (models R6): it is not published, and it is
-  not retried either.
+  verdict and stays `new` (models R6): not published, retried next run.

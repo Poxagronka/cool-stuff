@@ -35,14 +35,12 @@ SEARCH_MODELS = [
     "groq/qwen/qwen3.8-27b",
     "gemini/gemini-3.6-flash",
     "gemini/gemini-3.5-flash-lite",
-    "anthropic/claude-haiku-5-5",
 ]
 SORT_MODELS = [
     "groq/openai/gpt-oss-120b",
     "groq/qwen/qwen3.8-27b",
     "gemini/gemini-3.6-flash",
     "gemini/gemini-3.5-flash-lite",
-    "anthropic/claude-sonnet-5",
 ]
 
 # a question someone would really type, and a note that really is in the vault.
@@ -59,7 +57,7 @@ GOLDEN = [
     ("ru", "мешочек для магнезии", "Chalk Bag"),
     ("ru", "посуда из икеи", "IKEA"),
     ("ru", "где скопировать эмодзи", "EmojiDB"),
-    ("ru", "штаны для велосипеда", "Barrel Legged Pant"),
+    ("ru", "штаны для велосипеда", "Barrel-Legged Pant"),
     ("ru", "потолочные вентиляторы", "Ceiling fans"),
     ("ru", "снаряжение для похода лёгкое", "Ultralight Outdoor Gear"),
 ]
