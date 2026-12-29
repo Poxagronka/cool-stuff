@@ -11,6 +11,8 @@ import stat
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from .config import VAULT_REPO
+
 log = logging.getLogger(__name__)
 
 AUTHOR = ("tg-links-bot", "bot@users.noreply.github.com")
@@ -122,3 +124,10 @@ async def commit_push(root: Path, message: str) -> bool:
     if code:
         log.error("push failed after rebase: %s", out[:300])
     return code == 0
+
+
+async def publish(state, kind: str, names: list[str]) -> None:
+    """The notes on disk changed: show it on the site and send it to the repo."""
+    state.index.load()
+    if VAULT_REPO:
+        await commit_push(state.vault, f"{kind}: {', '.join(names[:3])}")

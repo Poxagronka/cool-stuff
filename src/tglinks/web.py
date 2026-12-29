@@ -275,6 +275,9 @@ _PAGE = """<!doctype html>
     background: var(--bg); border: 1px solid var(--line); border-radius: 7px; outline: none;
   }
   .pnew:focus { border-color: var(--dim); }
+  .plists { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .plists .lead { display: block; padding: 4px 8px 2px; }
+  a.prow { text-decoration: none; }
   .psay { color: var(--dim); font-size: 12px; padding: 4px 2px 0; }
 
   .note { color: var(--dim); text-align: center; padding: 90px 0; font-size: 14px; }
@@ -305,7 +308,7 @@ _PAGE = """<!doctype html>
     <div class="bar">
       <span class="mark">{glyph}cool stuff</span>
       <span class="count" id="count"></span>
-      <a class="who" href="{me_href}">boards</a>
+      <a class="who" href="{me_href}">my lists</a>
       <a class="who" href="/me">profile</a>
     </div>
     <div class="field">
@@ -328,10 +331,12 @@ _PAGE = """<!doctype html>
 
 <footer>Links from one Telegram chat. Grows on its own.</footer>
 {sheet_markup}
-<div class="pop" id="pop" role="dialog" aria-label="Save to a board" hidden>
+<div class="pop" id="pop" role="dialog" aria-label="Save to a board or a wishlist" hidden>
   <div class="plist" id="plist"></div>
   <input class="pnew" id="pnew" type="text" maxlength="60" autocomplete="off"
          placeholder="New board, then Enter" aria-label="New board">
+  <div class="plists" id="plists" hidden><span class="lead">Wishlists</span>
+    <div class="plist" id="wlist"></div></div>
   <div class="psay" id="psay" hidden></div>
 </div>
 
@@ -444,7 +449,7 @@ function card(it, i) {
       <div class="meta">${esc(it.date)}${by}${kept}${dead}
         <button type="button" class="save" data-save="${esc(it.url)}"
           aria-haspopup="dialog" aria-expanded="false"
-          aria-label="Save ${esc(it.title || it.domain)} to a board">${SAVE_SVG}Save</button></div>
+          aria-label="Save ${esc(it.title || it.domain)} to a board or a wishlist">${SAVE_SVG}Save</button></div>
     </div></article>`;
 }
 
@@ -584,6 +589,7 @@ async function hideCard(url) {
 // board names are typed by people, so they only ever reach it as textContent
 const Pins = (() => {
   const pop = $("#pop"), list = $("#plist"), input = $("#pnew"), said = $("#psay");
+  const wishes = $("#wlist");
   let url = "", anchor = null, mine = 0;
 
   function say(text) { said.hidden = !text; said.textContent = text || ""; }
@@ -593,14 +599,60 @@ const Pins = (() => {
     el.firstChild.textContent = on ? "\u2713" : "";
   }
 
-  function row(b) {
-    const el = document.createElement("button");
-    el.type = "button"; el.className = "prow"; el.dataset.board = b.id;
+  function line(tag, label) {
+    const el = document.createElement(tag);
     const tick = document.createElement("span"), name = document.createElement("span");
-    tick.className = "tick"; name.className = "pname"; name.textContent = b.name;
+    el.className = "prow";
+    tick.className = "tick"; name.className = "pname"; name.textContent = label;
     el.append(tick, name);
+    return el;
+  }
+
+  function row(b) {
+    const el = line("button", b.name);
+    el.type = "button"; el.dataset.board = b.id;
     mark(el, b.has);
     return el;
+  }
+
+  // a wishlist that holds the link is a way to the list and not a toggle:
+  // taking a gift off from here could drop somebody's reservation
+  function wish(w) {
+    const el = line(w.has ? "a" : "button", w.name);
+    if (w.has) {
+      el.href = "/w/" + encodeURIComponent(w.token);
+      el.title = "Already there. Open the wishlist";
+      el.firstChild.textContent = "\u2713";
+    } else {
+      el.type = "button"; el.dataset.wish = w.id; el.dataset.token = w.token;
+    }
+    return el;
+  }
+
+  async function lists(t) {
+    try {
+      const r = await fetch("/api/wishlists?" + new URLSearchParams({ url }));
+      const data = r.ok ? await r.json() : [];
+      if (t !== mine) return;
+      wishes.replaceChildren(...data.map(wish));
+      $("#plists").hidden = !data.length;
+    } catch (err) { /* the boards above say that the server is away */ }
+  }
+
+  async function give(el) {
+    const t = mine;
+    el.disabled = true; say("");
+    const r = await post(`/wishlists/${el.dataset.wish}/add`, { url });
+    const said = r && !r.ok ? await r.json().catch(() => null) : null;
+    if (t !== mine) return;
+    el.disabled = false;
+    if (!r || !r.ok) {
+      say(said && typeof said.detail === "string" ? said.detail : "That did not save. Try again.");
+      return;
+    }
+    const link = wish({ name: el.lastChild.textContent, token: el.dataset.token, has: true });
+    el.replaceWith(link);
+    link.focus();
   }
 
   function place() {
@@ -620,6 +672,8 @@ const Pins = (() => {
     // a ticket, like every other request on the page: a slow answer for the
     // card before must not fill the menu of this one
     const t = ++mine;
+    $("#plists").hidden = true;
+    lists(t);
     let data;
     try {
       const r = await fetch("/api/boards?" + new URLSearchParams({ url }));
@@ -683,13 +737,15 @@ const Pins = (() => {
     input.value = ""; say("");
   });
 
-  return { open, shut, toggle, get isOpen() { return !pop.hidden; } };
+  return { open, shut, toggle, give, get isOpen() { return !pop.hidden; } };
 })();
 
 document.addEventListener("click", e => {
   // the save menu first: its rows and its button live on top of the card
   const board = e.target.closest("[data-board]");
   if (board) { Pins.toggle(board); return; }
+  const gift = e.target.closest("[data-wish]");
+  if (gift) { Pins.give(gift); return; }
   if (e.target.closest("#pop")) return;
   const save = e.target.closest("[data-save]");
   if (save) { e.preventDefault(); Pins.open(save); return; }
@@ -831,7 +887,7 @@ def page(admin: bool = False, name: str = "") -> str:
     """The page as this reader gets it.
 
     Two things differ: whether the hide control is drawn, and where the link
-    to the reader's own boards goes. The flag is a boolean written into the
+    to the reader's own lists goes. The flag is a boolean written into the
     script rather than a whole second template: the button is one element, and
     the endpoint behind it is what actually decides who may hide anything.
     """

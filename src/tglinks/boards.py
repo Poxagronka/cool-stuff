@@ -11,6 +11,7 @@ import secrets
 import sqlite3
 from datetime import datetime
 
+from . import covers
 from .hidden import clean_url
 
 SCHEMA = """
@@ -37,6 +38,7 @@ PINS_MAX = 1000
 
 
 def setup(conn: sqlite3.Connection) -> None:
+    covers.setup(conn)
     conn.executescript(SCHEMA)
     conn.commit()
 
@@ -111,6 +113,7 @@ def delete(conn: sqlite3.Connection, owner: int, board_id: int) -> bool:
         ).rowcount
         if gone:
             conn.execute("DELETE FROM pin WHERE board_id = ?", (board_id,))
+            covers.drop(conn, "board", board_id)
     return bool(gone)
 
 

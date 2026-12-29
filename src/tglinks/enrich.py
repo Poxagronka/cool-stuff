@@ -204,6 +204,8 @@ def _from_html(html: str, url: str) -> Meta:
         if name and content and name not in props:
             props[name.lower()] = content.strip()
 
+    amount = props.get("product:price:amount") or props.get("og:price:amount", "")
+    currency = props.get("product:price:currency") or props.get("og:price:currency", "")
     title_node = tree.css_first("title")
     return Meta(
         url=url,
@@ -213,7 +215,7 @@ def _from_html(html: str, url: str) -> Meta:
         or props.get("description", ""),
         image=props.get("og:image") or props.get("twitter:image", ""),
         site_name=props.get("og:site_name", ""),
-        price=props.get("product:price:amount") or props.get("og:price:amount", ""),
+        price=f"{amount} {currency}" if amount and currency and currency not in amount else amount,
         fields=props,
     )
 

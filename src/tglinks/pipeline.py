@@ -26,6 +26,11 @@ TRIAGE_CHAIN = os.getenv(
 )
 
 
+# a gift is stored like a link out of a chat, so it needs an address of its own.
+# telegram never gives a chat the id zero, and the message id is the wish's
+SITE_CHAT = 0
+
+
 async def widen(found: list[str]) -> list[str]:
     """Swap a container page for the links inside it, before anything is stored.
 
@@ -234,13 +239,73 @@ def private_only(conn: sqlite3.Connection, cluster_id: int) -> bool:
     return bool(row and row["all_private"])
 
 
+def site_only(conn: sqlite3.Connection, cluster_id: int) -> bool:
+    """True when no chat has posted this link, only somebody's wishlist."""
+    return conn.execute(
+        "SELECT 1 FROM link WHERE cluster_id = ? AND private = 0 AND chat_id <> ?",
+        (cluster_id, SITE_CHAT),
+    ).fetchone() is None
+
+
+def note_of(conn: sqlite3.Connection, url: str) -> sqlite3.Row | None:
+    """The entry whose note is about this link already, if there is one."""
+    key = canon.key(url)
+    return conn.execute(
+        "SELECT e.* FROM link l JOIN entry e ON e.cluster_id = l.cluster_id"
+        " WHERE (l.norm_key = ? OR l.resolved_key = ?) AND e.note_path <> '' LIMIT 1",
+        (key, key),
+    ).fetchone()
+
+
+def retract(conn: sqlite3.Connection, chat_id: int, msg_id: int, vault_root: Path) -> str:
+    """Forget that this message posted its link, and drop the note if nobody else did.
+
+    Returns the name of the note that went away. Nothing in here waits, so the
+    rows and the file change together as far as the rest of the process can see.
+    """
+    link = conn.execute(
+        "SELECT id, cluster_id FROM link WHERE chat_id = ? AND msg_id = ?", (chat_id, msg_id)
+    ).fetchone()
+    if link is None:
+        return ""
+    cluster_id = link["cluster_id"]
+    conn.execute("DELETE FROM link WHERE id = ?", (link["id"],))
+    left = conn.execute(
+        "SELECT private FROM link WHERE cluster_id = ?", (cluster_id,)
+    ).fetchall()
+    gone = ""
+    if all(row["private"] for row in left):
+        entry = conn.execute(
+            "SELECT url, note_path FROM entry WHERE cluster_id = ?", (cluster_id,)
+        ).fetchone()
+        if entry and entry["note_path"]:
+            if vault.retire(vault_root, entry["note_path"], entry["url"]):
+                gone = Path(entry["note_path"]).stem
+            else:
+                log.info("note is not provably ours, left alone: %s", entry["note_path"])
+        if left:
+            # the owner saved it privately as well, and that half never got past
+            # the gate on its own: the next pull asks the gate
+            conn.execute("UPDATE entry SET status = 'new', note_path = NULL"
+                         " WHERE cluster_id = ?", (cluster_id,))
+        else:
+            conn.execute("DELETE FROM entry WHERE cluster_id = ?", (cluster_id,))
+    conn.commit()
+    return gone
+
+
 def anchor(conn: sqlite3.Connection, cluster_id: int):
-    """The entry, its oldest link, and the message that link arrived in."""
+    """The entry, its oldest link, and the message that link arrived in.
+
+    A gift has no message behind it, so any real one goes before it: once the
+    chat posts the same link the note is about who posted it and when.
+    """
     entry = conn.execute(
         "SELECT * FROM entry WHERE cluster_id = ?", (cluster_id,)
     ).fetchone()
     link = conn.execute(
-        "SELECT * FROM link WHERE cluster_id = ? ORDER BY first_seen_at LIMIT 1", (cluster_id,)
+        "SELECT * FROM link WHERE cluster_id = ? ORDER BY chat_id = ?, first_seen_at LIMIT 1",
+        (cluster_id, SITE_CHAT),
     ).fetchone()
     msg = None
     if link:
@@ -301,33 +366,14 @@ def skipped(conn: sqlite3.Connection, cluster_id: int, url: str, why: str) -> No
     log.info("kept out of the vault: %s (%s)", url, why)
 
 
-async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: Path) -> Path | None:
-    entry, link, msg = anchor(conn, cluster_id)
-    if not entry or not link:
-        return None
+def is_dead(meta: enrich.Meta) -> bool:
+    return not meta.ok() and (meta.http_status >= 400 or meta.http_status == 0)
 
-    # the cheap half of the gate is a string check, and it settles the matter
-    # for a bank login or an adult host. asking it first means the one kind of
-    # link that must never be published is not even fetched
-    if private_only(conn, cluster_id) and triage.obviously_private(entry["url"]):
-        return skipped(conn, cluster_id, entry["url"], "private by host")
 
-    preview = json.loads(msg["preview_json"]) if msg and msg["preview_json"] else None
-
-    meta = await enrich.enrich(entry["url"], preview)
-    resolved = enrich.final_url(entry["url"], meta)
-    dead = not meta.ok() and (meta.http_status >= 400 or meta.http_status == 0)
-
-    merged = fold_resolved(conn, cluster_id, resolved, vault_root)
-    if merged != cluster_id:
-        cluster_id = merged
-        entry, link, msg = anchor(conn, cluster_id)
-        if not entry or not link:
-            return None
-    # the shortener's own host is not what the note is about, and it is what
-    # the index would otherwise show as the domain of the link
-    domain = canon.domain(resolved)
-
+async def fill_gaps(meta: enrich.Meta, resolved: str) -> str:
+    """The text of the page when its head said too little, and a picture on
+    `meta` when the head named none."""
+    dead = is_dead(meta)
     # a title and no description says nothing about what the link is. going
     # after the page text costs one extra fetch and turns a generic app-store
     # placeholder into an actual description
@@ -349,6 +395,37 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
         meta.image = await pictures.from_brand(resolved)
     if not meta.image and not dead:
         meta.image = await pictures.from_search(resolved, meta.title)
+    return page
+
+
+async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: Path) -> Path | None:
+    entry, link, msg = anchor(conn, cluster_id)
+    if not entry or not link:
+        return None
+
+    # the cheap half of the gate is a string check, and it settles the matter
+    # for a bank login or an adult host. asking it first means the one kind of
+    # link that must never be published is not even fetched
+    if private_only(conn, cluster_id) and triage.obviously_private(entry["url"]):
+        return skipped(conn, cluster_id, entry["url"], "private by host")
+
+    preview = json.loads(msg["preview_json"]) if msg and msg["preview_json"] else None
+
+    meta = await enrich.enrich(entry["url"], preview)
+    resolved = enrich.final_url(entry["url"], meta)
+    dead = is_dead(meta)
+
+    merged = fold_resolved(conn, cluster_id, resolved, vault_root)
+    if merged != cluster_id:
+        cluster_id = merged
+        entry, link, msg = anchor(conn, cluster_id)
+        if not entry or not link:
+            return None
+    # the shortener's own host is not what the note is about, and it is what
+    # the index would otherwise show as the domain of the link
+    domain = canon.domain(resolved)
+
+    page = await fill_gaps(meta, resolved)
 
     context = context_for_cluster(conn, cluster_id)
     saved = private_only(conn, cluster_id)
@@ -384,6 +461,8 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
         context,
     )
 
+    # a gift names nobody, and the owner's private copy of it does not either
+    gift = not saved and site_only(conn, cluster_id)
     record = {
         "url": resolved,
         "domain": domain,
@@ -395,10 +474,10 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
         "confidence": result["confidence"],
         "image": meta.image,
         "price": meta.price,
-        "shared_by": msg["author"] if msg else "",
+        "shared_by": msg["author"] if msg and not gift else "",
         "shared_at": link["first_seen_at"],
         "status": "dead" if dead else "ok",
-        "source": "saved" if saved else "chat",
+        "source": "saved" if saved else "site" if gift else "chat",
         "tg_link": vault.tg_link(link["chat_id"], link["msg_id"]),
     }
     path = vault.write(vault_root, record, context)

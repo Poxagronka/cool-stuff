@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 import pytest
 from fastapi import HTTPException
 
-from tglinks import accounts, boards, boardweb, db, hidden, portal, vault
+from tglinks import accounts, boards, boardweb, db, hidden, portal, vault, wishes
 from tglinks import app as app_module
 
 PASS = "correct horse battery"
@@ -23,6 +23,7 @@ def conn(tmp_path):
     accounts.setup(conn)
     hidden.setup(conn)
     boards.setup(conn)
+    wishes.setup(conn)
     return conn
 
 
@@ -206,7 +207,7 @@ def test_a_public_board_opens_by_its_link_and_stays_safe(conn, site):
     own = html_of(run(app_module.board_page("Darina", board["id"], Ask(darina))))
     assert f"https://links.test/b/{board['token']}" in own
     assert f'data-copy="https://links.test/b/{board["token"]}"' in own
-    assert ">Public<" in own and ">Make private<" in own and ">Copy link<" in own
+    assert ">Public board<" in own and ">Make private<" in own and ">Copy link<" in own
     assert "<code>" not in own
     assert 'aria-label="Remove &lt;script&gt;alert(1)&lt;/script&gt; from board"' in own
     assert 'href="javascript:' not in own and 'src="javascript:' not in own
@@ -253,6 +254,8 @@ def test_the_page_links_to_the_viewers_boards():
     page = web.page(False, "Darina K")
     assert 'href="/u/Darina%20K"' in page
     assert 'data-save="${esc(it.url)}"' in page
+    # a wishlist holding the link is a way to it, never a toggle that takes it off
+    assert '"/api/wishlists?"' in page and "/remove" not in page
 
 
 def test_publishing_again_mints_a_new_link(conn):
@@ -354,3 +357,24 @@ def test_the_delete_control_does_not_need_javascript(conn, site):
     page = html_of(run(app_module.board_page("Darina", board["id"], Ask(darina))))
     form = page.split(f'action="/boards/{board["id"]}/delete"', 1)[1].split(">", 1)[0]
     assert "hidden" not in form
+
+
+@pytest.mark.parametrize(("pictures", "drawn"), [(0, 0), (1, 1), (3, 1), (4, 4), (6, 4)])
+def test_a_cover_is_a_collage_only_from_four_pictures(pictures, drawn):
+    # a card without a usable picture is stepped over and does not take a cell
+    urls = ["", "javascript:alert(1)", *[f"https://a.test/{n}.jpg" for n in range(pictures)]]
+    box = boardweb.cover_box(urls)
+    assert box.count("<img") == drawn and "javascript:" not in box
+    assert ("board-collage" in box) is (drawn == 4)
+    assert [f"/{n}.jpg" in box for n in range(6)] == [n < drawn for n in range(6)]
+
+
+def test_only_the_owner_can_change_a_cover():
+    row = {"id": 3, "name": "Shoes", "public": 1, "token": "tok"}
+    path = "/b/tok/cover?v=ab12"
+    own = boardweb.board_page(row, "Darina", [], True, "https://x.test/b/tok", cover=path)
+    assert 'data-cover="/boards/3/cover"' in own and "/boards/3/cover/remove" in own
+    for page in (boardweb.board_page(row, "Darina", [], False, "", cover=path),
+                 boardweb.shared_page(row, "Darina", [], cover=path)):
+        assert f'src="{path}"' in page
+        assert "data-cover" not in page and "cover/remove" not in page

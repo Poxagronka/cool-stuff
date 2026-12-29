@@ -1,0 +1,354 @@
+"""A gift in the vault: one note, no names, and a member who may take it back."""
+
+import asyncio
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from tglinks import (
+    accounts, boards, categorize, db, enrich, gitvault, hidden, pictures, pipeline, portal,
+    wishes, wishfetch,
+)
+from tglinks import app as app_module
+
+URL = "https://shop.example/red-shoes"
+CHAT = {"chat_id": -1001, "msg_id": 7, "sent_at": "2030-01-01T10:00:00+00:00",
+        "author": "Dima", "text": "look at these", "reply_to": None}
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    conn = db.connect(tmp_path / "t.db")
+    for part in (accounts, hidden, boards, wishes):
+        part.setup(conn)
+    state = SimpleNamespace(conn=conn, vault=tmp_path / "vault", writes=asyncio.Lock(),
+                            index=portal.Index(tmp_path / "vault"), fetched=[], pushed=[])
+
+    async def enriched(url, preview=None):
+        state.fetched.append(url)
+        return enrich.Meta(url=url, title="Shoes", description="Red.", price="90 EUR",
+                           image="/a.jpg", http_status=200)
+
+    async def sorted_out(url, facts, context, chain=""):
+        return {**categorize.FALLBACK, "title": "Red shoes", "description": "Red ones.",
+                "tags": ["shoes"], "category": "clothing"}
+
+    async def nothing(*args, **kwargs):
+        return ""
+
+    async def push(root, message):
+        state.pushed.append(message)
+
+    monkeypatch.setattr(enrich, "enrich", enriched)
+    monkeypatch.setattr(enrich, "full_page", nothing)
+    monkeypatch.setattr(pictures, "from_brand", nothing)
+    monkeypatch.setattr(pictures, "from_search", nothing)
+    monkeypatch.setattr(categorize, "classify", sorted_out)
+    monkeypatch.setattr(gitvault, "VAULT_REPO", "somewhere")
+    monkeypatch.setattr(gitvault, "commit_push", push)
+    state.mine = wishes.create(conn, 1, "Birthday of Darina")
+    return state
+
+
+def notes(site):
+    return [p.read_text(encoding="utf-8") for p in (site.vault / "links").rglob("*.md")]
+
+
+def answer(site, wish):
+    return wishes.public(wishes.wish_by_id(site.conn, wish["id"]), mine=True)
+
+
+async def settle(site, wish):
+    now = wishes.wish_by_id(site.conn, wish["id"])
+    if now and wishfetch.due(now):
+        wishfetch.ensure(site, now)
+    if wish["id"] in wishfetch._running:
+        await wishfetch._running[wish["id"]]
+
+
+async def give(site, url=URL, row=None):
+    row = row or site.mine
+    wish = wishes.add(site.conn, row["owner"], row["id"], url, wishfetch.from_card(site, url))
+    await settle(site, wish)
+    return wish
+
+
+async def switch(site, wish, on):
+    wishes.choose_vault(site.conn, wishes.wish_by_id(site.conn, wish["id"]), on)
+    await settle(site, wish)
+
+
+def posted(site, message=CHAT, url=URL):
+    """The same link out of the chat, handled the way the webhook does it."""
+    pipeline.store_message(site.conn, message)
+    cluster = pipeline.store_link(site.conn, message, url)
+    site.conn.commit()
+    return pipeline.process_entry(site.conn, cluster, site.vault)
+
+
+def test_a_new_link_is_one_note_and_one_fetch(site):
+    wish = asyncio.run(give(site))
+    note, = notes(site)
+    assert site.fetched == [URL]
+    got = answer(site, wish)
+    assert (got["status"], got["title"], got["price"]) == ("ready", "Red shoes", "90 EUR")
+    assert (got["image"], got["tags"]) == ("https://shop.example/a.jpg", ["shoes"])
+    assert got["vault"] is True
+    assert URL in site.index.by_url and site.pushed == ["link: Red shoes"]
+    # the note says where it came from and not from whom
+    assert "source: site" in note and "shared_by: ''" in note
+    for word in ("Darina", "Birthday", "From the chat", "tg_link"):
+        assert word not in note
+    item = site.index.by_url[URL].public()
+    assert item["date"] and item["by"] == "" and item["source"] == "site"
+
+
+def test_a_link_the_vault_has_makes_nothing(site):
+    async def go():
+        await posted(site)
+        site.index.load()
+        site.fetched.clear()
+        return await give(site, URL + "?utm_source=mail")
+
+    wish = asyncio.run(go())
+    assert site.fetched == [] and len(notes(site)) == 1
+    assert answer(site, wish)["title"] == "Red shoes" and answer(site, wish)["vault"] is None
+    assert site.conn.execute("SELECT COUNT(*) FROM link").fetchone()[0] == 1
+
+
+def test_a_hidden_card_is_read_and_not_written_again(site):
+    async def go():
+        await posted(site)
+        site.index.set_hidden({URL})
+        return await give(site)
+
+    wish = asyncio.run(go())
+    assert answer(site, wish)["status"] == "ready" and answer(site, wish)["vault"] is None
+    assert len(notes(site)) == 1 and URL not in site.index.by_url
+
+
+def test_out_of_the_vault_and_back(site):
+    async def go():
+        wish = await give(site)
+        wishes.edit(site.conn, 1, site.mine["id"], wish["id"], {"title": "Mine"})
+        await switch(site, wish, False)
+        assert notes(site) == [] and URL not in site.index.by_url
+        assert site.conn.execute("SELECT COUNT(*) FROM entry").fetchone()[0] == 0
+        assert site.pushed[-1] == "remove: Red shoes"
+        assert answer(site, wish)["vault"] is False
+
+        wishes.choose_vault(site.conn, wishes.wish_by_id(site.conn, wish["id"]), True)
+        assert answer(site, wish)["status"] == "ready" and answer(site, wish)["vault"] is True
+        await settle(site, wish)
+        return wish
+
+    wish = asyncio.run(go())
+    assert len(notes(site)) == 1 and URL in site.index.by_url
+    assert (answer(site, wish)["title"], answer(site, wish)["vault"]) == ("Mine", True)
+    assert not wishfetch.due(wishes.wish_by_id(site.conn, wish["id"]))
+
+
+def test_what_the_chat_also_posted_stays(site):
+    async def go():
+        wish = await give(site)
+        await posted(site)
+        assert answer(site, wish)["vault"] is None
+        await switch(site, wish, False)
+        # and the row alone goes when the chat came in just before the hiding
+        pipeline.retract(site.conn, pipeline.SITE_CHAT, wish["id"], site.vault)
+
+    asyncio.run(go())
+    note, = notes(site)
+    assert "source: chat" in note and "shared_by: Dima" in note and "look at these" in note
+
+
+def test_the_chat_posts_a_link_a_member_hid(site):
+    async def go():
+        wish = await give(site)
+        await switch(site, wish, False)
+        await posted(site)
+        return wish
+
+    wish = asyncio.run(go())
+    note, = notes(site)
+    assert "source: chat" in note and answer(site, wish)["vault"] is False
+
+
+def test_the_second_gift_with_the_link_has_no_say(site):
+    async def go():
+        theirs = wishes.create(site.conn, 2, "Other")
+        return await give(site), await give(site, row=theirs)
+
+    first, second = asyncio.run(go())
+    assert answer(site, first)["vault"] is True and answer(site, second)["vault"] is None
+    assert len(site.fetched) == 1 and len(notes(site)) == 1
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.paypal.com/invoice/1",
+    "https://www.google.com/url?q=https://www.paypal.com/invoice/1",
+])
+def test_a_private_host_never_reaches_the_vault(site, url):
+    wish = asyncio.run(give(site, url))
+    assert notes(site) == [] and site.pushed == []
+    assert answer(site, wish)["status"] == "ready" and answer(site, wish)["vault"] is False
+    assert site.conn.execute("SELECT COUNT(*) FROM link").fetchone()[0] == 0
+
+
+def test_a_gift_that_folds_into_an_older_link(site, monkeypatch):
+    """Two addresses of one page: the older cluster keeps the note and it is not the gift's."""
+    async def go():
+        await posted(site)
+        site.index.load()
+        monkeypatch.setattr(enrich, "final_url", lambda url, meta: URL)
+        return await give(site, "https://shop.example/s/123")
+
+    wish = asyncio.run(go())
+    assert len(notes(site)) == 1
+    assert answer(site, wish)["status"] == "ready" and answer(site, wish)["vault"] is None
+
+
+def test_the_owners_private_copy_goes_back_to_the_gate(site):
+    private = {**CHAT, "chat_id": 777, "author": "Sasha", "private": True}
+
+    async def go():
+        pipeline.store_message(site.conn, private)
+        pipeline.store_link(site.conn, private, URL)
+        wish = await give(site)
+        note, = notes(site)
+        assert "Sasha" not in note and "look at these" not in note and "source: site" in note
+        assert answer(site, wish)["vault"] is True
+        await switch(site, wish, False)
+
+    asyncio.run(go())
+    entry = site.conn.execute("SELECT status, note_path FROM entry").fetchone()
+    assert notes(site) == [] and tuple(entry) == ("new", None)
+
+
+@pytest.mark.parametrize("removed", [False, True])
+def test_hidden_while_the_page_is_being_read(site, monkeypatch, removed):
+    fast = enrich.enrich
+
+    async def go():
+        async def hiding(url, preview=None):
+            row = wishes.wish_by_id(site.conn, wish["id"])
+            if row and removed:
+                wishes.remove(site.conn, 1, site.mine["id"], wish["id"])
+            elif row:
+                wishes.choose_vault(site.conn, row, False)
+            return await fast(url)
+
+        monkeypatch.setattr(enrich, "enrich", hiding)
+        wish = wishes.add(site.conn, 1, site.mine["id"], URL)
+        await settle(site, wish)
+        return wish
+
+    wish = asyncio.run(go())
+    if removed:
+        # nobody asked to hide it, and the collection keeps what it was given
+        assert len(notes(site)) == 1
+    else:
+        assert notes(site) == [] and answer(site, wish)["vault"] is False
+        assert answer(site, wish)["title"] == "Red shoes"
+
+
+async def member(site, monkeypatch):
+    """Darina's browser on the real app, wired to this vault."""
+    for name in ("conn", "vault", "index", "writes"):
+        monkeypatch.setattr(app_module.app.state, name, getattr(site, name), raising=False)
+    row, _ = accounts.join(site.conn, accounts.mint(site.conn, None), "Darina",
+                           "correct horse battery")
+    assert row["id"] == site.mine["owner"]
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_module.app), base_url="https://links.test",
+        cookies={accounts.COOKIE: accounts.start_session(site.conn, row["id"])})
+
+
+@pytest.mark.parametrize("whole_list", [False, True])
+@pytest.mark.parametrize("hide", [False, True])
+@pytest.mark.parametrize("loading", [False, True])
+def test_a_removed_gift_takes_only_a_hidden_note(site, monkeypatch, whole_list, hide, loading):
+    fast, asked, answered = enrich.enrich, asyncio.Event(), asyncio.Event()
+
+    async def slow(url, preview=None):
+        asked.set()
+        await answered.wait()
+        return await fast(url)
+
+    async def go():
+        monkeypatch.setattr(enrich, "enrich", slow)
+        owner = await member(site, monkeypatch)
+        base = f"/wishlists/{site.mine['id']}"
+        item = (await owner.post(f"{base}/add", json={"url": URL})).json()["item"]
+        await asked.wait()
+        if not loading:
+            answered.set()
+            await asyncio.gather(*wishfetch._running.values())
+            assert len(notes(site)) == 1
+        path = f"{base}/wish/{item['id']}"
+        # the chat keeps the lock busy, so the hiding cannot be over by the removal
+        busy = asyncio.create_task(hold()) if not loading else None
+        await asyncio.sleep(0)
+        if hide:
+            await owner.post(path, json={"in_vault": False})
+        gone = await owner.post(f"{base}/delete" if whole_list else f"{path}/remove")
+        assert gone.status_code == (303 if whole_list else 200)
+        answered.set()
+        released.set()
+        await asyncio.gather(*wishfetch._running.values(), *wishfetch._leaving,
+                             *([busy] if busy else []))
+
+    released = asyncio.Event()
+
+    async def hold():
+        async with site.writes:
+            await released.wait()
+
+    asyncio.run(go())
+    assert len(notes(site)) == (0 if hide else 1)
+    assert (URL in site.index.by_url) is not hide
+    assert site.conn.execute("SELECT COUNT(*) FROM wish").fetchone()[0] == 0
+    assert wishfetch._leaving == set()
+
+
+def test_a_note_that_fails_still_leaves_a_gift(site, monkeypatch):
+    async def broken(*args):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(pipeline, "process_entry", broken)
+    wish = asyncio.run(give(site))
+    assert answer(site, wish)["title"] == "Red shoes" and answer(site, wish)["vault"] is None
+    assert site.conn.execute("SELECT COUNT(*) FROM entry").fetchone()[0] == 0
+
+
+def test_a_push_that_fails_costs_the_gift_nothing(site, monkeypatch):
+    async def broken(*args):
+        raise OSError("no git")
+
+    monkeypatch.setattr(gitvault, "commit_push", broken)
+    wish = asyncio.run(give(site))
+    assert answer(site, wish)["title"] == "Red shoes" and answer(site, wish)["vault"] is True
+
+
+def test_the_switch_over_http(site, monkeypatch):
+    async def go():
+        owner = await member(site, monkeypatch)
+        base = f"/wishlists/{site.mine['id']}"
+        item = (await owner.post(f"{base}/add", json={"url": URL})).json()["item"]
+        assert item["vault"] is None and item["status"] == "loading"
+        await asyncio.gather(*wishfetch._running.values())
+        state, = (await owner.get(f"/w/{site.mine['token']}/state")).json()["items"]
+        assert state["vault"] is True
+        path = f"{base}/wish/{item['id']}"
+        off = await owner.post(path, json={"in_vault": False, "title": "Coat"})
+        assert (off.json()["item"]["vault"], off.json()["item"]["title"]) == (False, "Coat")
+        await asyncio.gather(*wishfetch._running.values())
+        assert notes(site) == []
+
+        bank = (await owner.post(f"{base}/add", json={"url": "https://paypal.com/x"})).json()
+        await asyncio.gather(*wishfetch._running.values())
+        refused = await owner.post(f"{base}/wish/{bank['item']['id']}", json={"in_vault": True})
+        assert refused.status_code == 400
+
+    asyncio.run(go())

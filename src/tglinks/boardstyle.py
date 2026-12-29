@@ -20,6 +20,9 @@ STYLE = """<style>
   .board-heading h1 {
     margin: 0; font-size: clamp(25px, 4vw, 32px); line-height: 1.2; letter-spacing: -.025em;
   }
+  .board-section { margin-top: 30px; }
+  .board-section h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+  .board-section + .board-tiles, .board-section + .board-empty { margin-top: 12px; }
   .board-editor { flex: none; }
   .board-editor summary {
     display: grid; place-items: center; list-style: none; cursor: pointer;
@@ -33,7 +36,7 @@ STYLE = """<style>
   .board-editor:has(.board-new) { margin-left: auto; }
   .board-editor .board-new:hover { opacity: .88; }
   /* keep the original title's footprint, even if it wraps onto several lines */
-  .board-heading:has(details[open]) h1, .board-editor[open] summary { visibility: hidden; }
+  .board-heading:has(details[open]) :is(h1, h2), .board-editor[open] summary { visibility: hidden; }
   .board-editor form {
     position: absolute; top: 0; left: 0; width: min(100%, 560px); height: 44px;
     display: flex; gap: 8px; align-items: center;
@@ -71,6 +74,65 @@ STYLE = """<style>
   .board-actions [data-copy] { color: var(--text); min-width: 94px; }
   .board-actions a { color: var(--text); }
 
+  /* the head of a board or a wishlist: a square cover, and the name beside it */
+  .board-head {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end;
+    gap: clamp(16px, 2.6vw, 28px); padding-top: clamp(8px, 2.4vw, 32px);
+  }
+  .board-head .board-cover {
+    width: clamp(116px, 18vw, 232px); border-radius: 6px;
+    box-shadow: 0 10px 40px rgb(0 0 0 / .55);
+  }
+  .board-label {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
+    font-size: 13px; font-weight: 500;
+  }
+  .board-label svg { width: 13px; height: 13px; flex: none; }
+  .board-head .board-heading h1 {
+    font-size: clamp(27px, 6.4vw, 76px); line-height: 1.04; font-weight: 750;
+    letter-spacing: -.04em; text-wrap: balance;
+  }
+  .board-head .board-heading .board-long { font-size: clamp(22px, 4vw, 46px); line-height: 1.1; }
+  .board-by { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
+  .board-by b { color: var(--text); font-weight: 600; }
+  .board-head ~ .board-actions { margin: 14px 0 0 -9px; flex-wrap: wrap; }
+  .board-cover {
+    position: relative; display: grid; place-items: center; overflow: hidden; flex: none;
+    width: 100%; aspect-ratio: 1; background: #19191d; color: #52525d;
+  }
+  .board-cover .glyph { width: 28%; height: 28%; }
+  .board-cover > i { position: absolute; inset: 0; }
+  .board-collage { grid-template: 1fr 1fr / 1fr 1fr; place-items: stretch; }
+  .board-collage > .glyph { display: none; }
+  .board-collage > i { position: relative; inset: auto; min-width: 0; min-height: 0; }
+  .board-cover img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  }
+  .board-item .board-cover img {
+    filter: grayscale(.35) contrast(1.02); transition: filter .35s var(--ease);
+  }
+  .sheet .cover-change {
+    position: absolute; inset: 0; display: grid; place-content: center; justify-items: center;
+    gap: 8px; min-height: 0; padding: 0; border: 0; border-radius: inherit; opacity: 0;
+    background: rgb(11 11 12 / .68); color: var(--text); font-weight: 500;
+  }
+  .sheet .cover-change svg { width: 26px; height: 26px; }
+  .sheet .cover-change:is(:hover, :focus-visible, :disabled) { opacity: 1; transform: none; }
+  .cover-change:focus-visible { outline-offset: -4px; }
+  .cover-change[hidden] { display: none; }
+  /* no hover on a phone, so the pencil sits in the corner for good */
+  @media (hover: none) {
+    .sheet .cover-change {
+      inset: auto 4px 4px auto; width: 44px; height: 44px; border-radius: 50%; opacity: 1;
+    }
+    .cover-change span { display: none; }
+    .sheet .cover-change svg { width: 18px; height: 18px; }
+  }
+
+  .board-tiles {
+    display: grid; gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(clamp(148px, 17vw, 200px), 1fr));
+  }
   .board-grid {
     display: grid; gap: 16px; margin-top: 22px;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
@@ -124,6 +186,10 @@ STYLE = """<style>
     .pin-remove { opacity: 1; }
   }
   @media (max-width: 480px) {
+    /* beside a cover there is no room for a field and two buttons in one row */
+    .board-head .board-heading:has(details[open]) { min-height: 92px; }
+    .board-head .board-editor form { flex-wrap: wrap; height: auto; }
+    .board-head .board-editor input[type=text] { flex: 1 0 100%; }
     .board-actions button { padding: 0 5px; font-size: 12px; }
     .board-actions [data-copy] { min-width: 84px; }
   }
@@ -131,36 +197,38 @@ STYLE = """<style>
 
 SCRIPT = """
 <script>
-const editor = document.querySelector(".board-editor");
-const form = editor.querySelector("form");
-const cancel = form.querySelector("a");
-const field = form.elements.namedItem("name");
-function startEditing() {
-  field.focus();
-  field.select();
-}
-function cancelEditing() {
-  form.reset();
-  editor.open = false;
-  editor.querySelector("summary").focus();
-  if (field.hasAttribute("aria-invalid")) {
-    field.removeAttribute("aria-invalid");
-    field.removeAttribute("aria-describedby");
-    document.getElementById("name-error").remove();
-    history.replaceState(null, "", cancel.href);
+// a member's page holds two of these, one for wishlists and one for boards
+document.querySelectorAll(".board-editor").forEach(editor => {
+  const form = editor.querySelector("form");
+  const cancel = form.querySelector("a");
+  const field = form.elements.namedItem("name");
+  function startEditing() {
+    field.focus();
+    field.select();
   }
-}
-editor.addEventListener("toggle", () => {
+  function cancelEditing() {
+    form.reset();
+    editor.open = false;
+    editor.querySelector("summary").focus();
+    if (field.hasAttribute("aria-invalid")) {
+      field.removeAttribute("aria-invalid");
+      field.removeAttribute("aria-describedby");
+      document.getElementById("name-error").remove();
+      history.replaceState(null, "", cancel.href);
+    }
+  }
+  editor.addEventListener("toggle", () => {
+    if (editor.open) startEditing();
+  });
+  cancel.addEventListener("click", event => {
+    event.preventDefault();
+    cancelEditing();
+  });
+  document.addEventListener("keydown", event => {
+    if (editor.open && event.key === "Escape" && !event.isComposing) cancelEditing();
+  });
   if (editor.open) startEditing();
 });
-cancel.addEventListener("click", event => {
-  event.preventDefault();
-  cancelEditing();
-});
-document.addEventListener("keydown", event => {
-  if (editor.open && event.key === "Escape" && !event.isComposing) cancelEditing();
-});
-if (editor.open) startEditing();
 
 const deletion = document.querySelector("[data-delete]");
 if (deletion) {
@@ -168,6 +236,8 @@ if (deletion) {
     if (!confirm("Delete this board? The cards stay on the site.")) event.preventDefault();
   });
 }
+
+import("/static/upload.js").then(upload => upload.coverPicker(alert));
 
 const copy = document.querySelector("[data-copy]");
 if (copy) {

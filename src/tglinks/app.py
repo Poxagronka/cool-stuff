@@ -6,19 +6,21 @@ import hmac
 import logging
 import os
 from pathlib import Path
-from urllib.parse import parse_qs
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from . import (
-    accounts, ask, authweb, boards, boardweb, brand, db, gitvault, hidden,
-    pipeline, portal, saved, translate, urls, vault, web,
+    accounts, ask, authweb, boards, boardweb, brand, coverroutes, covers, db,
+    gitvault, hidden, pipeline, portal, saved, translate, urls, vault, web,
+    wishes, wishpics, wishroutes, wishweb,
 )
 from .config import (
     DB_PATH, GITHUB_TOKEN, SSH_KEY, TG_BOT_TOKEN, TG_CHAT, VAULT_PATH, VAULT_REPO,
 )
+from .httpin import address, fields, json_body, scheme, site_root
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 # httpx logs every request url at info, and a translation's url is the query
@@ -32,6 +34,8 @@ SECRET = os.getenv("WEBHOOK_SECRET", "")
 
 app = FastAPI(title="cool-stuff")
 _lock = asyncio.Lock()
+# a wish writes notes too, and it has to stand in the same line
+app.state.writes = _lock
 _asker = ask.Asker()
 _limiter = ask.Limiter()
 # a password is worth guessing at, a question is not, so the door is stricter
@@ -57,6 +61,7 @@ async def startup() -> None:
     accounts.setup(app.state.conn)
     hidden.setup(app.state.conn)
     boards.setup(app.state.conn)
+    wishes.setup(app.state.conn)
     root = Path(VAULT_PATH)
     ssh_cmd = gitvault.install_ssh_key(SSH_KEY)
     if ssh_cmd:
@@ -78,9 +83,26 @@ async def startup() -> None:
 
 
 # telegram posts here and nobody is logged in for it, and /b/<token> is one
-# public board for whoever holds its link; the rest of the door is shut,
+# public board for whoever holds its link. /w/<token> is a wishlist: a guest
+# reads and reserves on a public one, and its handlers turn everyone but the
+# owner away from a private one themselves. /static is the script and the style
+# of that page and holds nothing of anybody's. the rest of the door is shut,
 # including every api route the page itself calls
-OPEN_PATHS = ("/webhook", "/health", "/join", "/signin", "/favicon.svg", "/b")
+OPEN_PATHS = ("/webhook", "/health", "/join", "/signin", "/favicon.svg", "/b", "/w", "/static")
+
+
+class Fresh(StaticFiles):
+    """Static files the browser asks about every time: the names carry no version."""
+
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["cache-control"] = "no-cache"
+        return response
+
+
+app.mount("/static", Fresh(directory=Path(__file__).parent / "static"))
+app.include_router(wishroutes.router)
+app.include_router(coverroutes.router)
 
 
 @app.middleware("http")
@@ -100,7 +122,7 @@ async def gate(request: Request, call_next):
 def remember(request: Request, response: Response, token: str) -> Response:
     # secure only where it can be honoured: on plain http (a local run) the
     # browser would drop the cookie and nobody could ever log in
-    https = (request.headers.get("x-forwarded-proto") or request.url.scheme) == "https"
+    https = scheme(request) == "https"
     response.set_cookie(
         accounts.COOKIE, token, max_age=accounts.SESSION_DAYS * 86400,
         httponly=True, samesite="lax", secure=https, path="/",
@@ -108,37 +130,11 @@ def remember(request: Request, response: Response, token: str) -> Response:
     return response
 
 
-def site_root(request: Request) -> str:
-    """The public origin, so invite links are shareable rather than localhost."""
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
-    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
-    return f"{proto}://{host}" if host else str(request.base_url).rstrip("/")
-
-
 @app.get("/join/{code}", response_class=HTMLResponse)
 async def join_page(code: str) -> HTMLResponse:
     if not accounts.open_invite(app.state.conn, code):
         return HTMLResponse(authweb.dead_invite(), status_code=410)
     return HTMLResponse(authweb.join_form(code))
-
-
-# a name and a password fit in a fraction of this; anything larger is not a form
-FORM_LIMIT = 8 * 1024
-
-
-async def fields(request: Request) -> dict[str, list[str]]:
-    """A urlencoded form, without pulling in python-multipart.
-
-    Read with a ceiling rather than buffered whole: these routes are open to
-    anyone on the internet, and `await request.body()` on a chunked upload
-    happily takes as much memory as the sender feels like sending.
-    """
-    raw = bytearray()
-    async for chunk in request.stream():
-        raw += chunk
-        if len(raw) > FORM_LIMIT:
-            raise HTTPException(status_code=413, detail="form too large")
-    return parse_qs(raw.decode("utf-8", "replace"))
 
 
 @app.post("/join/{code}")
@@ -157,7 +153,7 @@ async def join_submit(code: str, request: Request) -> Response:
 @app.post("/signin")
 async def signin(request: Request) -> Response:
     """Name and password, the ordinary way back in."""
-    who = request.headers.get("fly-client-ip") or (request.client.host if request.client else "?")
+    who = address(request)
     if not await _tries.allow(who, asyncio.get_running_loop().time()):
         return HTMLResponse(
             authweb.locked("Too many attempts. Wait a minute."), status_code=429
@@ -273,14 +269,6 @@ def visible_url(raw) -> str:
     return url if url in app.state.index.by_url else ""
 
 
-async def json_body(request: Request) -> dict:
-    try:
-        payload = await request.json()
-    except ValueError:
-        return {}
-    return payload if isinstance(payload, dict) else {}
-
-
 def board_json(row, has: set[int]) -> dict:
     return {"id": row["id"], "name": row["name"], "public": bool(row["public"]),
             "count": row["count"], "has": row["id"] in has}
@@ -340,8 +328,10 @@ async def user_page(name: str, request: Request) -> HTMLResponse:
     if owner is None:
         return not_found()
     mine = owner["id"] == request.state.account["id"]
+    lists = wishpics.shelf(app.state.conn, owner["id"], only_public=not mine)
     return HTMLResponse(boardweb.user_page(
-        app.state.conn, app.state.index.by_url, owner, mine))
+        app.state.conn, app.state.index.by_url, owner, mine,
+        lists=wishweb.section(lists, mine)))
 
 
 @app.get("/u/{name}/{board_id}", response_class=HTMLResponse)
@@ -357,7 +347,9 @@ async def board_page(name: str, board_id: int, request: Request,
         return not_found()
     items = boardweb.visible(boards.pins(app.state.conn, row["id"]), app.state.index.by_url)
     share = f"{site_root(request)}/b/{row['token']}"
-    return HTMLResponse(boardweb.board_page(row, owner["name"], items, mine, share, bool(taken)))
+    return HTMLResponse(boardweb.board_page(
+        row, owner["name"], items, mine, share, bool(taken),
+        cover=covers.path(app.state.conn, "board", row)))
 
 
 @app.get("/b/{token}", response_class=HTMLResponse)
@@ -368,7 +360,9 @@ async def shared_board(token: str) -> HTMLResponse:
         return not_found()
     owner = accounts.by_id(app.state.conn, row["owner"])
     items = boardweb.visible(boards.pins(app.state.conn, row["id"]), app.state.index.by_url)
-    return HTMLResponse(boardweb.shared_page(row, owner["name"] if owner else "", items))
+    return HTMLResponse(boardweb.shared_page(
+        row, owner["name"] if owner else "", items,
+        cover=covers.path(app.state.conn, "board", row)))
 
 
 def own_board(request: Request, board_id: int):
@@ -542,7 +536,7 @@ async def ask_endpoint(request: Request) -> dict:
     """A question in plain words, answered with search results only."""
     payload = await request.json()
     question = str(payload.get("q") or "")[:ask.MAX_QUESTION]
-    who = request.headers.get("fly-client-ip") or (request.client.host if request.client else "?")
+    who = address(request)
     if not await _limiter.allow(who, asyncio.get_running_loop().time()):
         raise HTTPException(status_code=429, detail="too many questions, wait a minute")
 
@@ -593,10 +587,7 @@ async def run_saved(why: str) -> dict:
         return out
     notes = out["notes"]
     if notes:
-        app.state.index.load()
-        if VAULT_REPO:
-            names = ", ".join(p.stem for p in notes[:3])
-            await gitvault.commit_push(app.state.vault, f"saved: {names}")
+        await gitvault.publish(app.state, "saved", [p.stem for p in notes])
     log.info("saved messages: %s read, %s notes", out["seen"], len(notes))
     return out
 
@@ -711,10 +702,7 @@ async def handle(msg: dict) -> None:
                 written.append(path)
 
         if written:
-            app.state.index.load()
-        if written and VAULT_REPO:
-            names = ", ".join(p.stem for p in written[:3])
-            await gitvault.commit_push(app.state.vault, f"link: {names}")
+            await gitvault.publish(app.state, "link", [p.stem for p in written])
 
         await react(record["chat_id"], record["msg_id"], REACT_SAVED if written else REACT_SEEN)
 
