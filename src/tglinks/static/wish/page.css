@@ -15,6 +15,8 @@ body { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
 body > .sheet { animation: none; z-index: 1; }
 .wish-scene {
   position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none;
+  /* the bars of a phone come and go, and the coast must not grow with them */
+  height: 100lvh;
 }
 /* darkens the scene under the title and lets go of it again below, so the low
    fog behind the cards has no edge */

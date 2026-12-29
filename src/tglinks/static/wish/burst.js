@@ -108,7 +108,7 @@ function fog(g, puff, puffs, box, k, reverse) {
   for (const p of puffs) {
     // in: rolls up from the bottom edge. out: is blown off to the sides
     const t = clamp((k - p.wait) / 0.62);
-    const show = reverse ? (1 - smooth(0.05, 0.6, k)) : Math.sin(3.1416 * t) ** 0.8;
+    const show = reverse ? (1 - smooth(0.05, 0.6, k)) : Math.max(0, Math.sin(Math.PI * t)) ** 0.8;
     if (show <= 0) continue;
     const size = box.width * p.size * (0.75 + 0.6 * (reverse ? k : t));
     const x = box.left + box.width * (reverse ? p.x + (p.x - 0.5) * 2.4 * k : p.x + p.drift * t);

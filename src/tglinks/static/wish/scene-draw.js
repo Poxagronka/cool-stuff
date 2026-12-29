@@ -2,28 +2,29 @@
 // which one frame is painted.
 import * as S from "./scene-glsl.js";
 import * as F from "./scene-fog-glsl.js";
-import { noiseTexture, programs, QUAD_VS, texture, vertexArray } from "./scene-gl.js";
+import { QUAD_VS, texture, vertexArray } from "./scene-gl.js";
 import { BOX } from "./scene-land.js";
 
 const DROPS = 5200, MIST = 260;
 
+export const SOURCES = {
+  land: [S.LAND_VS, S.LAND_FS],
+  water: [S.WATER_VS, S.WATER_FS],
+  rock: [S.ROCK_VS, S.POINT_FS],
+  sea: [S.SEA_VS, S.POINT_FS],
+  drops: [S.SPRAY_VS, S.POINT_FS],
+  mist: [S.SPRAY_VS, S.MIST_FS],
+  mote: [S.MOTE_VS, S.CUBE_FS],
+  fog: [QUAD_VS, F.FOG_FS],
+  over: [QUAD_VS, F.COMPOSITE_FS],
+  bank: [QUAD_VS, F.BANK_FS],
+};
+
 export class Painter {
-  constructor(gl, land, mesh, motes) {
-    this.gl = gl;
+  /** takes the linked programs of SOURCES and the noise texture as its own */
+  constructor(gl, progs, noise, land, mesh, motes) {
+    Object.assign(this, { gl, p: progs, noise, layers: 0 });
     this.half = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
-    this.p = programs(gl, {
-      land: [S.LAND_VS, S.LAND_FS],
-      water: [S.WATER_VS, S.WATER_FS],
-      rock: [S.ROCK_VS, S.POINT_FS],
-      sea: [S.SEA_VS, S.POINT_FS],
-      drops: [S.SPRAY_VS, S.POINT_FS],
-      mist: [S.SPRAY_VS, S.MIST_FS],
-      mote: [S.MOTE_VS, S.CUBE_FS],
-      fog: [QUAD_VS, F.FOG_FS],
-      over: [QUAD_VS, F.COMPOSITE_FS],
-      bank: [QUAD_VS, F.BANK_FS],
-    });
-    this.noise = noiseTexture(gl);
     this.map = texture(gl, gl.TEXTURE_2D);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, land.W, land.H, 0, gl.RGBA, gl.FLOAT, land.map);
     this.empty = gl.createVertexArray();
@@ -153,7 +154,10 @@ export class Painter {
     const { gl } = this;
     gl.clearColor(0, 0, 0, 0);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    if (f.near) this.drawFog(f);
+    // the driver finishes a program when it is first drawn with. one more layer
+    // a frame spreads that over the moment when the land is still under the fog
+    const layers = f.whole ? 9 : f.near ? ++this.layers : 0;
+    if (layers > 1) this.drawFog(f);
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -165,7 +169,7 @@ export class Painter {
     gl.uniform1f(u.uAmount, f.bank);
     gl.uniform4f(u.uStir, f.mouse.x / f.vw, 1 - f.mouse.y / f.vh, f.air.force, 0);
     this.quad();
-    if (f.near) this.drawCoast(f);
+    if (layers > 2) this.drawCoast(f, layers);
     this.use("mote", f);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.motes.buffers[0]);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, f.motes);
@@ -174,13 +178,20 @@ export class Painter {
     gl.bindVertexArray(null);
   }
 
-  drawCoast(f) {
+  drawCoast(f, layers) {
     const { gl } = this;
     gl.enable(gl.DEPTH_TEST);
     this.solids(f);
     gl.depthMask(false);
-    this.points("rock", this.rock, f, f.share);
-    this.points("sea", this.sea, f, f.share);
+    if (layers > 3) this.points("rock", this.rock, f, f.share);
+    if (layers > 4) this.points("sea", this.sea, f, f.share);
+    if (layers > 5) this.vapour(f);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+  }
+
+  vapour(f) {
+    const { gl } = this;
     // the mist of the surf lies in the fog, the drops fly in front of it
     let u = this.use("mist", f);
     gl.uniform1f(u.uMist, 1);
@@ -193,8 +204,6 @@ export class Painter {
     u = this.use("drops", f);
     gl.uniform1f(u.uMist, 0);
     gl.drawArrays(gl.POINTS, 0, Math.floor(DROPS * f.share));
-    gl.disable(gl.DEPTH_TEST);
-    gl.depthMask(true);
   }
 
   dispose() {

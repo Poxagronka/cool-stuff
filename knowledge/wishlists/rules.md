@@ -58,3 +58,11 @@ goes in the same transaction as the board, or the next board wears it.
 **R11.** A cover is the member's picture, else a 2x2 collage of the first four
 items with a picture, else the first picture alone, else the glyph. One helper
 draws all of them.
+
+**R12.** The landscape is decoration and the page is complete without it. It is
+imported inside a try, and no WebGL2, a shader error or a lost context leaves a
+working list. The loop stops in a hidden tab. Two traps in it: WebKit compiles
+shaders in parallel only when `KHR_parallel_shader_compile` is asked for before
+the first compile (1.7 s in one block became 86 ms), and a fixed canvas sized by
+`100%` rescales the picture each time a phone's address bar moves, so it is
+`100lvh`.

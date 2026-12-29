@@ -8,12 +8,18 @@ void main() {
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
+/** gives the main thread back to the page */
+export const pause = (ms = 0) => new Promise((go) => setTimeout(go, ms));
+
 /**
  * linked programs from `{name: [vertex, fragment]}`, with every active uniform
- * looked up by its bare name. all are started before the first one is asked for
- * its result, so the driver compiles them side by side.
+ * looked up by its bare name. they compile side by side, and none is asked for
+ * its result before the driver is done, because the question blocks the page.
  */
-export function programs(gl, sources) {
+export async function programs(gl, sources) {
+  // asked for first: until this is on, webkit compiles one after another and any
+  // question waits for the whole queue, 1.5 s in one piece on a cold cache
+  const later = gl.getExtension("KHR_parallel_shader_compile");
   const started = Object.entries(sources).map(([name, pair]) => {
     const prog = gl.createProgram();
     const shaders = pair.map((src, i) => {
@@ -26,6 +32,8 @@ export function programs(gl, sources) {
     gl.linkProgram(prog);
     return [name, prog, shaders];
   });
+  const busy = ([, prog]) => gl.getProgramParameter(prog, later.COMPLETION_STATUS_KHR) === false;
+  do await pause(8); while (later && started.some(busy));
   return Object.fromEntries(started.map(([name, prog, shaders]) => {
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
       const log = [gl.getProgramInfoLog(prog), ...shaders.map((s) => gl.getShaderInfoLog(s))];
@@ -45,14 +53,13 @@ export function programs(gl, sources) {
 export function vertexArray(gl, rows) {
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
-  const buffers = rows.map(([loc, data, size, { divisor = 0, dynamic = false } = {}]) => {
+  const buffers = rows.map(([loc, data, size, { dynamic = false } = {}]) => {
     const b = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.bufferData(gl.ARRAY_BUFFER, data, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     gl.enableVertexAttribArray(loc);
     const bytes = data instanceof Uint8Array;
     gl.vertexAttribPointer(loc, size, bytes ? gl.UNSIGNED_BYTE : gl.FLOAT, bytes, 0, 0);
-    gl.vertexAttribDivisor(loc, divisor);
     return b;
   });
   gl.bindVertexArray(null);

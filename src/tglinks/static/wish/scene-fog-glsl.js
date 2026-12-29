@@ -1,19 +1,7 @@
 // the vapour, marched through a noise volume: clouds over the range, a belt that
 // the peaks stand out of, fog in the valley that drains to the sea, and the bank
 // the whole slab floats on.
-import { PLACE } from "./scene-glsl.js";
-
-const HEAD = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-precision highp sampler3D;
-// plain white noise: an ordered pattern shows as ripples once the buffer is scaled up
-float dither(vec2 f) {
-  vec3 p = fract(vec3(f.xyx) * 0.1031);
-  p += dot(p, p.yzx + 33.33);
-  return fract((p.x + p.y) * p.z);
-}
-`;
+import { HEAD, PLACE } from "./scene-glsl.js";
 
 const FBM = `
 float fbm(vec3 p) {
@@ -67,7 +55,7 @@ float belt(vec3 p, bool cheap) {
   float t = uTime * 0.010;
   vec2 big = nz(vec3(p.x * 0.36 - t, 0.71, p.z * 0.36 + t * 0.4));
   vec2 c = p.xz + (big.gr - 0.5) * vec2(1.1, 0.5);
-  float rim = smoothstep(-1.5, -1.15, c.y) * (1.0 - smoothstep(-0.52, -0.18, c.y)) * smoothstep(-1.3, -0.7, c.x) * (1.0 - smoothstep(1.35, 1.8, c.x));
+  float rim = smoothstep(-1.5, -1.15, c.y) * (1.0 - smoothstep(-0.52, -0.18, c.y)) * smoothstep(-1.3, -0.7, c.x) * (1.0 - smoothstep(0.95, 1.6, c.x));
   if (rim <= 0.0) return 0.0;
   vec3 q = vec3(p.x * 0.62 - t * 1.6, p.y * 1.3 - t * 0.3, p.z * 0.62) + (big.g - 0.5) * 0.3;
   float n = cheap ? nz(q).r : fbm(q);
@@ -118,7 +106,7 @@ void main() {
   vec2 lo = (vec2(-2.0, -1.55) - uEye.xz) / rd.xz, hi = (vec2(2.4, 1.6) - uEye.xz) / rd.xz;
   vec2 mn = min(lo, hi), mx = max(lo, hi);
   float near = max(max(mn.x, mn.y), 0.0), far = min(min(mx.x, mx.y), wall);
-  float j = dither(gl_FragCoord.xy), T = 1.0, L = 0.0;
+  float j = grain(gl_FragCoord.xy), T = 1.0, L = 0.0;
   vec3 sun = normalize(SUN);
   for (int k = 0; k < 4; k++) {
     float a = max(near, (HI[k] - uEye.y) / rd.y), b = min(far, (LO[k] - uEye.y) / rd.y);
@@ -155,7 +143,7 @@ void main() {
   vec4 c = texture(uFog, vUv);
   if (c.a < 0.002) discard;
   // half a grey level of noise hides the banding of a dark 8 bit gradient
-  o = c + (dither(gl_FragCoord.xy) - 0.5) / 255.0;
+  o = c + (grain(gl_FragCoord.xy) - 0.5) / 255.0;
 }`;
 
 // along the bottom of the viewport. very quiet, because text is read over it.
@@ -173,6 +161,6 @@ void main() {
   float n = fbm(q + (nz(q * 0.6).g - 0.5) * 0.2);
   float h = 1.0 - smoothstep(0.0, 0.62, vUv.y);
   float a = smoothstep(0.34, 0.72, n + 0.16 * h) * h * uAmount * (1.0 - 0.75 * push);
-  a += (dither(gl_FragCoord.xy) - 0.5) / 255.0;
+  a += (grain(gl_FragCoord.xy) - 0.5) / 255.0;
   o = vec4(vec3(0.86), 1.0) * max(a, 0.0);
 }`;

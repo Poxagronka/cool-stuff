@@ -4,17 +4,19 @@ import { buildLand, rngOf } from "./scene-land.js";
 import { buildMesh } from "./scene-mesh.js";
 import { Camera, heroHeight } from "./scene-camera.js";
 import { Motes } from "./scene-motes.js";
-import { Painter } from "./scene-draw.js";
+import { Painter, SOURCES } from "./scene-draw.js";
+import { noiseTexture, pause, programs } from "./scene-gl.js";
 import { WAKES } from "./scene-glsl.js";
 
 // a slow machine walks down this ladder: share of the points, fog steps, fog
-// resolution, and the most device pixels per css pixel.
+// pixels and the most device pixels per css pixel.
 const LADDER = [
-  { share: 1, steps: 18, fog: 0.5, dpr: 2 },
-  { share: 0.85, steps: 14, fog: 0.4, dpr: 1.5 },
-  { share: 0.65, steps: 11, fog: 0.34, dpr: 1.25 },
-  { share: 0.5, steps: 8, fog: 0.3, dpr: 1 },
+  { share: 1, steps: 18, fog: 1, dpr: 2 },
+  { share: 0.85, steps: 14, fog: 0.6, dpr: 1.5 },
+  { share: 0.65, steps: 11, fog: 0.5, dpr: 1.25 },
+  { share: 0.5, steps: 8, fog: 0.4, dpr: 1 },
 ];
+const PIXELS = 5e6; // a big screen is drawn softer than a small one
 const SLOW = 1 / 42; // seconds a frame may take before the scene gives something up
 const FALL = 1.9;    // seconds the land takes to rise
 const CELL = [0.05, 0.88, -0.5]; // the cloud the voxels of a card fly to
@@ -25,11 +27,19 @@ const smooth = (a, b, x) => {
 };
 const pulse = (at, wide, x) => Math.exp(-(((x - at) / wide) ** 2));
 
-export function createScene(canvas, options) {
+/** resolves to the scene, or to null when this browser cannot draw it */
+export async function createScene(canvas, options) {
+  let scene;
   try {
-    return new Scene(canvas, options).api();
+    scene = new Scene(canvas, options);
+    await scene.raise();
+    scene.listen();
+    scene.resize();
+    scene.wake();
+    return { gust: (on) => scene.gust(on), landing: () => scene.landing(), destroy: () => scene.destroy() };
   } catch (err) {
     console.warn("wishlist scene:", err);
+    scene?.destroy();
     return null;
   }
 }
@@ -40,14 +50,11 @@ class Scene {
       alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: "high-performance",
     });
     if (!gl) throw new Error("no webgl2");
-    Object.assign(this, { canvas, gl, reduced: !!reduced });
+    Object.assign(this, { canvas, gl, seed, reduced: !!reduced });
     const rnd = rngOf(`${seed}/air`);
     this.small = Math.min(innerWidth, innerHeight) < 700;
     this.cam = new Camera();
     this.air = new Motes(this.small ? 110 : 260, rnd);
-    const land = buildLand(seed, this.small ? 0.0085 : 0.0055);
-    const budget = this.small ? { land: 26000, sea: 13000, side: 2500 } : { land: 60000, sea: 36000, side: 6000 };
-    this.paint = new Painter(gl, land, buildMesh(land, budget, !this.small), this.air.count);
     this.level = 0;
     this.time = 40; // the noise starts well inside its field
     this.born = 0;
@@ -56,10 +63,50 @@ class Scene {
     this.mouse = { x: innerWidth / 2, y: innerHeight / 2, vx: 0, vy: 0 };
     this.wind = { x: 0, z: 0, vx: 0, vz: 0, force: 0 };
     this.wakes = [];
-    this.pace = { frames: 0, sum: 0, before: 0 };
+    this.pace = { frames: 0, sum: 0, slow: false, first: null };
+    this.turn = 0; // of the build that counts, an older one gives up
+    this.events = [];
     this.squall = 99; // seconds since the last reservation
     this.clear = 99;  // and since the last one that was undone
-    this.listen();
+  }
+
+  /** builds what is drawn, in pieces, so that the page can answer in between */
+  async raise() {
+    const turn = ++this.turn, { gl, small } = this;
+    // the driver works on the shaders while the land is made
+    const linking = programs(gl, SOURCES);
+    linking.catch(() => {}); // it is awaited below, but an error may come sooner
+    if (!this.mesh) {
+      const land = await buildLand(this.seed, small ? 0.0085 : 0.0055);
+      await pause();
+      const budget = small ? { land: 26000, sea: 13000, side: 2500 } : { land: 60000, sea: 36000, side: 6000 };
+      Object.assign(this, { land, mesh: buildMesh(land, budget, !small) });
+    }
+    await pause();
+    const noise = noiseTexture(gl);
+    const progs = await linking;
+    if (turn !== this.turn) return false;
+    if (gl.isContextLost()) throw new Error("the context is lost");
+    this.paint = new Painter(gl, progs, noise, this.land, this.mesh, this.air.count);
+    return true;
+  }
+
+  lost() {
+    this.turn++;
+    this.dead = true;
+    this.paint = null;
+  }
+
+  async restored() {
+    try {
+      if (!(await this.raise())) return;
+    } catch (err) {
+      // lost again or destroyed on the way is no news
+      if (!this.gone && !this.gl.isContextLost()) console.warn("wishlist scene:", err);
+      return;
+    }
+    this.dead = false;
+    this.last = 0;
     this.resize();
     this.wake();
   }
@@ -70,7 +117,9 @@ class Scene {
       [window, "resize", () => { this.resize(); this.wake(); }],
       [window, "scroll", () => this.wake(), passive],
       [document, "visibilitychange", () => { this.last = 0; this.wake(); }],
-      [this.canvas, "webglcontextlost", () => { this.dead = true; }],
+      // without preventDefault the browser never gives the context back
+      [this.canvas, "webglcontextlost", (e) => { e.preventDefault(); this.lost(); }],
+      [this.canvas, "webglcontextrestored", () => this.restored()],
     ];
     if (!this.reduced) {
       this.events.push([window, "pointermove", (e) => {
@@ -85,10 +134,10 @@ class Scene {
     this.vw = this.canvas.clientWidth || innerWidth;
     this.vh = this.canvas.clientHeight || innerHeight;
     const q = LADDER[this.level];
-    this.dpr = Math.min(devicePixelRatio || 1, q.dpr, this.small ? 1.5 : 2);
+    this.dpr = Math.min(devicePixelRatio || 1, q.dpr, this.small ? 1.5 : 2, Math.sqrt(PIXELS / (this.vw * this.vh)));
     const w = Math.round(this.vw * this.dpr), h = Math.round(this.vh * this.dpr);
     if (this.canvas.width !== w || this.canvas.height !== h) Object.assign(this.canvas, { width: w, height: h });
-    this.paint.size(w, h, Math.min(1, q.fog * (this.dpr < 1.5 ? 1.5 : 1)));
+    this.paint?.size(w, h, Math.min(q.fog, Math.max(0.75, this.dpr / 2)) / this.dpr);
   }
 
   wake() {
@@ -102,37 +151,38 @@ class Scene {
     if (!this.reduced) this.wake();
     const real = this.last ? (now - this.last) / 1000 : 0;
     // behind the cards there is only slow air, and half the frames are enough for it
-    if (away && real > 0 && real < 0.03) return;
+    if (away && !this.reduced && real > 0 && real < 0.03) return;
     this.last = now;
+    if (!this.reduced) this.born += Math.min(real, 0.25);
     if (!away) this.measure(real);
     this.step(this.reduced ? 0 : Math.min(real, 0.05), scroll);
     this.render(scroll, !away);
   }
 
-  /** steps the ladder down when frames are late, and back up if it did not help */
+  /** steps the ladder down while frames are late, and back up if that never helped */
   measure(real) {
     const p = this.pace;
-    if (this.settled || real <= 0 || real > 0.25 || this.born < FALL) return;
-    p.sum += real;
-    if (++p.frames < 50) return;
+    if (this.settled || real <= 0 || this.born < FALL) return;
+    p.sum += Math.min(real, 0.25);
+    if (++p.frames < 50 && p.sum < 2) return;
     const mean = p.sum / p.frames;
-    Object.assign(p, { frames: 0, sum: 0 });
-    if (p.before && mean > p.before * 0.92) {
-      // not our weight: a throttled tab or a 30 hz screen
+    p.frames = p.sum = 0;
+    if (mean < SLOW) return void Object.assign(p, { slow: false, first: null });
+    // the first slow window may be half made of fast frames, the second is not
+    p.slow = !p.slow;
+    if (p.slow) return;
+    p.first ||= { mean, level: this.level };
+    if (this.level < LADDER.length - 1) this.level++;
+    else {
       this.settled = true;
-      this.level--;
-      this.resize();
-    } else if (mean > SLOW && this.level < LADDER.length - 1) {
-      // the first slow window may be half made of fast frames, the second is not
-      p.before = p.slow ? mean : 0;
-      if (p.slow) { this.level++; this.resize(); }
-      p.slow = !p.slow;
-    } else Object.assign(p, { before: 0, slow: false });
+      // not our weight: a throttled tab or a 30 hz screen
+      if (mean > p.first.mean * 0.92) this.level = p.first.level;
+    }
+    this.resize();
   }
 
   step(dt, scroll) {
     this.time += dt;
-    this.born += dt;
     if (!this.reduced) this.grow = Math.min(1, this.born / FALL);
     this.blow(dt);
     this.cam.update(this.vw, this.vh, scroll, this.time);
@@ -184,7 +234,7 @@ class Scene {
     this.wakes.forEach((k, i) => { wakes.set([k.x, k.z, k.t, k.force], i * 4); wakeDirs.set([k.dx, k.dz], i * 2); });
     this.paint.draw({
       cam, vw, vh, dpr, scroll, near, wakes, wakeDirs, cell: CELL,
-      time: this.time, grow: this.grow, share: q.share, steps: q.steps, air: this.wind, mouse: this.mouse, motes: this.specks,
+      time: this.time, grow: this.grow, share: q.share, steps: q.steps, whole: this.reduced, air: this.wind, mouse: this.mouse, motes: this.specks,
       bank: 0.1 + 0.08 * Math.min(1, scroll / 500),
       squall: [
         smooth(0, 0.7, t) * (1 - smooth(2.1, 3.6, t)), t < 3.6 ? t : -1,
@@ -193,29 +243,27 @@ class Scene {
     });
   }
 
-  api() {
-    const self = this;
-    return {
-      gust(on) {
-        if (self.reduced) return;
-        if (on) self.squall = 0;
-        else self.clear = 0;
-        self.wake();
-      },
-      landing() {
-        // the camera of this very moment: a scroll may not have had its frame yet
-        self.cam.update(self.vw, self.vh, Math.max(0, scrollY), self.time);
-        const { x, y } = self.cam.project(...CELL);
-        return x < 0 || y < 0 || x > self.vw || y > self.vh ? null : { x, y };
-      },
-      destroy() {
-        if (self.gone) return;
-        self.gone = self.dead = true;
-        cancelAnimationFrame(self.frame);
-        for (const [on, name, fn, opt] of self.events) on.removeEventListener(name, fn, opt);
-        self.paint.dispose();
-        self.gl.getExtension("WEBGL_lose_context")?.loseContext();
-      },
-    };
+  gust(on) {
+    if (this.reduced) return;
+    if (on) this.squall = 0;
+    else this.clear = 0;
+    this.wake();
+  }
+
+  landing() {
+    // the camera of this very moment: a scroll may not have had its frame yet
+    this.cam.update(this.vw, this.vh, Math.max(0, scrollY), this.time);
+    const { x, y } = this.cam.project(...CELL);
+    return x < 0 || y < 0 || x > this.vw || y > this.vh ? null : { x, y };
+  }
+
+  destroy() {
+    if (this.gone) return;
+    this.gone = this.dead = true;
+    this.turn++;
+    cancelAnimationFrame(this.frame);
+    for (const [on, name, fn, opt] of this.events) on.removeEventListener(name, fn, opt);
+    this.paint?.dispose();
+    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 }

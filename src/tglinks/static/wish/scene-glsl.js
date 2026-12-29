@@ -3,10 +3,17 @@
 
 export const WAKES = 8;
 
-const HEAD = `#version 300 es
+// the start of every shader, with plain white noise per pixel: an ordered
+// pattern shows as ripples once the fog buffer is scaled up.
+export const HEAD = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 precision highp sampler3D;
+float grain(vec2 f) {
+  vec3 p = fract(vec3(f.xyx) * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
 `;
 
 // what every part of the landscape shares.
@@ -18,12 +25,11 @@ uniform float uTime;
 uniform vec4 uSquall;     // wind 0..1, seconds since the big wave set out, flash, opening
 vec2 nz(vec3 p) { return textureLod(uNoise, p, 0.0).rg; }
 // the sides of the slab melt into the page, only its front is cut
-float grain(vec2 f) {
-  vec3 p = fract(vec3(f.xyx) * 0.1031);
-  p += dot(p, p.yzx + 33.33);
-  return fract((p.x + p.y) * p.z);
+float fade(vec2 p) {
+  // the near corners go first, and the noise keeps the shore of the dark uneven
+  float x = p.x + (nz(vec3(p * 0.8, 0.6)).r - 0.5) * 0.5, near = 0.35 * max(p.y, 0.0);
+  return smoothstep(-1.3, -0.6, x - near) * (1.0 - smoothstep(1.1, 1.62, x + near));
 }
-float fade(vec2 p) { return smoothstep(-1.36, -0.86, p.x + 0.12 * p.y) * (1.0 - smoothstep(1.35, 1.72, p.x)); }
 vec4 land(vec2 p) { return textureLod(uMap, (p - uBox.xy) * uBox.zw, 0.0); }
 // slow gaps of light between the shadows of the clouds
 float shade(vec2 p) {
@@ -275,7 +281,7 @@ void main() {
   float life = up / 0.36;
   gl_Position = uVP * vec4(p, 1.0);
   gl_Position.z -= 0.004 * gl_Position.w;
-  float a = step(age, life) * power * (1.0 - smoothstep(0.55, 1.0, age / life)) * step(0.5, abs(s.z) + abs(s.w));
+  float a = step(age, life) * power * (1.0 - smoothstep(0.55, 1.0, age / life)) * step(0.5, abs(s.z) + abs(s.w)) * fade(s.xy);
   if (uMist > 0.5) {
     gl_PointSize = (0.05 + 0.11 * age) * uUnit * (0.7 + 0.6 * b.x) * 3.6 / gl_Position.w;
     vA = min(0.16, a * 0.12) * uGrow;

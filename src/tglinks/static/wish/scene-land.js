@@ -1,6 +1,7 @@
 // the landscape, grown from a seed: a high range at the back, a low valley in
 // front of it, a cliff coast that faces the viewer, and stacks out in the water.
 // x runs to the right, z towards the viewer, the still sea is y = 0.
+import { pause } from "./scene-gl.js";
 
 export const BOX = { x0: -1.55, z0: -1.3, w: 3.4, d: 2.5 };
 const SUN = [-0.72, 0.5, 0.48];
@@ -122,7 +123,7 @@ function shapeOf(seed) {
     out[0] = h;
     out[1] = u;
   };
-  return { at, peaks, stacks, rnd, n };
+  return { at, rnd, n };
 }
 
 /** two sweeps of a chamfer: how far every cell is from the nearest marked one */
@@ -142,12 +143,15 @@ function distance(mark, W, H, cell) {
   return d;
 }
 
+const ROWS = 64; // made in one go, about 20 ms, then the page gets a turn
+
 /** everything the shaders read about the place: height, shore distance, valley, tone */
-export function buildLand(seed, cell) {
+export async function buildLand(seed, cell) {
   const shape = shapeOf(seed), { rnd, n } = shape;
   const W = Math.round(BOX.w / cell) + 1, H = Math.round(BOX.d / cell) + 1;
   const h = new Float32Array(W * H), inland = new Float32Array(W * H), out = [0, 0];
   for (let j = 0, i = 0; j < H; j++) {
+    if (j % ROWS === 0) await pause();
     for (let k = 0; k < W; k++, i++) {
       shape.at(BOX.x0 + k * cell, BOX.z0 + j * cell, out);
       h[i] = out[0];
@@ -159,6 +163,7 @@ export function buildLand(seed, cell) {
   const map = new Float32Array(W * H * 4), weight = new Float32Array(W * H);
   const l = Math.hypot(...SUN), sun = SUN.map((v) => v / l);
   for (let j = 0, i = 0; j < H; j++) {
+    if (j % ROWS === 0) await pause();
     for (let k = 0; k < W; k++, i++) {
       const x = BOX.x0 + k * cell, z = BOX.z0 + j * cell, y = h[i];
       const at = (a, b) => h[clamp(j + b, 0, H - 1) * W + clamp(k + a, 0, W - 1)];
@@ -179,5 +184,5 @@ export function buildLand(seed, cell) {
       if (y > -0.01) weight[i] = (0.25 + 1.5 * tone + 1.2 * Math.max(0, crest)) * Math.min(6, 1 / up);
     }
   }
-  return { map, W, H, cell, weight, rnd, stacks: shape.stacks };
+  return { map, W, H, cell, weight, rnd };
 }
