@@ -1,0 +1,60 @@
+# Wishlists — rules
+
+**R1.** `/w/<token>` is the one address of a wishlist, for the owner and for a
+guest. The page is the same for both; the owner gets one floating dock on top,
+and its markup is not sent to anybody else. `/w` is on the open list, so its
+handlers look the viewer up themselves. A private list, an unknown token, the
+pictures and the state of a private list all answer the same 404. Everything
+that changes a list lives under `/wishlists/` and `/api/wishlists`, behind the
+door, with the owner checked in the sql.
+
+**R2.** The token survives private and back. A board mints a new one (accounts
+R13); a wishlist does not, because its link has already been sent to the people
+the list is for, and closing it for an hour must not break that link.
+
+**R3.** The dock sends the state it wants (`on=1` or `on=0`) and never "flip".
+With a flip, a double click on "Make private" or one click in a stale tab
+published the list. The older `flip_board` still has that pattern.
+
+**R4.** A reservation is one conditional `UPDATE ... WHERE guest_hash = ''` whose
+rowcount is the answer, so two guests cannot both win. All that is stored is the
+sha256 of a random cookie: no account, no name, no address. The same browser can
+undo it, and the owner can clear a stuck one from the gift form. The cookie path
+is `/`: with `/w` the browser left it out of the owner's edit calls, and the
+owner's own reservation turned into somebody else's on the page. The page sends
+reservations one after another, because two first ones in parallel mint two
+cookies and the browser keeps only the last.
+
+**R5.** A gift goes to the vault through the ordinary pipeline, as a link from
+chat 0 with the wish id as its message id. One fetch, one model call, one note.
+The note never names the member or the list. A link the vault already has makes
+no second note, and a gift that folds into an older note neither rewrites it nor
+can take it away. `vault` in the json is derived from the rows, not stored, and
+only the owner gets it.
+
+**R6.** "Out of the collection" removes the note, the entry and the link row, so
+the chat posting the same link later makes a normal new note. The note stays in
+the git history of the vault: hiding is not erasing. A removed gift leaves its
+note, unless it was hidden.
+
+**R7.** A gift has no triage gate, so the private-host check runs on every
+address the link goes through: as typed, as declared by the page, and where the
+redirects ended (`Meta.landed`). Checking only the typed one let a short link
+carry a payment page into the vault.
+
+**R8.** There is no queue. A wish that says `loading` is picked up by whoever
+opens the list next, so a restart or a suspend heals itself. One deadline covers
+the whole reading. What the owner has typed meanwhile is never overwritten.
+
+**R9.** The page polls only while a card is loading, and stops 90 seconds after
+the last progress. Any endless poll keeps the machine awake (deployment R5).
+Reservations of other people arrive when the tab becomes visible.
+
+**R10.** Uploaded pictures and covers are rows in the database, 1 MB each and
+200 MB together, because the volume is 1 GB and the vault lives on it too. The
+type comes from the first bytes. Board ids are reused by sqlite, so the cover
+goes in the same transaction as the board, or the next board wears it.
+
+**R11.** A cover is the member's picture, else a 2x2 collage of the first four
+items with a picture, else the first picture alone, else the glyph. One helper
+draws all of them.
