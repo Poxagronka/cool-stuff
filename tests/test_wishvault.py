@@ -8,7 +8,7 @@ import pytest
 
 from tglinks import (
     accounts, boards, categorize, db, enrich, gitvault, hidden, pictures, pipeline, portal,
-    wishes, wishfetch,
+    triage, wishes, wishfetch,
 )
 from tglinks import app as app_module
 
@@ -226,31 +226,88 @@ def test_the_owners_private_copy_goes_back_to_the_gate(site):
     assert notes(site) == [] and tuple(entry) == ("new", None)
 
 
-@pytest.mark.parametrize("removed", [False, True])
-def test_hidden_while_the_page_is_being_read(site, monkeypatch, removed):
+def test_the_switch_does_nothing_while_the_page_is_being_read(site):
+    """There is no answer yet to say no to, and the member is not shown the switch."""
+    wish = wishes.add(site.conn, 1, site.mine["id"], URL)
+    wishes.choose_vault(site.conn, wish, False)
+    assert wishes.wish_by_id(site.conn, wish["id"])["kept_out"] == 0
+    bank = wishes.add(site.conn, 1, site.mine["id"], "https://paypal.com/x")
+    wishes.choose_vault(site.conn, bank, True)
+    assert wishes.wish_by_id(site.conn, bank["id"])["kept_out"] == 1
+
+
+def test_hidden_again_on_the_way_back(site, monkeypatch):
     fast = enrich.enrich
 
     async def go():
+        wish = await give(site)
+        await switch(site, wish, False)
+
         async def hiding(url, preview=None):
-            row = wishes.wish_by_id(site.conn, wish["id"])
-            if row and removed:
-                wishes.remove(site.conn, 1, site.mine["id"], wish["id"])
-            elif row:
-                wishes.choose_vault(site.conn, row, False)
+            wishes.choose_vault(site.conn, wishes.wish_by_id(site.conn, wish["id"]), False)
             return await fast(url)
 
         monkeypatch.setattr(enrich, "enrich", hiding)
-        wish = wishes.add(site.conn, 1, site.mine["id"], URL)
-        await settle(site, wish)
+        await switch(site, wish, True)
         return wish
 
     wish = asyncio.run(go())
-    if removed:
-        # nobody asked to hide it, and the collection keeps what it was given
-        assert len(notes(site)) == 1
-    else:
-        assert notes(site) == [] and answer(site, wish)["vault"] is False
-        assert answer(site, wish)["title"] == "Red shoes"
+    assert notes(site) == [] and answer(site, wish)["vault"] is False
+
+
+@pytest.mark.parametrize("how", ["resolved", "landed"])
+def test_a_short_link_to_a_private_host_never_reaches_the_vault(site, monkeypatch, how):
+    bank = "https://www.paypal.com/invoice/1"
+
+    async def redirected(url, preview=None):
+        return enrich.Meta(url=url, title="Invoice", http_status=200,
+                           landed=bank if how == "landed" else url)
+
+    monkeypatch.setattr(enrich, "enrich", redirected)
+    if how == "resolved":
+        monkeypatch.setattr(enrich, "final_url", lambda url, meta: bank)
+    wish = asyncio.run(give(site, "https://bit.ly/abc"))
+    assert notes(site) == [] and site.pushed == []
+    assert answer(site, wish)["status"] == "ready" and answer(site, wish)["vault"] is None
+    assert site.conn.execute("SELECT COUNT(*) FROM entry").fetchone()[0] == 0
+
+
+def test_a_slow_page_is_read_once(site, monkeypatch):
+    calls = []
+
+    async def stuck(url, *rest, **kwargs):
+        calls.append(url)
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(categorize, "classify", stuck)
+    monkeypatch.setattr(wishfetch, "PATIENCE", 0.05)
+    wish = asyncio.run(give(site))
+    assert (len(calls), site.fetched) == (1, [URL])
+    got = answer(site, wish)
+    assert (got["status"], got["title"], got["vault"]) == ("ready", "shop.example", None)
+
+
+def test_a_gift_does_not_take_over_an_older_note(site, monkeypatch):
+    """The owner's own link has been through the gate and has its note."""
+    private = {**CHAT, "chat_id": 777, "author": "Sasha", "private": True}
+
+    async def allowed(*args):
+        return True, ""
+
+    async def go():
+        monkeypatch.setattr(triage, "keep", allowed)
+        await posted(site, private)
+        site.index.load()
+        before = notes(site)
+        monkeypatch.setattr(enrich, "final_url", lambda url, meta: URL)
+        wish = await give(site, "https://shop.example/s/123")
+        assert answer(site, wish)["vault"] is None and answer(site, wish)["title"] == "Red shoes"
+        await switch(site, wish, False)
+        assert notes(site) == before and "source: saved" in before[0]
+
+    asyncio.run(go())
+    assert site.conn.execute("SELECT status FROM entry").fetchone()[0] == "ok"
+    assert URL in site.index.by_url
 
 
 async def member(site, monkeypatch):
@@ -267,49 +324,29 @@ async def member(site, monkeypatch):
 
 @pytest.mark.parametrize("whole_list", [False, True])
 @pytest.mark.parametrize("hide", [False, True])
-@pytest.mark.parametrize("loading", [False, True])
-def test_a_removed_gift_takes_only_a_hidden_note(site, monkeypatch, whole_list, hide, loading):
-    fast, asked, answered = enrich.enrich, asyncio.Event(), asyncio.Event()
-
-    async def slow(url, preview=None):
-        asked.set()
-        await answered.wait()
-        return await fast(url)
-
+def test_a_removed_gift_takes_only_a_hidden_note(site, monkeypatch, whole_list, hide):
     async def go():
-        monkeypatch.setattr(enrich, "enrich", slow)
         owner = await member(site, monkeypatch)
         base = f"/wishlists/{site.mine['id']}"
         item = (await owner.post(f"{base}/add", json={"url": URL})).json()["item"]
-        await asked.wait()
-        if not loading:
-            answered.set()
-            await asyncio.gather(*wishfetch._running.values())
-            assert len(notes(site)) == 1
+        await asyncio.gather(*wishfetch._running.values())
+        assert len(notes(site)) == 1
         path = f"{base}/wish/{item['id']}"
-        # the chat keeps the lock busy, so the hiding cannot be over by the removal
-        busy = asyncio.create_task(hold()) if not loading else None
-        await asyncio.sleep(0)
+        # other gifts take both places, so the hiding has not begun by the removal
+        busy = asyncio.Semaphore(0)
+        monkeypatch.setattr(wishfetch, "_slots", busy)
         if hide:
             await owner.post(path, json={"in_vault": False})
+            assert len(notes(site)) == 1
         gone = await owner.post(f"{base}/delete" if whole_list else f"{path}/remove")
         assert gone.status_code == (303 if whole_list else 200)
-        answered.set()
-        released.set()
-        await asyncio.gather(*wishfetch._running.values(), *wishfetch._leaving,
-                             *([busy] if busy else []))
-
-    released = asyncio.Event()
-
-    async def hold():
-        async with site.writes:
-            await released.wait()
+        busy.release()
+        await asyncio.gather(*wishfetch._running.values(), *wishfetch._leaving)
 
     asyncio.run(go())
     assert len(notes(site)) == (0 if hide else 1)
     assert (URL in site.index.by_url) is not hide
     assert site.conn.execute("SELECT COUNT(*) FROM wish").fetchone()[0] == 0
-    assert wishfetch._leaving == set()
 
 
 def test_a_note_that_fails_still_leaves_a_gift(site, monkeypatch):

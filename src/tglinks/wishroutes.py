@@ -14,7 +14,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 
 from . import accounts, ask, authweb, boardweb, covers, wishes, wishfetch, wishpics, wishweb
 from .coverroutes import served, uploaded
-from .httpin import Id, address, fields, is_owner, json_body, scheme, site_root, viewer
+from .httpin import (
+    Id, address, fields, is_owner, json_body, may_see, owned, scheme, site_root, viewer,
+)
 
 router = APIRouter()
 _limiter = ask.Limiter(per_minute=30)
@@ -26,7 +28,7 @@ GUEST_SECONDS = 365 * 86400
 def open_list(request: Request, token: str) -> sqlite3.Row | None:
     """The list if this browser may see it. Private and unknown look the same."""
     row = wishes.list_by_token(request.app.state.conn, token)
-    return row if row and (row["public"] or is_owner(viewer(request), row)) else None
+    return row if row and may_see(request, row) else None
 
 
 def open_or_404(request: Request, token: str) -> sqlite3.Row:
@@ -103,7 +105,8 @@ async def guest_change(token: str, wish_id: int, request: Request, take: bool) -
         out = RedirectResponse(f"/w/{token}#wish-{wish_id}", status_code=303)
     if take and done:
         out.set_cookie(GUEST, cookie, max_age=GUEST_SECONDS, httponly=True, samesite="lax",
-                       secure=scheme(request) == "https", path="/w")
+                       # the whole site: an edit by the owner answers with `mine` too
+                       secure=scheme(request) == "https", path="/")
     return out
 
 
@@ -121,10 +124,7 @@ async def release(token: str, wish_id: Id, request: Request) -> Response:
 
 
 def own_list(request: Request, list_id: int) -> sqlite3.Row:
-    row = wishes.list_by_id(request.app.state.conn, list_id)
-    if row is None or row["owner"] != request.state.account["id"]:
-        raise HTTPException(status_code=404, detail="This wishlist is not here.")
-    return row
+    return owned(request, wishes.list_by_id(request.app.state.conn, list_id))
 
 
 def own_wish(request: Request, list_id: int, wish_id: int) -> sqlite3.Row:
@@ -172,9 +172,14 @@ async def rename_list(list_id: Id, request: Request) -> Response:
 
 
 @router.post("/wishlists/{list_id}/public")
-async def flip_list(list_id: Id, request: Request) -> Response:
+async def publish_list(list_id: Id, request: Request) -> Response:
+    """Open or close the list. The form says which: a second click, or a tab that
+    has not heard of the first one, must not open what was just closed."""
     row = own_list(request, list_id)
-    wishes.flip_public(request.app.state.conn, row["owner"], list_id)
+    on = (await fields(request)).get("on", [""])[0]
+    if on not in ("0", "1"):
+        raise HTTPException(status_code=400, detail="Say whether to open or close the list.")
+    wishes.set_public(request.app.state.conn, row["owner"], list_id, on == "1")
     return RedirectResponse(f"/w/{row['token']}", status_code=303)
 
 
@@ -216,7 +221,7 @@ async def edit_wish(list_id: Id, wish_id: Id, request: Request) -> dict:
         elif changes["image"] and not wishes.web_url(changes["image"]):
             raise HTTPException(status_code=400, detail="The picture is not a web link.")
     state, on = request.app.state, changes.get("in_vault")
-    if on is True and wish["kept_out"] == 1 and wishes.too_private(wish["url"]):
+    if on is True and wishes.in_vault(wish) is False and wishes.too_private(wish["url"]):
         raise HTTPException(status_code=400,
                             detail="This link looks private, so it stays out of the collection.")
     wishes.edit(state.conn, request.state.account["id"], list_id, wish_id, changes)

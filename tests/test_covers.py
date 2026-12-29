@@ -25,7 +25,7 @@ async def test_a_cover_is_seen_by_whoever_sees_the_page(conn):
         assert (await other.get(shown)).status_code == 404
         assert (await owner.get(shown)).content == PNG
         assert shown in (await owner.get("/u/Darina")).text
-        await owner.post(f"{base}/public")
+        await owner.post(f"{base}/public", data={"on": "1"})
         if "boards" in base:
             # a published board gets a new token, and the cover moves with it
             assert (await guest.get(shown)).status_code == 404
@@ -59,9 +59,9 @@ async def test_a_list_made_private_hides_its_cover(conn):
     owner, guest = browser(conn, "Darina"), browser()
     _, list_id = await new_list(owner)
     shown = (await owner.post(f"/wishlists/{list_id}/cover", content=PNG)).json()["cover"]
-    for status in (200, 404, 200):
+    for on, status in (("0", 404), ("1", 200)):
+        await owner.post(f"/wishlists/{list_id}/public", data={"on": on})
         assert (await guest.get(shown)).status_code == status
-        await owner.post(f"/wishlists/{list_id}/public")
 
 
 @scenario

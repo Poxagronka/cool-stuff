@@ -174,27 +174,34 @@ async function refresh() {
   tally();
 }
 
-// polls only while a link is being read, and gives up: traffic is what keeps
-// the server's machine awake
+// polls only while links are being read, and gives up 90 seconds after the last
+// one that came through: traffic is what keeps the server's machine awake
+const PATIENCE = 90000;
 let polling = 0, until = 0;
-const loading = () => [...items.values()].some(item => item.status === "loading");
+const loading = () => [...items.values()].filter(item => item.status === "loading").length;
 
 function watch() {
   if (!loading()) return;
-  until = Date.now() + 90000;
+  until = Date.now() + PATIENCE;
   if (!polling) polling = setTimeout(poll, 1500);
 }
 
 async function poll() {
+  const before = loading();
   await refresh();
+  if (loading() < before) until = Date.now() + PATIENCE;
   polling = loading() && Date.now() < until ? setTimeout(poll, 1500) : 0;
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refresh();
+  if (document.visibilityState === "visible") refresh().then(watch);
 });
 
 // ---------- reserving ----------
+
+// one after another: a new guest gets their cookie with the first answer, and two
+// requests without one would come back as two different guests
+let line = Promise.resolve();
 
 grid.addEventListener("submit", async event => {
   const form = event.target.closest(".wish-act");
@@ -204,7 +211,8 @@ grid.addEventListener("submit", async event => {
   const button = form.querySelector("button"), undo = items.get(id).mine;
   if (button.getAttribute("aria-busy") === "true") return;
   button.setAttribute("aria-busy", "true");
-  const answer = await send(form.action);
+  const path = form.action;
+  const answer = await (line = line.then(() => send(path)));
   button.removeAttribute("aria-busy");
   if (answer.item) update(answer.item);
   if (answer.ok) {
@@ -214,6 +222,7 @@ grid.addEventListener("submit", async event => {
       { to: scene?.landing() ?? null, reverse: undo, reduced })?.catch?.(() => {});
     scene?.gust(!undo);
   } else if (answer.status === 409) say("Someone was faster.");
+  else if (answer.status === 403) say("This reservation is no longer yours.");
   else if (answer.status === 404) say("This gift is no longer on the list.");
   else say(why(answer));
 });

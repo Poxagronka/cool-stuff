@@ -10,7 +10,7 @@ static/wish/page.js refills these cards in place and clones the blank one in the
 
 import json
 
-from . import authweb, boards, boardstyle
+from . import authweb, boards, boardstyle, wishes
 from .boardweb import (
     CROSS, LINK, LOCK, OUT, PENCIL, TRASH, WIDTH, _badge, _count, _e, _editor, _frame, _grid,
     _heading, _href, _src, bare_cover, cover_box, masthead, section_heading, tile,
@@ -83,8 +83,8 @@ def _head(row, owner: str, items: list[dict], share: str, cover: str) -> str:
     if not row["public"]:
         return head
     # a preview is fetched from outside, so the site's own path needs its host
-    shown = (_href(share.rsplit("/w/", 1)[0] + cover) if cover
-             else next((_href(i["image"]) for i in items if _href(i["image"])), ""))
+    first = cover or next((i["image"] for i in items if _src(i["image"])), "")
+    shown = _href(share.rsplit("/w/", 1)[0] + first if first.startswith("/") else first)
     tags = [
         ("og:type", "website"), ("og:title", _e(row["name"])),
         ("og:description", f'A wishlist by {_e(owner)}, {_count(len(items), "gift")}'),
@@ -103,8 +103,10 @@ def _tools(row, taken: bool, cover: str) -> str:
         'your wishlists already has it.</p>'
     ) if taken else ""
     return (
-        # no script to open edit mode, so the parts that are plain forms stay open
-        '<noscript><style>.wish-tools { display: grid; }</style></noscript>'
+        # no script to open edit mode, so the parts that are plain forms stay open.
+        # adding is not one of them: its route takes json only
+        '<noscript><style>.wish-tools { display: grid; } .wish-tools .wish-add { display: none; }'
+        '</style></noscript>'
         '<section class="wish-tools" aria-label="Edit this wishlist">'
         '<form class="wish-add" id="wish-add"><input name="url" type="text" inputmode="url" '
         'autocomplete="off" autocapitalize="off" spellcheck="false" required '
@@ -131,7 +133,8 @@ def _dock(row, share: str) -> str:
         f'<button type="button" id="wish-edit" aria-pressed="false">{PENCIL}'
         '<span>Edit</span></button>'
         f'<form method="post" action="/wishlists/{row["id"]}/public">'
-        f'<button title="{flip}" aria-label="{state}. {flip}">'
+        # the wanted state and not a flip: a double press or a stale tab changes nothing
+        f'<button name="on" value="{int(not public)}" title="{flip}" aria-label="{state}. {flip}">'
         f'{"" if public else LOCK}<span>{state}</span>'
         f'<i class="wish-switch{" wish-on" if public else ""}"></i></button></form>{copy}</div>'
     )
@@ -149,9 +152,11 @@ DIALOG = f"""<dialog class="wish-dialog" id="wish-dialog" aria-labelledby="wish-
       <input type="file" name="file" accept="image/*" hidden>
       <label>Picture link<input name="image" type="text" inputmode="url" autocomplete="off"
         placeholder="https://"></label></div></div>
-  <div class="wish-pair"><label>Title<input name="title" type="text" maxlength="200"></label>
-    <label>Price<input name="price" type="text" maxlength="40" autocomplete="off"></label></div>
-  <label>Description<textarea name="description" rows="3" maxlength="1000"></textarea></label>
+  <div class="wish-pair"><label>Title<input name="title" type="text" maxlength="{wishes.LIMITS['title']}"></label>
+    <label>Price<input name="price" type="text" maxlength="{wishes.LIMITS['price']}"
+      autocomplete="off"></label></div>
+  <label>Description<textarea name="description" rows="3"
+    maxlength="{wishes.LIMITS['description']}"></textarea></label>
   <label>Tags, separated by commas<input name="tags" type="text" autocomplete="off"></label>
   <label class="wish-check" id="wish-vault"><input name="in_vault" type="checkbox">
     <span>Show in the cool stuff collection<small>Without your name or the list's name</small>

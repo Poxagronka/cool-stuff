@@ -32,7 +32,7 @@ export function why(answer) {
 
 /** A photo off a phone is many megabytes, and a card shows 400 pixels of it. */
 export async function shrink(file, { side = 1200, square = false } = {}) {
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const bitmap = await createImageBitmap(file);
   // a cover keeps the middle of the picture, a gift keeps all of it
   const short = Math.min(bitmap.width, bitmap.height);
   const w = square ? short : bitmap.width, h = square ? short : bitmap.height;

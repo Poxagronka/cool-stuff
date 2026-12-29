@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
 from . import authweb, boards, covers, wishes
-from .httpin import Id, is_owner, read, viewer
+from .httpin import Id, may_see, owned, read
 
 router = APIRouter()
 
@@ -34,14 +34,8 @@ def served(found: sqlite3.Row | None) -> Response:
 
 def show(request: Request, kind: str, row: sqlite3.Row | None) -> Response:
     """Whoever may see the page may see its cover, and nobody else."""
-    seen = row and (row["public"] or is_owner(viewer(request), row))
+    seen = row and may_see(request, row)
     return served(covers.picture(request.app.state.conn, kind, row["id"]) if seen else None)
-
-
-def owned(request: Request, row: sqlite3.Row | None) -> sqlite3.Row:
-    if row is None or row["owner"] != request.state.account["id"]:
-        raise HTTPException(status_code=404, detail="This page is not here.")
-    return row
 
 
 @router.get("/b/{token}/cover")

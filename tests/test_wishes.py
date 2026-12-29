@@ -4,6 +4,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from tglinks import (
@@ -76,7 +77,7 @@ def test_another_member_changes_nothing(conn, mine):
     assert not wishpics.put_picture(conn, 2, mine["id"], wish["id"], "image/png", b"x")
     assert not wishes.remove(conn, 2, mine["id"], wish["id"])
     assert not wishes.rename(conn, 2, mine["id"], "x")
-    assert not wishes.flip_public(conn, 2, mine["id"])
+    assert not wishes.set_public(conn, 2, mine["id"], True)
     assert not wishes.delete(conn, 2, mine["id"])
     assert wishes.wish_by_id(conn, wish["id"])["title"] == "Shoes"
 
@@ -210,7 +211,8 @@ def test_running_out_of_time_keeps_what_is_in(conn, mine, monkeypatch, tmp_path)
     async def stuck(*args, **kwargs):
         await asyncio.sleep(60)
 
-    wish = add(conn, mine)
+    # a link too private for the vault is read directly
+    wish = add(conn, mine, "https://paypal.com/x")
     page(monkeypatch, enrich.Meta(url=URL, title="Shoes", description="Red."))
     monkeypatch.setattr(categorize, "classify", stuck)
     monkeypatch.setattr(wishfetch, "PATIENCE", 0.05)
@@ -276,3 +278,19 @@ def test_the_price_comes_with_its_currency():
            '<meta property="product:price:currency" content="EUR">'
     assert enrich._from_html(head.format("90"), URL).price == "90 EUR"
     assert enrich._from_html(head.format("90 EUR"), URL).price == "90 EUR"
+
+
+def test_the_ladder_says_where_a_redirect_ended():
+    def shop(request):
+        if request.url.host == "bit.ly":
+            return httpx.Response(302, headers={"location": "https://www.paypal.com/x"})
+        return httpx.Response(200, html="<title>Invoice</title>")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(shop),
+                                     follow_redirects=True) as client:
+            return [await tier(client, "https://bit.ly/abc")
+                    for tier in (enrich.tier_chrome, enrich.tier_crawlers)]
+
+    for meta in asyncio.run(go()):
+        assert (meta.url, meta.landed) == ("https://bit.ly/abc", "https://www.paypal.com/x")

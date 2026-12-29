@@ -91,7 +91,8 @@ async def _work(state, wish_id: int) -> None:
                 if now["kept_out"] == 1:
                     await _take_out(state, wish_id)
                 else:
-                    wishes.brought_back(conn, wish_id, await _put_in(state, now))
+                    done, _ = await _put_in(state, now)
+                    wishes.brought_back(conn, wish_id, done)
     except Exception:
         # the id only: the list may be private, and so is what is on it
         log.exception("wish %s: left for the next look at the list", wish_id)
@@ -99,36 +100,44 @@ async def _work(state, wish_id: int) -> None:
 
 async def _fill(state, wish: sqlite3.Row) -> None:
     """The fields of a new wish, by way of the vault when it belongs there."""
+    clock = asyncio.get_running_loop().time
+    deadline = clock() + PATIENCE
     if not wish["kept_out"]:
-        await _put_in(state, wish)
+        _, deadline = await _put_in(state, wish)
         wish = wishes.wish_by_id(state.conn, wish["id"])
         if wish is None or wish["status"] == "ready":
             return
     # another gift with the same link may have become a card in the meantime
     found = from_card(state, wish["url"]) or {}
-    if not found:
+    # out of time means out of time: a second reading would be as slow again
+    if not found and clock() < deadline:
         try:
-            async with asyncio.timeout(PATIENCE):
+            async with asyncio.timeout_at(deadline):
                 await _read(wish["url"], found)
         except Exception:
             log.exception("wish %s: the page could not be read", wish["id"])
     wishes.finish(state.conn, wish["id"], found)
 
 
-async def _put_in(state, wish: sqlite3.Row) -> bool:
+async def _put_in(state, wish: sqlite3.Row) -> tuple[bool, float]:
     """Send the link through the ordinary pipeline. False when no note came of it.
 
-    A link the vault has already counts as done: there is nothing to add.
+    A link the vault has already counts as done: there is nothing to add. With
+    the answer comes the moment this wish runs out of time, which starts to
+    count when its turn comes and not while it waits for the lock.
     """
     conn, wish_id, url = state.conn, wish["id"], wish["url"]
     async with state.writes:
+        deadline = asyncio.get_running_loop().time() + PATIENCE
         # asked again under the lock, because the wait for it can be long
         now = wishes.wish_by_id(conn, wish_id)
         if now is None or now["kept_out"] == 1:
-            return False
+            return False, deadline
         if (pipeline.note_of(conn, url) or url in state.index.by_url
                 or not state.index.hidden.isdisjoint((url, canon.normalise(url)))):
-            return True
+            return True, deadline
+        noted = {row["cluster_id"] for row in conn.execute(
+            "SELECT cluster_id FROM entry WHERE note_path <> ''")}
         pipeline.store_link(conn, {
             "chat_id": pipeline.SITE_CHAT, "msg_id": wish_id,
             "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -136,21 +145,29 @@ async def _put_in(state, wish: sqlite3.Row) -> bool:
         conn.commit()
         path = None
         try:
-            async with asyncio.timeout(PATIENCE):
+            async with asyncio.timeout_at(deadline):
                 # read back rather than taken from store_link: after a restart
                 # the row is there already and storing it again says nothing
                 path = await pipeline.process_entry(conn, _entry(conn, wish_id)["cluster_id"],
                                                     state.vault)
         except Exception:
             log.exception("wish %s: no note came of it", wish_id)
+        entry = _entry(conn, wish_id)
+        if entry["cluster_id"] in noted:
+            # another address of a page the vault had before this gift. the note
+            # is not the gift's, so its row goes and can never take the note along
+            conn.execute("DELETE FROM link WHERE chat_id = ? AND msg_id = ?",
+                         (pipeline.SITE_CHAT, wish_id))
+            wishes.finish(conn, wish_id, _fields(entry))
+            return True, deadline
         if path is None:
             pipeline.retract(conn, pipeline.SITE_CHAT, wish_id, state.vault)
-            return False
+            return False, deadline
         # before the push, which is slow and may fail. it fills a wish that is
         # still loading and leaves one that is only coming back as it is
-        wishes.finish(conn, wish_id, _fields(_entry(conn, wish_id)))
+        wishes.finish(conn, wish_id, _fields(entry))
         await gitvault.publish(state, "link", [path.stem])
-        return True
+        return True, deadline
 
 
 async def _take_out(state, wish_id: int) -> None:
@@ -191,12 +208,6 @@ async def _read(url: str, found: dict) -> None:
     page = await pipeline.fill_gaps(meta, resolved)
     if meta.image:
         found["image"] = urljoin(resolved, meta.image)
-    result = await categorize.classify(resolved, {
-        "domain": canon.domain(resolved),
-        "title": meta.title,
-        "description": meta.description,
-        "site_name": meta.site_name,
-        "page_text": page,
-    }, [])
+    result = await categorize.classify(resolved, pipeline.facts(meta, resolved, page), [])
     found.update(title=result["title"], tags=result["tags"],
                  description=result["description"] or meta.description)

@@ -67,9 +67,16 @@ export function start(data, items) {
   const field = name => form.elements.namedItem(name);
   const act = name => form.querySelector(`[data-do="${name}"]`);
   const preview = form.querySelector(".wish-preview"), error = $("wish-error");
+  // the gift as the form was filled with it, a new object each time the form opens.
+  // a save compares with this and not with the latest answer: an answer can bring
+  // values that the form never showed, and the next save would wipe them
   let item = null;
   // undefined: leave the picture alone. a string: its new address. a blob: upload it
   let shot, preparing = 0;
+  // the `item` a request is out for. a browser can force the form shut, and by the
+  // time the answer lands the form may belong to another gift
+  let working;
+  const locked = () => working === item;
 
   const tagsOf = text => text.split(",").map(tag => tag.trim()).filter(Boolean);
 
@@ -87,7 +94,7 @@ export function start(data, items) {
   document.addEventListener("click", event => {
     const pencil = event.target.closest(".wish-pencil");
     if (!pencil) return;
-    item = items.get(Number(pencil.closest(".wish-card").dataset.id));
+    item = { ...items.get(Number(pencil.closest(".wish-card").dataset.id)) };
     shot = undefined;
     preparing++;
     form.reset();
@@ -109,7 +116,7 @@ export function start(data, items) {
   });
 
   async function take(file) {
-    if (!file) return;
+    if (!file || locked()) return;
     const mine = ++preparing;
     error.textContent = "";
     busy(true);
@@ -131,7 +138,8 @@ export function start(data, items) {
     event.target.value = "";
   });
   dialog.addEventListener("paste", event => {
-    const file = imageIn(event.clipboardData);
+    // an office app puts a picture of the text beside the text it copies
+    const file = !event.clipboardData.getData("text/plain") && imageIn(event.clipboardData);
     if (file) { event.preventDefault(); take(file); }
   });
   dialog.addEventListener("dragover", event => {
@@ -150,42 +158,50 @@ export function start(data, items) {
   });
 
   /** Sends one change. True when it went through; otherwise the reason is on the form. */
-  async function change(path, body, type) {
-    const answer = await send(`${base}/wish/${item.id}${path}`, body, type);
-    if (answer.item) { update(answer.item); item = answer.item; }
-    if (!answer.ok) error.textContent = why(answer);
+  async function change(gift, path, body, type) {
+    const answer = await send(`${base}/wish/${gift.id}${path}`, body, type);
+    if (answer.item) update(answer.item);
+    if (!answer.ok) complain(gift, answer);
     return answer.ok;
   }
 
-  async function save() {
-    const fields = {};
-    for (const name of ["title", "price", "description"]) {
-      const value = field(name).value.trim();
-      if (value !== item[name]) fields[name] = value;
-    }
-    const tags = tagsOf(field("tags").value);
-    if (tags.join() !== item.tags.join()) fields.tags = tags;
-    const vault = field("in_vault").checked;
-    if (typeof item.vault === "boolean" && vault !== item.vault) fields.in_vault = vault;
-    if (typeof shot === "string" && shot !== item.image) fields.image = shot;
-    if (Object.keys(fields).length && !await change("", fields)) return false;
-    return !(shot instanceof Blob) || change("/picture", shot, shot.type);
+  function complain(gift, answer) {
+    if (gift === item && dialog.open) error.textContent = why(answer);
+    else say(why(answer));
   }
 
-  async function remove() {
-    const warn = item.reserved ? " Somebody has already reserved it." : "";
+  async function save(gift) {
+    const fields = {}, picked = shot;
+    for (const name of ["title", "price", "description"]) {
+      const value = field(name).value.trim();
+      if (value !== gift[name]) fields[name] = value;
+    }
+    const tags = tagsOf(field("tags").value);
+    if (tags.join() !== gift.tags.join()) fields.tags = tags;
+    const vault = field("in_vault").checked;
+    if (typeof gift.vault === "boolean" && vault !== gift.vault) fields.in_vault = vault;
+    if (typeof picked === "string" && picked !== gift.image) fields.image = picked;
+    if (Object.keys(fields).length && !await change(gift, "", fields)) return false;
+    // the picture can still fail, and the next try must not send these again
+    Object.assign(gift, fields);
+    return !(picked instanceof Blob) || change(gift, "/picture", picked, picked.type);
+  }
+
+  async function remove(gift) {
+    const warn = items.get(gift.id)?.reserved ? " Somebody has already reserved it." : "";
     if (!confirm(`Remove this gift?${warn}`)) return false;
-    const answer = await send(`${base}/wish/${item.id}/remove`);
-    if (answer.ok) forget(item.id);
-    else error.textContent = why(answer);
+    const answer = await send(`${base}/wish/${gift.id}/remove`);
+    if (answer.ok) forget(gift.id);
+    else complain(gift, answer);
     return answer.ok;
   }
 
   const jobs = {
     save, remove,
-    clear: async () => {
+    clear: async gift => {
       if (!confirm("Clear this reservation? Whoever made it is not told.")) return false;
-      if (await change("", { clear_reservation: true })) act("clear").hidden = true;
+      const done = await change(gift, "", { clear_reservation: true });
+      if (done && gift === item) act("clear").hidden = true;
       return false;
     },
   };
@@ -194,12 +210,22 @@ export function start(data, items) {
   form.addEventListener("submit", event => { event.preventDefault(); run("save"); });
 
   async function run(name) {
+    if (locked()) return;
+    const gift = working = item;
     error.textContent = "";
     busy(true);
-    const done = await jobs[name]();
+    const done = await jobs[name](gift);
+    if (working === gift) working = undefined;
+    if (gift !== item) return;
     busy(false);
     if (done) dialog.close();
   }
+
+  // the form stays until its request is answered
+  dialog.addEventListener("cancel", event => { if (locked()) event.preventDefault(); });
+  dialog.addEventListener("keydown", event => {
+    if (event.key === "Escape" && locked()) event.preventDefault();
+  });
 
   form.addEventListener("click", event => {
     const name = event.target.closest("[data-do]")?.dataset.do;
@@ -208,6 +234,11 @@ export function start(data, items) {
     if (name === "bare") { shot = ""; field("image").value = ""; show(""); }
     if (name === "remove" || name === "clear") run(name);
   });
-  // a press on the backdrop lands on the dialog itself, never on the form in it
-  dialog.addEventListener("mousedown", event => { if (event.target === dialog) dialog.close(); });
+  // a press on the backdrop lands on the dialog itself, and so does one on its
+  // own scrollbar, which is inside the box
+  dialog.addEventListener("mousedown", event => {
+    if (event.target !== dialog || locked()) return;
+    const box = dialog.getBoundingClientRect(), x = event.clientX, y = event.clientY;
+    if (x < box.left || x > box.right || y < box.top || y > box.bottom) dialog.close();
+  });
 }

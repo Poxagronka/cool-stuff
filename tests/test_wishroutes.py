@@ -64,7 +64,8 @@ async def new_list(owner, public=True, name="Birthday"):
     listed = (await owner.get("/api/wishlists")).json()
     list_id = next(one["id"] for one in listed if one["token"] == token)
     if public:
-        assert (await owner.post(f"/wishlists/{list_id}/public")).status_code == 303
+        opened = await owner.post(f"/wishlists/{list_id}/public", data={"on": "1"})
+        assert opened.status_code == 303
     return token, list_id
 
 
@@ -102,7 +103,8 @@ async def test_two_guests_and_one_gift(conn):
     assert won.json()["item"]["mine"] and won.json()["item"]["reserved"]
     assert lost.json()["item"]["reserved"] and not lost.json()["item"]["mine"]
     cookie = won.headers["set-cookie"].lower()
-    for part in ("wish_guest=", "httponly", "samesite=lax", "secure", "path=/w"):
+    cookie += ";"
+    for part in ("wish_guest=", "httponly", "samesite=lax", "secure", "path=/;"):
         assert part in cookie
     assert "set-cookie" not in lost.headers
 
@@ -155,10 +157,24 @@ async def test_a_private_list_is_not_there(conn):
             assert (await who.post(f"/w/{token}/{verb}/{wish['id']}")).status_code == 404
     for path in (f"/w/{token}", f"/w/{token}/state", shown):
         assert (await owner.get(path)).status_code == 200
-    # opened, closed and opened again it is still the same link
-    for status in (200, 404, 200):
-        await owner.post(f"/wishlists/{list_id}/public")
+    # opened, closed and opened again it is still the same link. saying the same
+    # thing twice changes nothing, and saying nothing is refused
+    for on, status in (("1", 200), ("0", 404), ("0", 404), ("1", 200), ("1", 200)):
+        await owner.post(f"/wishlists/{list_id}/public", data={"on": on})
         assert (await guest.get(f"/w/{token}")).status_code == status
+    for form in ({}, {"on": "yes"}):
+        assert (await owner.post(f"/wishlists/{list_id}/public", data=form)).status_code == 400
+    assert (await guest.get(f"/w/{token}")).status_code == 200
+
+
+@scenario
+async def test_an_edit_does_not_forget_who_reserved(conn):
+    owner = browser(conn, "Darina")
+    token, list_id = await new_list(owner)
+    wish = await new_wish(owner, list_id)
+    await owner.post(f"/w/{token}/reserve/{wish['id']}", headers=JSON)
+    saved = await owner.post(f"/wishlists/{list_id}/wish/{wish['id']}", json={"title": "Coat"})
+    assert saved.json()["item"]["reserved"] and saved.json()["item"]["mine"]
 
 
 @scenario

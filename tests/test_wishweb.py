@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tglinks import boards, boardstyle, boardweb, wishweb
+from tglinks import boards, boardstyle, boardweb, wishes, wishweb
 
 STATIC = Path(wishweb.__file__).parent / "static" / "wish"
 SHARE = "https://links.test/w/tok-1"
@@ -86,8 +86,9 @@ def test_reserving_is_a_real_form(state, action, label, off):
 
 def test_the_dock_says_what_the_list_is():
     public, private = page(mine=True), page(mine=True, public=0)
-    assert 'aria-label="Public. Make private"' in public
-    assert 'aria-label="Private. Make public"' in private
+    # each press names the state it wants, so a second one cannot turn it back
+    assert 'name="on" value="0" title="Make private" aria-label="Public. Make private"' in public
+    assert 'name="on" value="1" title="Make public" aria-label="Private. Make public"' in private
     assert f'data-copy="{SHARE}"' in public and f'data-copy="{SHARE}"' in private
 
 
@@ -96,6 +97,8 @@ def test_only_a_public_list_has_a_link_preview():
     text = page(*items)
     assert '<meta property="og:title" content="Birthday">' in text
     assert 'content="A wishlist by Darina, 2 gifts"' in text
+    assert '<meta property="og:image" content="https://links.test/w/tok-1/img/7?v=ab">' in text
+    text = page(wish(image="javascript:alert(1)"), items[1])
     assert '<meta property="og:image" content="https://shop.test/b.jpg">' in text
     assert "og:" not in page(*items, public=0, mine=True)
 
@@ -114,6 +117,19 @@ def test_a_cover_is_removed_by_a_plain_form_and_only_when_there_is_one():
     assert form in page(mine=True, cover="/w/tok-1/cover?v=ab")
     assert form not in page(mine=True)
     assert "cover/remove" not in page(cover="/w/tok-1/cover?v=ab")
+
+
+def test_without_script_only_the_forms_that_work_are_shown():
+    text = page(mine=True)
+    quiet = "".join(re.findall(r"<noscript>.*?</noscript>", text))
+    assert ".wish-tools { display: grid; }" in quiet
+    assert ".wish-tools .wish-add { display: none; }" in quiet
+
+
+def test_the_form_takes_as_much_as_the_server_keeps():
+    text = page(mine=True)
+    for name, cap in wishes.LIMITS.items():
+        assert re.search(rf'name="{name}"[^>]*maxlength="{cap}"', text)
 
 
 def test_a_refused_name_is_explained():

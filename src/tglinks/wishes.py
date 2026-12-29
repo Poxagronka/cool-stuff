@@ -172,11 +172,11 @@ def rename(conn: sqlite3.Connection, owner: int, list_id: int, name: str) -> boo
     return bool(done)
 
 
-def flip_public(conn: sqlite3.Connection, owner: int, list_id: int) -> bool:
+def set_public(conn: sqlite3.Connection, owner: int, list_id: int, on: bool) -> bool:
     """Open or close the list. Unlike a board the link survives: it has already
     been sent to the people the list is for."""
     done = conn.execute(
-        "UPDATE wishlist SET public = 1 - public WHERE id = ? AND owner = ?", (list_id, owner)
+        "UPDATE wishlist SET public = ? WHERE id = ? AND owner = ?", (int(on), list_id, owner)
     ).rowcount
     conn.commit()
     return bool(done)
@@ -248,13 +248,10 @@ def in_vault(row: sqlite3.Row) -> bool | None:
 
 def choose_vault(conn: sqlite3.Connection, row: sqlite3.Row, on: bool) -> None:
     """Write down what the member asked for. The note itself follows in the background."""
-    if on == (row["kept_out"] != 1):
+    now = in_vault(row)
+    if now is None or now == on:
         return
-    if not on and row["status"] == "ready" and not in_vault(row):
-        return
-    # while the page is still being read there is nothing yet to bring back
-    kept = 1 if not on else 0 if row["status"] == "loading" else 2
-    conn.execute("UPDATE wish SET kept_out = ? WHERE id = ?", (kept, row["id"]))
+    conn.execute("UPDATE wish SET kept_out = ? WHERE id = ?", (2 if on else 1, row["id"]))
     conn.commit()
 
 

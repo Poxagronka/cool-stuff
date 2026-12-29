@@ -3,9 +3,9 @@
 :root {
   --hero: min(62vh, 620px);
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  scroll-behavior: smooth;
   scroll-padding: 24px 0 110px;
 }
+@media (prefers-reduced-motion: no-preference) { :root { scroll-behavior: smooth; } }
 /* no webgl means no diorama, so the title does not float over an empty box */
 :root.wish-flat { --hero: 260px; }
 [hidden] { display: none !important; }

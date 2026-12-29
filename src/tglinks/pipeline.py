@@ -239,12 +239,13 @@ def private_only(conn: sqlite3.Connection, cluster_id: int) -> bool:
     return bool(row and row["all_private"])
 
 
-def site_only(conn: sqlite3.Connection, cluster_id: int) -> bool:
-    """True when no chat has posted this link, only somebody's wishlist."""
-    return conn.execute(
-        "SELECT 1 FROM link WHERE cluster_id = ? AND private = 0 AND chat_id <> ?",
-        (cluster_id, SITE_CHAT),
-    ).fetchone() is None
+def is_gift(conn: sqlite3.Connection, cluster_id: int) -> bool:
+    """True when somebody's wishlist holds this link and no chat has posted it."""
+    row = conn.execute(
+        "SELECT MAX(chat_id = :site) AS site, MAX(chat_id <> :site AND private = 0) AS chat"
+        " FROM link WHERE cluster_id = :cluster", {"site": SITE_CHAT, "cluster": cluster_id},
+    ).fetchone()
+    return bool(row["site"] and not row["chat"])
 
 
 def note_of(conn: sqlite3.Connection, url: str) -> sqlite3.Row | None:
@@ -398,6 +399,17 @@ async def fill_gaps(meta: enrich.Meta, resolved: str) -> str:
     return page
 
 
+def facts(meta: enrich.Meta, resolved: str, page: str) -> dict:
+    """What the model is told about a page."""
+    return {
+        "domain": canon.domain(resolved),
+        "title": meta.title,
+        "description": meta.description,
+        "site_name": meta.site_name,
+        "page_text": page,
+    }
+
+
 async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: Path) -> Path | None:
     entry, link, msg = anchor(conn, cluster_id)
     if not entry or not link:
@@ -415,12 +427,22 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
     resolved = enrich.final_url(entry["url"], meta)
     dead = is_dead(meta)
 
+    gift = is_gift(conn, cluster_id)
+    # a gift never meets the model's half of the gate, so a short link that ends
+    # at a bank has to be caught here, where it is first known to end there
+    if gift and any(map(triage.obviously_private, (resolved, meta.landed))):
+        return skipped(conn, cluster_id, resolved, "private by host")
+
     merged = fold_resolved(conn, cluster_id, resolved, vault_root)
     if merged != cluster_id:
         cluster_id = merged
         entry, link, msg = anchor(conn, cluster_id)
         if not entry or not link:
             return None
+        if gift and entry["note_path"]:
+            # the page is in the vault under another address, and a gift has
+            # nothing to add to what was written there
+            return vault_root / entry["note_path"]
     # the shortener's own host is not what the note is about, and it is what
     # the index would otherwise show as the domain of the link
     domain = canon.domain(resolved)
@@ -449,20 +471,10 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
         if not allowed:
             return skipped(conn, cluster_id, resolved, why)
 
-    result = await categorize.classify(
-        resolved,
-        {
-            "domain": domain,
-            "title": meta.title,
-            "description": meta.description,
-            "site_name": meta.site_name,
-            "page_text": page,
-        },
-        context,
-    )
+    result = await categorize.classify(resolved, facts(meta, resolved, page), context)
 
     # a gift names nobody, and the owner's private copy of it does not either
-    gift = not saved and site_only(conn, cluster_id)
+    gift = is_gift(conn, cluster_id)
     record = {
         "url": resolved,
         "domain": domain,

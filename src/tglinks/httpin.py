@@ -83,3 +83,15 @@ def viewer(request: Request) -> sqlite3.Row | None:
 
 def is_owner(who: sqlite3.Row | None, row: sqlite3.Row) -> bool:
     return who is not None and who["id"] == row["owner"]
+
+
+def may_see(request: Request, row: sqlite3.Row) -> bool:
+    """A public board or wishlist is for whoever has the link, a private one for its owner."""
+    return bool(row["public"]) or is_owner(viewer(request), row)
+
+
+def owned(request: Request, row: sqlite3.Row | None) -> sqlite3.Row:
+    """The row if it is the viewer's, else a 404: the browser's id is not proof."""
+    if row is None or not is_owner(request.state.account, row):
+        raise HTTPException(status_code=404, detail="This page is not here.")
+    return row
