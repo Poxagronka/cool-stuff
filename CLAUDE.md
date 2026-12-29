@@ -26,6 +26,11 @@ the machine. One account is an admin (`scripts/admin.py` grants it) and can take
 a card off the site; `hidden` keeps those urls and the profile page puts them
 back. `boards` keeps each member's boards of cards in the database and
 `boardweb` draws `/u/<name>`, a board, and the shared board at `/b/<token>`.
+`wishes` keeps the wishlists: gifts by any link and their anonymous
+reservations; `wishfetch` sends a new gift through the pipeline in the
+background, `wishroutes` holds the routes, `wishweb` draws `/w/<token>`, and
+`static/wish/` is its script and the WebGL landscape behind it. `covers` keeps
+the uploaded covers of boards and wishlists.
 You arrive on an invite link and pick a name and a password; you
 come back through `/signin`. `brand` holds the favicon and the header glyph.
 `saved` is the scheduled pull of the owner's Saved Messages: the Telethon
@@ -124,6 +129,13 @@ Details in `research/` and `PLAN.md`, the state of the environment in
 - A board resolves its pins through the visible index only, and every board
   change checks the owner in sql → [knowledge/portal/rules.md](knowledge/portal/rules.md)
   R20
+- `/w/<token>` is one page for the owner and for a guest, and its handlers do
+  their own access check because `/w` is past the door →
+  [knowledge/wishlists/rules.md](knowledge/wishlists/rules.md) R1
+- A reservation is one conditional update and the hash of a random cookie, never
+  who → same file, R4
+- A gift becomes a vault note without a triage gate, so the private-host check
+  covers every hop of the link → same file, R7
 - The model in the site search writes no answer, it only calls `search` →
   [knowledge/portal/rules.md](knowledge/portal/rules.md) R1
 - The model's category and tag are shown, never applied: as a filter they lost

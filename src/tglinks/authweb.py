@@ -95,6 +95,7 @@ SHELL = """<!doctype html>
   .sub { font-size: 12px; letter-spacing: .1em; text-transform: uppercase;
          color: var(--dimmer); margin: 30px 0 6px; }
 </style>
+%(head)s
 </head>
 <body>
 <div class="sheet">
@@ -128,8 +129,8 @@ def user_href(name: str) -> str:
     return "/u/" + quote(name, safe="")
 
 
-def page(title: str, body: str, width: str = "380px", script: str = "") -> str:
-    return SHELL % {"title": title, "body": body, "width": width, "script": script}
+def page(title: str, body: str, width: str = "380px", script: str = "", head: str = "") -> str:
+    return SHELL % {"title": title, "body": body, "width": width, "script": script, "head": head}
 
 
 def locked(error: str = "") -> str:
@@ -235,7 +236,7 @@ def profile(account, invites, base: str, error: str = "", said: str = "",
         '<div class="head">'
         f"<h1>{html.escape(account['name'])}</h1>"
         '<a href="/">&larr; back to search</a></div>'
-        f'<p><a href="{user_href(account["name"])}">Your boards</a></p>'
+        f'<p><a href="{user_href(account["name"])}">Your boards and wishlists</a></p>'
         '<form method="post" action="/me/invite"><button>Create an invite link</button></form>'
         f"{bad}"
         '<div class="sub">invites you sent</div>'

@@ -1,0 +1,299 @@
+"""Wishlists in the database, and what reading a page may and may not change."""
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from tglinks import (
+    accounts, categorize, covers, db, enrich, gitvault, pictures, portal, wishes, wishfetch, wishpics,
+)
+
+URL = "https://shop.example/red-shoes"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    accounts.setup(conn)
+    wishes.setup(conn)
+    return conn
+
+
+@pytest.fixture
+def mine(conn):
+    return wishes.create(conn, 1, "Birthday")
+
+
+def add(conn, row, url=URL, known=None):
+    return wishes.add(conn, row["owner"], row["id"], url, known)
+
+
+# ------------------------------------------------------------------ the data
+
+
+def test_a_name_is_one_list_whatever_its_case(conn, mine):
+    assert mine["name"] == "Birthday" and mine["public"] == 0
+    assert wishes.create(conn, 1, "birthday") is None
+    assert not conn.in_transaction
+    assert wishes.create(conn, 1, " \x00 ") is None
+    assert wishes.create(conn, 1, "x" * 61) is None
+    assert wishes.create(conn, 2, "Birthday") is not None
+    other = wishes.create(conn, 1, "New year")
+    assert not wishes.rename(conn, 1, other["id"], "BIRTHDAY")
+    # an open one keeps the scripts on the machine out of the database
+    assert not conn.in_transaction
+
+
+@pytest.mark.parametrize("raw", [
+    "javascript:alert(1)", "data:text/html,x", "ftp://shop.example/x", "", None, "shoes",
+    "red shoes", "https://", "https://shop.example:port/", "java\nscript:alert(1)", ["x"],
+    "https://shop.example/" + "x" * 2000,
+])
+def test_only_a_web_link_is_a_wish(raw):
+    assert wishes.web_url(raw) == ""
+
+
+def test_a_link_without_a_scheme_gets_one():
+    assert wishes.web_url(" shop.example/x\ud800 ") == "https://shop.example/x"
+
+
+def test_the_same_product_is_added_once(conn, mine):
+    assert add(conn, mine)["status"] == "loading"
+    assert isinstance(add(conn, mine), str)
+    assert isinstance(add(conn, mine, URL + "?utm_source=mail"), str)
+    assert len(wishes.wishes_of(conn, mine["id"])) == 1
+
+
+def test_a_list_has_a_ceiling(conn, mine, monkeypatch):
+    monkeypatch.setattr(wishes, "WISHES_MAX", 1)
+    add(conn, mine)
+    assert "full" in add(conn, mine, "https://shop.example/other")
+
+
+def test_another_member_changes_nothing(conn, mine):
+    wish = add(conn, mine, known={"title": "Shoes"})
+    assert isinstance(wishes.add(conn, 2, mine["id"], "https://a.example/", {}), str)
+    assert not wishes.edit(conn, 2, mine["id"], wish["id"], {"title": "x"})
+    assert not wishpics.put_picture(conn, 2, mine["id"], wish["id"], "image/png", b"x")
+    assert not wishes.remove(conn, 2, mine["id"], wish["id"])
+    assert not wishes.rename(conn, 2, mine["id"], "x")
+    assert not wishes.set_public(conn, 2, mine["id"], True)
+    assert not wishes.delete(conn, 2, mine["id"])
+    assert wishes.wish_by_id(conn, wish["id"])["title"] == "Shoes"
+
+
+def test_a_wish_is_not_reached_through_another_list(conn, mine):
+    """The owner check is on the list, so the wish has to be on that very list."""
+    wish = add(conn, mine)
+    theirs = wishes.create(conn, 2, "Mine")
+    assert not wishes.edit(conn, 2, theirs["id"], wish["id"], {"title": "x"})
+    assert not wishes.remove(conn, 2, theirs["id"], wish["id"])
+    assert not wishes.reserve(conn, theirs["id"], wish["id"], "g")
+
+
+def test_one_of_two_guests_wins(conn, mine):
+    wish = add(conn, mine)
+    first, second = wishes.hash_guest("a"), wishes.hash_guest("b")
+    assert wishes.reserve(conn, mine["id"], wish["id"], first)
+    assert not wishes.reserve(conn, mine["id"], wish["id"], second)
+    assert not wishes.release(conn, mine["id"], wish["id"], second)
+    assert not wishes.release(conn, mine["id"], wish["id"], "")
+    row = wishes.wish_by_id(conn, wish["id"])
+    assert wishes.public(row, first)["mine"] and not wishes.public(row, second)["mine"]
+    assert wishes.release(conn, mine["id"], wish["id"], first)
+    # a free wish is nobody's, the browser without a cookie included
+    assert not wishes.public(wishes.wish_by_id(conn, wish["id"]), "")["mine"]
+
+
+def test_deleting_a_list_takes_everything_with_it(conn, mine):
+    wish = add(conn, mine)
+    wishpics.put_picture(conn, 1, mine["id"], wish["id"], "image/png", b"x")
+    kept = add(conn, wishes.create(conn, 1, "Other"))
+    assert wishes.delete(conn, 1, mine["id"])
+    assert conn.execute("SELECT COUNT(*) FROM wish_image").fetchone()[0] == 0
+    assert [r["id"] for r in conn.execute("SELECT id FROM wish")] == [kept["id"]]
+
+
+def test_the_cover_and_the_counts(conn, mine):
+    first = add(conn, mine, known={"image": "https://cdn.example/a.jpg"})
+    add(conn, mine, "https://shop.example/no-picture", known={})
+    wishes.reserve(conn, mine["id"], first["id"], "g")
+    row, = wishpics.shelf(conn, 1, only_public=False)
+    assert (row["count"], row["reserved"]) == (2, 1)
+    assert row["covers"] == ["https://cdn.example/a.jpg"]
+    wishpics.put_picture(conn, 1, mine["id"], first["id"], "image/png", b"x")
+    for n in range(4):
+        add(conn, mine, f"https://shop.example/{n}", known={"image": f"https://cdn.example/{n}"})
+    row, = wishpics.shelf(conn, 1, only_public=False)
+    assert row["covers"] == [f"https://cdn.example/{n}" for n in (3, 2, 1, 0)]
+    covers.put(conn, "wishlist", mine["id"], "image/png", b"x")
+    row, = wishpics.shelf(conn, 1, only_public=False)
+    assert len(row["covers"]) == 1 and row["covers"][0].startswith(f"/w/{mine['token']}/cover?v=")
+    assert wishes.lists_of(conn, 1, only_public=True) == []
+
+
+# --------------------------------------------------------------- the reading
+
+
+def page(monkeypatch, meta, title="Red shoes"):
+    async def enriched(url, preview=None):
+        return meta
+
+    async def nothing(*args, **kwargs):
+        return ""
+
+    async def sorted_out(url, facts, context, chain=""):
+        assert context == []
+        return {**categorize.FALLBACK, "title": title or facts["title"] or facts["domain"],
+                "tags": ["shoes"]}
+
+    monkeypatch.setattr(enrich, "enrich", enriched)
+    monkeypatch.setattr(enrich, "full_page", nothing)
+    monkeypatch.setattr(pictures, "from_brand", nothing)
+    monkeypatch.setattr(pictures, "from_search", nothing)
+    monkeypatch.setattr(categorize, "classify", sorted_out)
+
+
+@pytest.fixture(autouse=True)
+def no_push(monkeypatch):
+    monkeypatch.setattr(gitvault, "VAULT_REPO", "")
+
+
+def state_of(conn, root):
+    return SimpleNamespace(conn=conn, vault=root, index=portal.Index(root), writes=asyncio.Lock())
+
+
+async def read(conn, wish_id, root):
+    wishfetch.ensure(state_of(conn, root), wishes.wish_by_id(conn, wish_id))
+    await wishfetch._running[wish_id]
+
+
+def test_the_page_fills_the_wish(conn, mine, monkeypatch, tmp_path):
+    wish = add(conn, mine)
+    page(monkeypatch, enrich.Meta(
+        url=URL, title="Shoes | Shop", description="Red.", image="/a.jpg", price="90 EUR",
+        http_status=200))
+    asyncio.run(read(conn, wish["id"], tmp_path))
+    got = wishes.public(wishes.wish_by_id(conn, wish["id"]))
+    assert (got["status"], got["title"]) == ("ready", "Red shoes")
+    assert (got["price"], got["image"]) == ("90 EUR", "https://shop.example/a.jpg")
+    assert got["tags"] == ["shoes"]
+
+
+def test_what_the_owner_wrote_meanwhile_stays(conn, mine, monkeypatch, tmp_path):
+    wish = add(conn, mine)
+    page(monkeypatch, enrich.Meta(url=URL, title="Shop", description="Red.", price="90"))
+    wishes.edit(conn, 1, mine["id"], wish["id"], {"title": "These ones", "tags": ["gift"]})
+    asyncio.run(read(conn, wish["id"], tmp_path))
+    got = wishes.public(wishes.wish_by_id(conn, wish["id"]))
+    assert (got["title"], got["tags"], got["price"]) == ("These ones", ["gift"], "90")
+
+
+def test_a_challenge_page_does_not_name_the_wish(conn, mine, monkeypatch, tmp_path):
+    wish = add(conn, mine)
+    page(monkeypatch, enrich.Meta(url=URL, title="Just a moment...", http_status=200), title="")
+    asyncio.run(read(conn, wish["id"], tmp_path))
+    assert wishes.wish_by_id(conn, wish["id"])["title"] == "shop.example"
+
+
+def test_a_failed_reading_still_ends(conn, mine, monkeypatch, tmp_path):
+    async def broken(url, preview=None):
+        raise RuntimeError("no")
+
+    wish = add(conn, mine)
+    monkeypatch.setattr(enrich, "enrich", broken)
+    asyncio.run(read(conn, wish["id"], tmp_path))
+    row = wishes.wish_by_id(conn, wish["id"])
+    assert (row["status"], row["title"]) == ("ready", "shop.example")
+
+
+def test_running_out_of_time_keeps_what_is_in(conn, mine, monkeypatch, tmp_path):
+    async def stuck(*args, **kwargs):
+        await asyncio.sleep(60)
+
+    # a link too private for the vault is read directly
+    wish = add(conn, mine, "https://paypal.com/x")
+    page(monkeypatch, enrich.Meta(url=URL, title="Shoes", description="Red."))
+    monkeypatch.setattr(categorize, "classify", stuck)
+    monkeypatch.setattr(wishfetch, "PATIENCE", 0.05)
+    asyncio.run(read(conn, wish["id"], tmp_path))
+    row = wishes.wish_by_id(conn, wish["id"])
+    assert (row["status"], row["title"]) == ("ready", "Shoes")
+
+
+def test_a_wish_removed_while_it_loads(conn, mine, monkeypatch, tmp_path):
+    """Its id is not handed to the next wish, so the late answer lands nowhere."""
+    wish = add(conn, mine)
+
+    async def removing(url, preview=None):
+        wishes.remove(conn, 1, mine["id"], wish["id"])
+        add(conn, mine, "https://shop.example/next")
+        return enrich.Meta(url=url, title="Late")
+
+    page(monkeypatch, None)
+    monkeypatch.setattr(enrich, "enrich", removing)
+    asyncio.run(read(conn, wish["id"], tmp_path))
+    row, = wishes.wishes_of(conn, mine["id"])
+    assert row["id"] != wish["id"] and row["title"] == "" and row["status"] == "loading"
+
+
+def test_one_page_is_read_once_and_two_at_most(conn, mine, monkeypatch, tmp_path):
+    ids = [add(conn, mine, f"https://shop.example/{n}")["id"] for n in range(5)]
+    now, most, calls = 0, 0, 0
+
+    async def slow(url, preview=None):
+        nonlocal now, most, calls
+        calls, now = calls + 1, now + 1
+        most = max(most, now)
+        await asyncio.sleep(0.01)
+        now -= 1
+        return enrich.Meta(url=url, title="T")
+
+    async def everything():
+        monkeypatch.setattr(wishfetch, "_slots", asyncio.Semaphore(2))
+        # kept out of the vault: the notes are written one at a time anyway
+        conn.execute("UPDATE wish SET kept_out = 1")
+        for wish_id in ids * 2:
+            wishfetch.ensure(state_of(conn, tmp_path), wishes.wish_by_id(conn, wish_id))
+        await asyncio.gather(*wishfetch._running.values())
+
+    page(monkeypatch, None)
+    monkeypatch.setattr(enrich, "enrich", slow)
+    asyncio.run(everything())
+    assert (calls, most) == (5, 2)
+    assert {r["status"] for r in wishes.wishes_of(conn, mine["id"])} == {"ready"}
+
+
+def test_tags_and_text_are_cut_to_size():
+    out = wishes.cleaned({"title": "x" * 300, "tags": ["#A", "a", "", "b" * 90, *"cdefghijk"],
+                          "price": "9\ud800\x07 EUR", "guest_hash": "x", "status": "ready"})
+    assert len(out["title"]) == 200 and out["price"] == "9 EUR"
+    tags = json.loads(out["tags"])
+    assert tags[0] == "a" and len(tags) == 8 and max(map(len, tags)) == 40
+    assert set(out) == {"title", "tags", "price"}
+
+
+def test_the_price_comes_with_its_currency():
+    head = '<meta property="product:price:amount" content="{}">' \
+           '<meta property="product:price:currency" content="EUR">'
+    assert enrich._from_html(head.format("90"), URL).price == "90 EUR"
+    assert enrich._from_html(head.format("90 EUR"), URL).price == "90 EUR"
+
+
+def test_the_ladder_says_where_a_redirect_ended():
+    def shop(request):
+        if request.url.host == "bit.ly":
+            return httpx.Response(302, headers={"location": "https://www.paypal.com/x"})
+        return httpx.Response(200, html="<title>Invoice</title>")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(shop),
+                                     follow_redirects=True) as client:
+            return [await tier(client, "https://bit.ly/abc")
+                    for tier in (enrich.tier_chrome, enrich.tier_crawlers)]
+
+    for meta in asyncio.run(go()):
+        assert (meta.url, meta.landed) == ("https://bit.ly/abc", "https://www.paypal.com/x")

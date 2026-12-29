@@ -186,6 +186,9 @@ class Meta:
     price: str = ""
     tier: str = ""
     http_status: int = 0
+    # where the redirects ended. the note keeps the address that was posted,
+    # and this one only says what kind of place it leads to
+    landed: str = ""
     fields: dict = field(default_factory=dict)
 
     def blocked(self) -> bool:
@@ -204,6 +207,8 @@ def _from_html(html: str, url: str) -> Meta:
         if name and content and name not in props:
             props[name.lower()] = content.strip()
 
+    amount = props.get("product:price:amount") or props.get("og:price:amount", "")
+    currency = props.get("product:price:currency") or props.get("og:price:currency", "")
     title_node = tree.css_first("title")
     return Meta(
         url=url,
@@ -213,12 +218,12 @@ def _from_html(html: str, url: str) -> Meta:
         or props.get("description", ""),
         image=props.get("og:image") or props.get("twitter:image", ""),
         site_name=props.get("og:site_name", ""),
-        price=props.get("product:price:amount") or props.get("og:price:amount", ""),
+        price=f"{amount} {currency}" if amount and currency and currency not in amount else amount,
         fields=props,
     )
 
 
-async def _fetch_head(client: httpx.AsyncClient, url: str, headers: dict) -> tuple[int, str]:
+async def _fetch_head(client: httpx.AsyncClient, url: str, headers: dict) -> tuple[int, str, str]:
     """Stream the response and stop reading once </head> is in.
 
     Average full page is ~550 KB, average head ~47 KB. Worth the extra code.
@@ -226,12 +231,13 @@ async def _fetch_head(client: httpx.AsyncClient, url: str, headers: dict) -> tup
     buf = bytearray()
     async with client.stream("GET", url, headers=headers) as resp:
         if resp.status_code >= 400:
-            return resp.status_code, ""
+            return resp.status_code, "", str(resp.url)
         async for chunk in resp.aiter_bytes():
             buf.extend(chunk)
             if HEAD_END.search(buf) or len(buf) > MAX_BYTES:
                 break
-        return resp.status_code, buf.decode(resp.encoding or "utf-8", errors="replace")
+        text = buf.decode(resp.encoding or "utf-8", errors="replace")
+        return resp.status_code, text, str(resp.url)
 
 
 async def tier_oembed(client: httpx.AsyncClient, url: str) -> Meta | None:
@@ -282,13 +288,13 @@ async def tier_site(client: httpx.AsyncClient, url: str) -> Meta | None:
 
 async def tier_chrome(client: httpx.AsyncClient, url: str) -> Meta | None:
     try:
-        status, html = await _fetch_head(client, url, CHROME_HEADERS)
+        status, html, landed = await _fetch_head(client, url, CHROME_HEADERS)
     except httpx.HTTPError:
         return None
     if not html:
-        return Meta(url=url, tier="chrome", http_status=status)
+        return Meta(url=url, tier="chrome", http_status=status, landed=landed)
     meta = _from_html(html, url)
-    meta.tier, meta.http_status = "chrome", status
+    meta.tier, meta.http_status, meta.landed = "chrome", status, landed
     return meta
 
 
@@ -296,7 +302,7 @@ async def tier_crawlers(client: httpx.AsyncClient, url: str) -> Meta | None:
     for agent in CRAWLER_AGENTS:
         headers = {**CHROME_HEADERS, "user-agent": agent}
         try:
-            status, html = await _fetch_head(client, url, headers)
+            status, html, landed = await _fetch_head(client, url, headers)
         except httpx.HTTPError:
             continue
         if not html:
@@ -304,7 +310,7 @@ async def tier_crawlers(client: httpx.AsyncClient, url: str) -> Meta | None:
         meta = _from_html(html, url)
         if meta.ok():
             meta.tier = f"crawler:{agent.split('/')[0]}"
-            meta.http_status = status
+            meta.http_status, meta.landed = status, landed
             return meta
     return None
 
@@ -323,6 +329,7 @@ async def tier_impersonate(url: str) -> Meta | None:
         return None
     meta = _from_html(resp.text, url)
     meta.tier, meta.http_status = "curl_cffi", resp.status_code
+    meta.landed = str(resp.url)
     return meta
 
 
