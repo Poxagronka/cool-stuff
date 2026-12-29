@@ -37,11 +37,14 @@ def add(conn, row, url=URL, known=None):
 def test_a_name_is_one_list_whatever_its_case(conn, mine):
     assert mine["name"] == "Birthday" and mine["public"] == 0
     assert wishes.create(conn, 1, "birthday") is None
+    assert not conn.in_transaction
     assert wishes.create(conn, 1, " \x00 ") is None
     assert wishes.create(conn, 1, "x" * 61) is None
     assert wishes.create(conn, 2, "Birthday") is not None
     other = wishes.create(conn, 1, "New year")
     assert not wishes.rename(conn, 1, other["id"], "BIRTHDAY")
+    # an open one keeps the scripts on the machine out of the database
+    assert not conn.in_transaction
 
 
 @pytest.mark.parametrize("raw", [

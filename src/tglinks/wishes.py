@@ -153,6 +153,9 @@ def create(conn: sqlite3.Connection, owner: int, name: str) -> sqlite3.Row | Non
             (owner, clean, secrets.token_urlsafe(16), _now()),
         )
     except sqlite3.IntegrityError:
+        # the refused statement has opened a transaction, and it would lock the
+        # scripts on the machine out of the database until the next change
+        conn.commit()
         return None
     conn.commit()
     return list_by_id(conn, cur.lastrowid)
@@ -167,6 +170,7 @@ def rename(conn: sqlite3.Connection, owner: int, list_id: int, name: str) -> boo
             "UPDATE wishlist SET name = ? WHERE id = ? AND owner = ?", (clean, list_id, owner)
         ).rowcount
     except sqlite3.IntegrityError:
+        conn.commit()
         return False
     conn.commit()
     return bool(done)
