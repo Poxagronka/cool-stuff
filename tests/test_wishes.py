@@ -82,6 +82,14 @@ def test_settings_from_before_the_dynamic_ones_are_custom(conn, mine):
     assert wishes.backdrop_of(wishes.list_by_id(conn, mine["id"])) == LOOK
 
 
+@pytest.mark.parametrize("raw", [
+    "", "{", "null", "[]", "{}", json.dumps(LOOK | {"coast": "gone"}),
+    json.dumps({"coast": "cove"})])
+def test_a_broken_backdrop_in_the_database_gives_way_to_the_default(conn, mine, raw):
+    conn.execute("UPDATE wishlist SET backdrop = ?", (raw,))
+    assert wishes.backdrop_of(wishes.list_by_id(conn, mine["id"])) == wishes.BACKDROP
+
+
 @pytest.mark.parametrize("bad", [
     {"coast": "bay"}, {"coast": "../x"}, {"light": "storm"}, {"light": None}, {"weather": ["rain"]},
     {"weather": {}}, {"fog": -1}, {"fog": 101}, {"fog": "40"}, {"fog": 4.5}, {"fog": True},

@@ -215,8 +215,16 @@ def clean_backdrop(raw: dict) -> dict | None:
 
 
 def backdrop_of(row: sqlite3.Row) -> dict:
-    """The settings of a list. Ones saved before there was `auto` were the owner's own."""
-    return {"auto": False} | json.loads(row["backdrop"])
+    """The settings of a list. Ones saved before there was `auto` were the owner's own.
+
+    What is broken or no longer known gives way to the default: the page must open.
+    """
+    try:
+        saved = json.loads(row["backdrop"])
+    except ValueError:
+        return BACKDROP
+    known = clean_backdrop({"auto": False} | saved) if isinstance(saved, dict) else None
+    return known or BACKDROP
 
 
 def set_backdrop(conn: sqlite3.Connection, owner: int, list_id: int, look: dict) -> bool:

@@ -256,8 +256,12 @@ const stage = createStage({
   awake: () => !reduced && !document.hidden,
   load: coast => ornament(() => sceneOf(coast)),
   async build(coast, air) {
-    const made = await ornament(async () => (await sceneOf(coast))
-      .createScene(clean(), { seed: data.token, reduced, ...air }));
+    const made = await ornament(async () => {
+      const { createScene } = await sceneOf(coast);
+      // a scene measures its canvas at the start, and the still one's is a low strip
+      root.classList.remove("wish-flat");
+      return createScene(clean(), { seed: data.token, reduced, ...air });
+    });
     // no scene: a still picture of the coast, on a canvas that nothing has failed on
     if (!made) clean();
     root.style.setProperty("--still", `url(/static/wish/scenes/${coast}.jpg)`);

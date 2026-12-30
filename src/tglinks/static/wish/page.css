@@ -203,6 +203,11 @@ button.ghost.wish-danger:hover { color: #e29b9b; }
 .wish-panel:has([name="auto"][value="true"]:checked) :is(.wish-pick-light, .wish-pick-weather, .wish-haze),
 .wish-panel:has([name="auto"][value="false"]:checked) .wish-auto-note { display: none; }
 .wish-auto-note { margin: 0; color: #9c9ca6; font-size: 12.5px; }
+.wish-auto-note .wish-calm { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .wish-auto-note span { display: none; }
+  .wish-auto-note .wish-calm { display: inline; }
+}
 .wish-pick-light { --in-row: 6; }
 .wish-pick-weather { --in-row: 5; }
 .wish-pick label {

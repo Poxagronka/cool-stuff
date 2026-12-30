@@ -1,6 +1,11 @@
 // what stands behind the page, and the order in which it changes. two living scenes
 // are too much for a browser, so the old one is gone before the new one is built.
 
+/** One step of a change. A scene that breaks in it must not hold the next coast. */
+async function attempt(step) {
+  try { await step(); } catch (err) { console.warn("wishlist:", err); }
+}
+
 /** `load(coast)` may fetch the code ahead, `build(coast, air)` gives a scene or null,
     and `awake()` says whether anybody is there to see the dynamic backdrop change. */
 export function createStage({ load, build, awake, cycle, patience = 1500 }) {
@@ -14,13 +19,10 @@ export function createStage({ load, build, awake, cycle, patience = 1500 }) {
     scene = null;
     shown = undefined;
     clock();
-    try {
-      // a hidden tab draws no frames, so the dust there would never settle
-      if (old?.release) {
-        await Promise.race([old.release(), new Promise(go => setTimeout(go, patience))]);
-      }
-    } catch (err) { console.warn("wishlist:", err); }
-    old?.destroy();
+    // a hidden tab draws no frames, so the dust there would never settle
+    if (old?.release) await attempt(() =>
+      Promise.race([old.release(), new Promise(go => setTimeout(go, patience))]));
+    await attempt(() => old?.destroy());
   }
 
   /** Only another coast is another scene, and of several quick choices the last one stays. */
@@ -38,13 +40,15 @@ export function createStage({ load, build, awake, cycle, patience = 1500 }) {
       const { coast } = wanted, air = airOf(wanted);
       const made = await build(coast, air);
       if (coast !== wanted.coast) {
-        made?.destroy();
+        await attempt(() => made?.destroy());
         continue;
       }
       [scene, shown] = [made, coast];
       // what was set while it was being built
       const now = airOf(wanted);
-      if (Object.keys(now).some(name => now[name] !== air[name])) scene?.set?.(now);
+      if (Object.keys(now).some(name => now[name] !== air[name])) {
+        await attempt(() => made?.set?.(now));
+      }
       clock();
     }
     busy = false;

@@ -52,6 +52,9 @@ export function start(data) {
     save();
   });
 
+  // enter submits even a form without a button, and that would load the page again
+  form.addEventListener("submit", event => event.preventDefault());
+
   panel.addEventListener("toggle", event => {
     if (event.newState === "open") {
       error.textContent = "";

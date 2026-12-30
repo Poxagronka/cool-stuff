@@ -180,12 +180,19 @@ import { createStage } from "./stage.mjs";
 const turns = async n => { while (n--) await null; };
 const look = (coast, more) =>
   ({ coast, auto: false, light: "day", weather: "calm", fog: 20, ...more });
-async function play(first, at, { release = () => turns(5), broken = "" } = {}) {
+async function play(first, at, {
+  release = () => turns(5), broken = "", awake = true, fails = false,
+} = {}) {
   const log = [];
   let alive = 0, most = 0, running = false;
-  const say = what => { log.push(what); for (const next of at[what] ?? []) stage.set(next); };
+  const clocks = [];
+  const say = what => {
+    log.push(what);
+    clocks.push([what, running]);
+    for (const next of at[what] ?? []) stage.set(next);
+  };
   const stage = createStage({
-    load() {}, awake: () => true, patience: 20,
+    load() {}, awake: () => awake, patience: 20,
     cycle: {
       air: () => ({ light: "moon", weather: "storm", fog: 40 }), run(on) { running = on; },
     },
@@ -195,8 +202,11 @@ async function play(first, at, { release = () => turns(5), broken = "" } = {}) {
       if (coast === broken) return null;
       most = Math.max(most, ++alive);
       return {
-        set: air => log.push(`set ${coast} ${air.light}`),
-        destroy() { alive--; log.push(`destroy ${coast}`); },
+        set: air => log.push(`set ${coast} ${air.light} ${air.weather}`),
+        destroy() {
+          alive--; log.push(`destroy ${coast}`);
+          if (fails) throw new Error("no");
+        },
         ...(release && { release() { say(`release ${coast}`); return release(); } }),
       };
     },
@@ -204,10 +214,11 @@ async function play(first, at, { release = () => turns(5), broken = "" } = {}) {
   await stage.set(first);
   say("ready");
   await new Promise(go => setTimeout(go, 60));
-  return { log, alive, most, running, scene: !!stage.scene };
+  return { log, clocks, alive, most, running, scene: !!stage.scene };
 }
 const cove = look("cove"), head = look("headland"), auto = look("headland", { auto: true });
-const night = look("headland", { light: "night" });
+const night = look("headland", { light: "night" }), wild = look("cove", { auto: true });
+const snow = look("cove", { light: "night", weather: "snow" });
 console.log(JSON.stringify({
   one: await play(cove, { ready: [head] }),
   plain: await play(cove, { ready: [head] }, { release: null }),
@@ -219,6 +230,11 @@ console.log(JSON.stringify({
   late: await play(cove, { ready: [head], "build headland day": [night] }),
   broken: await play(cove, { ready: [auto] }, { broken: "headland" }),
   dynamic: await play(cove, { ready: [auto] }),
+  air: await play(cove, { ready: [snow] }),
+  custom: await play(wild, { ready: [snow] }),
+  asleep: await play(wild, {}, { awake: false }),
+  moving: await play(wild, { ready: [auto] }),
+  fails: await play(cove, { ready: [head], "build headland day": [cove] }, { fails: true }),
 }));
 """
 
@@ -241,11 +257,19 @@ def test_one_scene_lives_at_a_time_and_the_last_coast_wins(tmp_path):
     back = ["release cove", "destroy cove", "build cove day"]
     assert after["quick"] == after["leaving"] == back
     assert after["building"] == [*back[:2], "build headland day", "destroy headland", back[2]]
-    assert after["late"][-1] == "set headland night"
+    assert after["late"][-1] == "set headland night calm"
     assert all(out[name]["alive"] == 1 and out[name]["scene"] for name in out if name != "broken")
     assert out["broken"]["alive"] == 0 and not out["broken"]["scene"]
     # the clock of the dynamic backdrop needs a living scene
     assert out["dynamic"]["running"] and not out["broken"]["running"]
+    # on the same coast the living scene is told, and custom stops the clock
+    assert out["air"]["log"][-2:] == out["custom"]["log"][-2:] == ["ready", "set cove night snow"]
+    assert ["ready", True] in out["custom"]["clocks"] and not out["custom"]["running"]
+    assert not out["asleep"]["running"]
+    # a leaving scene has no clock, and a change of coast does not hurry the weather
+    assert ["release cove", False] in out["moving"]["clocks"] and out["moving"]["running"]
+    assert not [step for step in out["moving"]["log"] if step.startswith("set")]
+    assert after["fails"] == after["building"]
 
 
 def test_only_a_public_list_has_a_link_preview():
