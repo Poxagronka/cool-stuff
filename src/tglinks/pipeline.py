@@ -26,9 +26,12 @@ TRIAGE_CHAIN = os.getenv(
 )
 
 
-# a gift is stored like a link out of a chat, so it needs an address of its own.
-# telegram never gives a chat the id zero, and the message id is the wish's
-SITE_CHAT = 0
+# two chats that do not exist, for the links that came through no chat. telegram's
+# ids are never zero and never this large. a gift is filed under the id of its wish.
+# the two stay apart: both count from one, and when they shared a chat the first
+# gift of the site took over the first list that scripts/unpack.py had filed
+BY_HAND = 0
+SITE_CHAT = 1 << 62
 
 
 async def widen(found: list[str]) -> list[str]:
@@ -112,10 +115,12 @@ def store_link(conn: sqlite3.Connection, msg: dict, raw_url: str) -> int | None:
             )
         return row["cluster_id"]
 
-    # first sighting: this link becomes its own cluster and gets a note
+    # first sighting: this link becomes its own cluster and gets a note. sqlite
+    # hands out the id of a deleted link again, so an entry that is here already
+    # is a leftover of that one and gives way
     conn.execute("UPDATE link SET cluster_id = ? WHERE id = ?", (link_id, link_id))
     conn.execute(
-        "INSERT OR IGNORE INTO entry(cluster_id, url, domain, status, updated_at)"
+        "INSERT OR REPLACE INTO entry(cluster_id, url, domain, status, updated_at)"
         " VALUES(?,?,?,?,?)",
         (link_id, canon.normalise(raw_url), canon.domain(raw_url), "new",
          datetime.now().isoformat(timespec="seconds")),

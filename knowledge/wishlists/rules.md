@@ -67,7 +67,19 @@ the first compile (1.7 s in one block became 86 ms), and a fixed canvas sized by
 `100%` rescales the picture each time a phone's address bar moves, so it is
 `100lvh`.
 
-**R17.** The owner sets the backdrop: the coast, the time of day, the weather
+**R13.** A gift is filed as a link of the chat `SITE_CHAT`, and no other source may
+use that chat. Until 2026-12-30 it was 0, the chat `scripts/unpack.py` files lists
+under. The first gift of the site had the address (0, 1), the same as 23 links of a
+list unpacked in August: it showed the oldest of them (another shop, another
+price) and then the clean-up deleted the links of all of them. A card with another
+shop's picture is a sign of two links with one address, not of a bad page read.
+
+**R14.** `link.id` is reused by sqlite after the newest link is deleted, and it is
+also the cluster id. So `store_link` replaces an entry that has the id already: it
+belongs to a link that is gone, and with `INSERT OR IGNORE` the next link anybody
+posted would have been published as that one.
+
+**R15.** The owner sets the backdrop: the coast, the time of day, the weather
 and the fog, kept as one json in `wishlist.backdrop`. By default it is dynamic
 (`auto`): `cycle.js` takes the light round the day in one order from a random
 hour, and picks the weather with its fog at random after a first storm. The

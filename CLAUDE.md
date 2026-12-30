@@ -134,6 +134,8 @@ Details in `research/` and `PLAN.md`, the state of the environment in
 - `/w/<token>` is one page for the owner and for a guest, and its handlers do
   their own access check because `/w` is past the door →
   [knowledge/wishlists/rules.md](knowledge/wishlists/rules.md) R1
+- A gift showed another shop's product because two sources filed their links under
+  the same chat and message; each source has a chat id of its own → same file, R13
 - A reservation is one conditional update and the hash of a random cookie, never
   who → same file, R4
 - A gift becomes a vault note without a triage gate, so the private-host check
