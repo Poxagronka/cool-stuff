@@ -50,7 +50,7 @@ class Scene {
       alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: "high-performance",
     });
     if (!gl) throw new Error("no webgl2");
-    Object.assign(this, { canvas, gl, seed, reduced: !!reduced });
+    Object.assign(this, { canvas, gl, seed, reduced: !!reduced, failed: options.failed });
     const rnd = rngOf(`${seed}/air`);
     this.small = Math.min(innerWidth, innerHeight) < 700;
     this.cam = new Camera();
@@ -96,6 +96,18 @@ class Scene {
     this.frame = this.last = 0;
     this.dead = true;
     this.paint = null;
+    this.doubt();
+  }
+
+  // the browser may give the context back, and to a hidden page only when it is seen again.
+  // if it does not, the guest gets the still picture
+  doubt() {
+    clearTimeout(this.doubts);
+    this.doubts = setTimeout(() => {
+      if (this.gone || document.hidden || !this.gl.isContextLost()) return;
+      this.destroy();
+      this.failed?.();
+    }, 5000);
   }
 
   listen() {
@@ -107,6 +119,7 @@ class Scene {
         if (document.hidden) this.gather?.resume();
         else this.settle();
         this.last = 0;
+        if (this.gl.isContextLost()) this.doubt();
         this.wake();
       }],
       // without preventDefault the browser never gives the context back

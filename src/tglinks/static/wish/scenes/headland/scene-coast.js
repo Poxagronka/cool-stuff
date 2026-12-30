@@ -50,7 +50,7 @@ const way = [AIM[0] - EYE[0], AIM[2] - EYE[2]], ahead = way.map((v) => +(v / Mat
 
 // where the discs stand, clear of the title and of the arch on every seed: the low sun
 // over the left shoulder, the high one and the moon above the arch. the first is where
-// the day begins, and the glow on the horizon when there is no disc
+// the day begins
 const GLOW = [0.03, 0.37, -1.0], LOW = [-0.91, 0.46, -0.69], HIGH = [-0.48, 0.69, -0.81];
 
 export async function buildCoast(seed, small, rest = pause) {

@@ -68,7 +68,6 @@ export function lightAt(place) {
   l.key = l.sun ? towards(21 + 19 * h + 41 * (1 - h * h), 70.8 + 8.8 * h - 53 * h * h + 26 * (h ** 3 - h))
     : l.moon ? towards(32 + 25 * u, 50 - 38 * u * u) : STARLIGHT;
   l.strength = l.sun + l.moon + l.starlight;
-  [l.x, l.y, l.z] = l.key;
   return l;
 }
 
