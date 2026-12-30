@@ -1,8 +1,9 @@
 """The static files: the address of each, how it is sent, and what a wishlist needs at once.
 
-The address holds a hash of all of them. A browser keeps such a file for good and never asks
-again, and a page can only get the files of its own release: after the next one its address
-is gone, so a tab that was left open gets a 404 and not half of another version.
+The address holds a hash of all of them, so a browser keeps such a file for good and never
+asks again. A tab that was open before a release still knows the addresses of the last one.
+It is sent on to the file of today, and a script that came this way imports from the new
+address too.
 """
 
 import hashlib
@@ -12,6 +13,7 @@ from pathlib import Path
 from posixpath import dirname, join, normpath
 
 from starlette.middleware.gzip import GZipMiddleware
+from starlette.responses import RedirectResponse, Response
 from starlette.staticfiles import StaticFiles
 
 FOLDER = Path(__file__).parent / "static"
@@ -46,9 +48,20 @@ def coast_files(folder: Path) -> Lasting:
 
 
 def mount(app) -> None:
+    names = {str(file.relative_to(FOLDER)) for file in FOLDER.rglob("*") if file.is_file()}
     for land in SCENES.glob("*/scene-coast.js"):
-        app.mount(f"{ROOT}/wish/scenes/{land.parent.name}", GZipMiddleware(coast_files(land.parent)))
+        coast = f"wish/scenes/{land.parent.name}"
+        names |= {f"{coast}/{file.name}" for file in ENGINE.iterdir()}
+        app.mount(f"{ROOT}/{coast}", GZipMiddleware(coast_files(land.parent)))
     app.mount(ROOT, GZipMiddleware(Lasting(directory=FOLDER)))
+
+    @app.get("/static/{path:path}", include_in_schema=False)
+    async def moved(path: str) -> Response:
+        """the address of another release, or one from before there was a hash in it"""
+        name = re.sub("^[0-9a-f]{12}/", "", path)
+        if name not in names:
+            return Response(status_code=404)
+        return RedirectResponse(f"{ROOT}/{name}", 307, {"cache-control": "no-cache"})
 
 
 @cache

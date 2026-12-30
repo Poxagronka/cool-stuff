@@ -141,9 +141,11 @@ the whole queue. So `programs()` in `scene-gl.js` sends a few long shaders at a
 time, never all of them, in the worker too.
 
 **R17.** Every static file has the address `/static/<hash>/`, with one hash over
-all the files (`assets.py`), and the browser keeps it for good. A page therefore
-never mixes two releases, and the address of another release is a 404. A page
-takes the address from `assets.ROOT`, and a script imports by a relative path. The
+all the files (`assets.py`), and the browser keeps it for good. A page takes the
+address from `assets.ROOT`, and a script imports by a relative path. The address of
+another release, or one without a hash, answers with a 307 to the file of today: a
+phone opens a tab again days later with the old page. The base of the imports of a
+script is the address after the 307, so all of them come from one release. The
 hash is made at the start, so a local server needs a restart after a change of a
 script. The head of `/w/<token>` names all the scripts of its coast
 (`modulepreload`): found one through the other they took nine rounds.

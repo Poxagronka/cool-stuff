@@ -378,9 +378,21 @@ async def test_a_static_file_has_its_release_in_the_address_and_is_kept_for_good
     assert got.status_code == 200 and got.content == script.read_bytes()
     assert got.headers["content-encoding"] == "gzip" and "javascript" in got.headers["content-type"]
     assert got.headers["cache-control"] == "public, max-age=31536000, immutable"
-    # a page of another release gets nothing rather than a part of this one
-    for path in ("/static/wish/page.js", "/static/0123456789ab/wish/page.js"):
-        assert (await guest.get(path)).status_code == 404
+
+
+@scenario
+async def test_an_address_of_another_release_leads_to_the_file_of_today(conn):
+    guest = browser()
+    for name in ("wish/page.js", "wish/scenes/cove/scene-coast.js", "wish/scenes/cove/scene.js", "wish/scenes/cove.jpg"):
+        for path in (f"/static/0123456789ab/{name}", f"/static/{name}"):
+            got = await guest.get(path)
+            assert got.status_code == 307 and got.headers["cache-control"] == "no-cache"
+            assert got.headers["location"].endswith(f"{assets.ROOT}/{name}")
+            assert (await guest.get(got.headers["location"])).status_code == 200
+    for name in ("no.js", "wish", "%2e%2e/assets.py", "wish/..%2f..%2fassets.py", "%2fetc%2fpasswd",
+                 "wish/scenes/nowhere/scene.js", "0123456789ab/wish/page.js"):
+        assert (await guest.get(f"/static/0123456789ab/{name}")).status_code == 404
+    assert (await guest.get(f"{assets.ROOT}/no.js")).status_code == 404
 
 
 @scenario
