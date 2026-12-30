@@ -7,10 +7,10 @@ import { Sight } from "./scene-targets.js";
 
 let sight;
 async function coast(request) {
-  const made = await build(request), { pos, index } = made.mesh.solid;
-  const solid = { pos: pos.slice(), index: index.slice() };
+  const made = await build(request), { solid, survey } = made.mesh;
+  // the page takes the arrays with it. the lightning is solved on a copy
+  if (survey) sight = new Sight(solid.pos.slice(), { ...survey, triangles: survey.triangles.slice() });
   self.postMessage(made, transfers(made));
-  sight = new Sight(solid);
 }
 
 async function tiles({ small }) {

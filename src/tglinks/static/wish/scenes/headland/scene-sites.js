@@ -48,9 +48,12 @@ export function strikeSites({ solid, trees, field }, land, lower) {
     const off = kind === ARCH ? 0.004 : 0;
     if (kind !== undefined) lists[kind].push({ kind, i, p: [x, y + off, z + off] });
   }
+  return lists;
+}
 
-  const way = Math.hypot(EYE[0] - AIM[0], EYE[2] - AIM[2]);
-  function exposed(kind, [x, y, z], cam, t, squall) {
+export function exposure(land) {
+  const { arch } = land.shore, way = Math.hypot(EYE[0] - AIM[0], EYE[2] - AIM[2]);
+  return (kind, [x, y, z], cam, t, squall) => {
     const { eye } = cam, hero = heroHeight(cam.vh), wide = cam.vw >= 760, at = cam.project(x, y, z);
     // not behind the eye, not at the rim, and not under the words
     if ((eye[0] - x) * (EYE[0] - AIM[0]) + (eye[2] - z) * (EYE[2] - AIM[2]) < 0.3 * way) return false;
@@ -65,6 +68,5 @@ export function strikeSites({ solid, trees, field }, land, lower) {
     // the dry sand lies outside the picture: a common wave can still run over the place, the big one must not
     if (kind === SAND) return squall >= 12;
     return true;
-  }
-  return { lists, exposed };
+  };
 }

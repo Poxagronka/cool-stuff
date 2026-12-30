@@ -3,7 +3,8 @@ import { loadCoast } from "./scene-build.js";
 import { PASS } from "./scene-landing-glsl.js";
 import { WHIRL } from "./scene-gather-glsl.js";
 import { SOURCES } from "./scene-draw.js";
-import { createWeather, weatherPrograms } from "./scene-weather.js";
+import { Storm } from "./scene-storm.js";
+import { weatherPrograms } from "./scene-weather.js";
 import { Sea } from "./scene-ocean.js";
 import { SCATTER } from "./scene-scatter.js";
 import { noiseData, pause, programs } from "./scene-gl.js";
@@ -203,7 +204,7 @@ export async function raise(scene) {
     const link = programs(gl, { ...SOURCES, ...(scatter && SCATTER), ...initial }, check,
       { each: gather?.rehearsal && (p => gather.rehearsal?.add(p)) }).then(p => { linked = p; });
     const coast = scene.mesh ? noiseData().then(noise => ({ noise })) :
-      loadCoast({ seed, small, flying: !!scatter }, signal).then(data => {
+      loadCoast({ seed, small, flying: !reduced }, signal).then(data => {
         worker = data.worker;
         if (signal.aborted) worker?.terminate();
         return data;
@@ -214,7 +215,7 @@ export async function raise(scene) {
       const sea = new Sea(data.sea);
       Object.assign(scene, { mesh: data.mesh, land: data.land, sea });
       if (reduced) worker?.terminate();
-      scene.storm = createWeather(seed, scene.mesh, scene.land, sea, reduced, scene.moods.frame(0), reduced ? null : worker);
+      scene.storm = new Storm(seed, scene.mesh, scene.land, sea, reduced, scene.moods.frame(0), reduced ? null : worker);
       worker = null;
       scene.cam.update(scene.vw, scene.vh, Math.max(0, scrollY), scene.time);
     }

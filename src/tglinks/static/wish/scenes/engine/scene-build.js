@@ -6,6 +6,7 @@ import { noiseData, pause } from "./scene-gl.js";
 import { loosen, paired } from "./scene-pieces.js";
 import { bakeAir } from "./scene-air.js";
 import { bakeLight } from "./scene-bake.js";
+import { survey } from "./scene-targets.js";
 
 // only the main-thread fallback needs to subdivide the work. feed the
 // unmodified cutter disjoint ranges in its usual order with one random stream.
@@ -96,6 +97,8 @@ export async function build({ seed, small, flying }, signal) {
     const cut = signal ? batches : loosen;
     const loose = await cut(mesh, rngOf(seed + "/pieces"), { ...SHAPE, arch: land.shore.arch }, signal);
     mesh.loose = await paired(mesh, loose);
+    await rest();
+    mesh.survey = survey(mesh, land);
   }
   return { land, mesh, sea, noise, key: mesh.loose?.homes.land.key };
 }

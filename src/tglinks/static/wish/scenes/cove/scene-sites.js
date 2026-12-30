@@ -32,7 +32,7 @@ function foamLimit(beach, x, t, squall) {
     squall > 1.7 ? slide((squall - 1.77) / 5.6, 0.354) : 0);
 }
 
-export function strikeSites({ solid, trees, field }, land, lower, sea) {
+export function strikeSites({ solid, trees, field }, land, lower) {
   const { pos } = solid, { beach, arch, stacks } = land.shore, look = sampler(land);
   const lists = [[], [], [], [], []];
   for (let i = 0; i < trees.count * 4; i += 4) {
@@ -58,12 +58,17 @@ export function strikeSites({ solid, trees, field }, land, lower, sea) {
     }
     if (kind !== undefined) lists[kind].push({ kind, i, p: [x, y, z] });
   }
+  return lists;
+}
+
+export function exposure(land, sea) {
+  const { beach } = land.shore, look = sampler(land);
   function dry(x, z, t, squall) {
     const d = -look(x, z, 1);
     return d >= 0.006 + Math.max(foamLimit(beach, x, t, squall), foamLimit(beach, x, t + 0.06, squall + 0.06),
       foamLimit(beach, x, t + 0.13, squall + 0.13));
   }
-  function exposed(kind, p, cam, t, squall) {
+  return (kind, p, cam, t, squall) => {
     const [x, y, z] = p, { eye } = cam;
     const screen = cam.project(x, y, z);
     const hero = heroHeight(cam.vh);
@@ -78,6 +83,5 @@ export function strikeSites({ solid, trees, field }, land, lower, sea) {
       if (d > 0 && y + dy * k < (sea ? sea.height(a, b, t) + 0.009 : 0.052 + 0.66 * d)) return false;
     }
     return true;
-  }
-  return { lists, exposed };
+  };
 }
