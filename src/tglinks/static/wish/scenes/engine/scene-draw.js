@@ -11,13 +11,7 @@ import { BACK_FS, CLOUD_FS } from "./scene-sky-glsl.js";
 import { Lighting, lightSources } from "./scene-light.js";
 import { PARTICLES } from "./scene-moods.js";
 import { FIELD, geography, heroHeight, TITLE } from "./scene-coast.js";
-import { crowd, QUAD_VS, texture, vertexArray } from "./scene-gl.js";
-
-export const UNITS = {
-  uMap: 0, uDepth: 1, uFog: 2, uNoise: 3, uField: 4, uCache: 5, uWorld: 6,
-  uNormal: 11, uLit: 12, uAirMap: 13, // scatter owns 8 through 10
-  uSeaMoveA: 16, uSeaMoveB: 17, uSeaFaceA: 18, uSeaFaceB: 19, uSeaCoast: 20, uSeaLace: 21,
-};
+import { crowd, QUAD_VS, texture, UNITS, vertexArray } from "./scene-gl.js";
 
 // in the order in which the driver gets them: the short ones, those with one long shader, those
 // with two. so the rehearsal of the pipelines begins early and seldom waits for a program

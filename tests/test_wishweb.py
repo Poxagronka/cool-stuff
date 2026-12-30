@@ -503,9 +503,18 @@ def test_the_scripts_of_the_chosen_coast_come_in_one_round():
     early = re.findall(r'modulepreload" href="([^"]+)"', text)
     scene = {name.rsplit("/", 1)[1] for name in early if "/scenes/headland/" in name}
     # the first script and the last ones that a browser would hear of
-    assert {"scene.js", "scene-worker.js", "scene-random.js", "scene-shallows-glsl.js"} <= scene
+    assert {"scene.js", "scene-worker.js", "scene-warm.js", "scene-random.js",
+            "scene-shallows-glsl.js"} <= scene
     assert len(early) == len(set(early)) and "/scenes/cove/scene" not in text
     assert "edit.js" not in text
+
+
+def test_the_haze_stands_still_for_a_reader_who_asked_for_it():
+    # the shell stops the animations of every element, but `*` does not reach a ::before
+    css = (STATIC / "page.css").read_text()
+    calm = re.sub(r"@media \(prefers-reduced-motion: no-preference\) \{(?:[^{}]|\{[^{}]*\})*\}", "", css)
+    assert calm != css and "wish-mist" in calm
+    assert not re.search(r"\.wish-mist[^{}]*\{[^}]*animation", calm)
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="no node here")

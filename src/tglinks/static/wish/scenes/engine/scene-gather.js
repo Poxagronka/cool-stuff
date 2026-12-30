@@ -175,6 +175,18 @@ export async function release(scene) {
   }
 }
 
+// a worker builds all the pipelines first, see scene-warm.js. where it cannot, or is not done in
+// eight seconds, the page goes on without it and builds them itself while the grains whirl.
+const warmed = (request, signal) => new Promise(go => {
+  if (!globalThis.OffscreenCanvas) return go();
+  const worker = new Worker(new URL("./scene-warm.js", import.meta.url), { type: "module" });
+  const end = () => { worker.terminate(); go(); };
+  worker.onmessage = worker.onerror = end;
+  signal.addEventListener("abort", end, { once: true });
+  setTimeout(end, 8000);
+  worker.postMessage(request);
+}).catch(() => {});
+
 // every restore has its own build. late results cannot revive a lost canvas.
 export async function raise(scene) {
   const { gl, seed, gather, reduced } = scene;
@@ -187,16 +199,22 @@ export async function raise(scene) {
   const linked = {};
   let paint;
   try {
-    if (gather) {
-      gather.rehearsal = null; // it went with the context that is lost
-      await gather.boot(gl, check);
-    }
     const scatter = !reduced && (!scene.mesh || scene.mesh.loose) &&
       (gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
     const { initial, deferred } = weatherPrograms(scene);
+    const sources = { ...SOURCES, ...initial, ...(scatter && SCATTER) };
+    if (gather) {
+      gather.rehearsal = null; // it went with the context that is lost
+      // the dust of another coast is on the screen already, and it must not wait
+      if (!scene.mesh && !scene.still) {
+        await warmed({ sources: { whirl: WHIRL, ...sources }, foggy: scene.moods.fog > 0, options: gl.getContextAttributes() }, signal);
+        check();
+      }
+      await gather.boot(gl, check);
+    }
     scene.deferred = deferred;
     scene.linking = !!deferred;
-    const link = programs(gl, { ...SOURCES, ...initial, ...(scatter && SCATTER) }, check, { each(p) {
+    const link = programs(gl, sources, check, { each(p) {
       linked[p[0]] = p[1];
       gather?.rehearsal?.add(p);
     } });

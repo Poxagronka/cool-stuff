@@ -78,7 +78,7 @@ def _head(row, owner: str, items: list[dict], share: str, cover: str, mine: bool
     scene = f'wish/scenes/{wishes.backdrop_of(row)["coast"]}/scene'
     # the page itself and the workers of the coast first: the land takes longest
     scripts = assets.modules("wish/page.js", f"{scene}-hire.js", f"{scene}-worker.js", f"{scene}.js",
-                             "wish/fog.js", "wish/burst.js", *(["wish/edit.js"] if mine else []))
+                             f"{scene}-warm.js", "wish/fog.js", "wish/burst.js", *(["wish/edit.js"] if mine else []))
     head = boardstyle.STYLE + (
         f'<link rel="stylesheet" href="{assets.ROOT}/wish/page.css">'
         + "".join(f'<link rel="modulepreload" href="{assets.ROOT}/{name}">' for name in scripts) +

@@ -234,12 +234,30 @@ ornament(async () => {
   root.style.setProperty("--fog", `url("${fogUrl()}")`);
 });
 ornament(async () => { ({ burst } = await import("./burst.js")); });
-let canvas = $("wish-scene"), still = null, crew = null;
+let canvas = $("wish-scene"), still = null, crew = null, mist = null;
 /** A destroyed scene takes the context of its canvas with it, so each gets its own. */
 function clean() {
   const fresh = canvas.cloneNode();
   canvas.replaceWith(...[still, fresh].filter(Boolean));
   return canvas = fresh;
+}
+
+/** On a first visit the browser needs seconds for the programs of a scene, and meanwhile a haze
+ *  breathes in its place. It comes so late that nobody sees it when they are still there. */
+function haze() {
+  const el = document.createElement("div");
+  el.className = "wish-mist";
+  canvas.after(el);
+  el.animate({ opacity: [0, 1] }, { delay: 500, duration: 900, easing: "ease-in", fill: "both" });
+  return el;
+}
+
+/** The first frame comes out of it. */
+function lift() {
+  const el = mist;
+  mist = null;
+  if (el) el.animate({ opacity: [getComputedStyle(el).opacity, 0] },
+    { duration: 800, easing: "ease-out", fill: "forwards" }).onfinish = () => el.remove();
 }
 
 const stage = createStage({
@@ -258,11 +276,13 @@ const stage = createStage({
     crew = null;
     // the last frame of the old scene. the new one takes it away with its first
     still = options.from?.still;
+    if (!still) mist ??= haze();
     // a scene measures its canvas at the start, and the still one's is a low strip
     root.classList.remove("wish-flat");
-    return createScene(clean(), { seed: data.token, reduced, crew: hired, ...options });
+    return createScene(clean(), { seed: data.token, reduced, crew: hired, drawn: lift, ...options });
   },
   settle(coast, scene) {
+    lift();
     // no scene: a small picture of the coast, on a canvas that nothing has failed on
     if (!scene) {
       crew?.dismiss();

@@ -1,5 +1,11 @@
 // small webgl2 helpers and the matrix maths, cut down from the meteoblend engine.
 
+export const UNITS = {
+  uMap: 0, uDepth: 1, uFog: 2, uNoise: 3, uField: 4, uCache: 5, uWorld: 6,
+  uNormal: 11, uLit: 12, uAirMap: 13, // scatter owns 8 through 10
+  uSeaMoveA: 16, uSeaMoveB: 17, uSeaFaceA: 18, uSeaFaceB: 19, uSeaCoast: 20, uSeaLace: 21,
+};
+
 export const QUAD_VS = `#version 300 es
 out vec2 vUv;
 void main() {
@@ -29,7 +35,8 @@ export const pause = (ms) => new Promise((go) => {
  */
 export async function programs(gl, sources, check, { each, first, background } = {}) {
   const later = gl.getExtension("KHR_parallel_shader_compile");
-  const hands = later ? Math.max(3, (navigator.hardwareConcurrency || 0) - 3) : Infinity;
+  // a worker has no frame that could wait
+  const hands = later && typeof window !== "undefined" ? Math.max(3, (navigator.hardwareConcurrency || 0) - 3) : Infinity;
   const left = Object.entries(sources), started = [], waiting = [], compiled = new Map(), linked = {};
   const rest = async () => { await (background ? idle() : pause()); check(); };
   const send = ([name, pair]) => {

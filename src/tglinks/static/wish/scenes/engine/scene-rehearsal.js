@@ -3,8 +3,7 @@
 // grains still whirl every program is drawn once in each of its looks, into a single pixel.
 // a pass that draws in another way needs its look here, or it stutters in the middle of the
 // flight. tests/test_wishscene.py plays the opening and finds what is missing.
-import { texture, vertexArray } from "./scene-gl.js";
-import { UNITS } from "./scene-draw.js";
+import { texture, UNITS, vertexArray } from "./scene-gl.js";
 
 const OVER = ["ONE", "ONE_MINUS_SRC_ALPHA"], CANVAS = ["canvas", ...OVER];
 // a target, then the blending if there is one. a program that is not here has the look CANVAS
@@ -61,7 +60,7 @@ export class Rehearsal {
   }
 
   add([name, program]) {
-    const looks = LOOKS[name] || [CANVAS], kinds = name === "whirl" ? [ROCK, SEA] : [ROWS[name]];
+    const looks = LOOKS[name] || [CANVAS], kinds = name === "whirl" ? [null, ROCK, SEA] : [ROWS[name]];
     for (const look of name === "clouds" && this.foggy ? looks.slice(0, 1) : looks) {
       for (const rows of kinds) this.queue.push([name, program, look, rows]);
     }

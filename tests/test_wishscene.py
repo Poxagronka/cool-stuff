@@ -23,7 +23,7 @@ def opening(request, tmp_path_factory):
     shutil.copytree(request.param, folder, dirs_exist_ok=True)
     shutil.copy(Path(__file__).parent / "fixtures" / "scene_opening.mjs", folder)
     (folder / "package.json").write_text('{"type": "module"}')
-    done = subprocess.run(["node", "scene_opening.mjs"], cwd=folder, capture_output=True, text=True)
+    done = subprocess.run(["node", "scene_opening.mjs"], cwd=folder, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 
@@ -37,3 +37,15 @@ def test_no_pipeline_is_built_after_the_whirl(opening):
 
 def test_a_browser_without_a_gpu_gets_no_scene_and_keeps_no_workers(opening):
     assert opening["slow"] == [[None, 1]] * 3
+
+
+def test_a_worker_builds_every_pipeline_before_the_first_grain(opening):
+    works = opening["helped"]["works"]
+    assert not works["missed"] and not works["late"]
+    assert works["drawn"] == 1 and works["ended"]
+
+
+@pytest.mark.parametrize("kind", ["breaks", "silent"])
+def test_a_worker_that_is_of_no_help_does_not_keep_the_scene(opening, kind):
+    helped = opening["helped"][kind]
+    assert helped["drawn"] == 1 and helped["ended"] and helped["longest"] <= 8000

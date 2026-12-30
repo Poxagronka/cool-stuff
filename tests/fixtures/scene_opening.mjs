@@ -1,7 +1,8 @@
 // plays the opening of a coast in node, on a webgl that only takes notes. a pipeline is built
 // inside the first draw that needs it, so one that a frame needs before the rehearsal has had it
-// is a stutter. it prints each of those, and what the rehearsal built for nothing. and it asks
-// for a scene where nothing but the processor can draw one.
+// is a stutter. it prints each of those, and what the rehearsal built for nothing. it plays the
+// opening again with a worker that builds the pipelines first, and with one that is of no help.
+// and it asks for a scene where nothing but the processor can draw one.
 import path from "node:path";
 
 const load = name => import(path.resolve(name));
@@ -44,15 +45,53 @@ function notes(canvas, drawn) {
     (/^[A-Z]/.test(name) ? name : name.startsWith("create") ? () => ({}) : () => {}) });
 }
 
-async function play({ frames = 260, at = {}, ...options }) {
+// what a browser may do with the request for scene-warm.js. no other worker is there
+const helpers = {
+  works(worker, request) {
+    globalThis.postMessage = data => worker.onmessage({ data });
+    globalThis.onmessage({ data: structuredClone(request) });
+  },
+  breaks(worker) { setTimeout(() => worker.onerror({})); },
+  silent() {},
+};
+
+async function helped(kind) {
+  const warm = new Set(), ended = [], timer = globalThis.setTimeout;
+  let first, drawn = 0, longest = 0;
+  Object.assign(globalThis, {
+    onmessage: null,
+    OffscreenCanvas: class { getContext() { return notes(this, key => warm.add(key)); } },
+    Worker: class {
+      constructor(url) { if (!url.pathname.endsWith("scene-warm.js")) throw new Error("only one worker here"); }
+      postMessage(request) { helpers[kind](this, request); }
+      terminate() { ended.push(kind); }
+    },
+    // nobody has to wait here for a worker that never answers
+    setTimeout: (f, ms = 0, ...rest) => { longest = Math.max(longest, ms); return timer(f, ms > 1000 && kind === "silent" ? 0 : ms, ...rest); },
+  });
+  await load("scene-warm.js");
+  globalThis.onmessage ??= helped.work;
+  helped.work = globalThis.onmessage;
+  const { used } = await play({
+    weather: "storm", fog: 40, frames: kind === "works" ? 260 : 1, at: kind === "works" ? stir : {},
+    heard() { first ??= warm.size; },
+    drawn(scene) { drawn++; if (kind !== "works") scene.destroy(); }, // the first grain is enough
+  });
+  globalThis.setTimeout = timer;
+  delete globalThis.OffscreenCanvas;
+  delete globalThis.Worker;
+  return { drawn, longest, ended: !!ended.length, missed: used.filter(key => !warm.has(key)), late: warm.size - first };
+}
+
+async function play({ frames = 260, at = {}, heard: hear, ...options }) {
   const heard = [], on = { addEventListener: (name, f) => heard.push([name, f]), removeEventListener() {} };
   const built = new Set(), late = new Set(), used = new Set();
   let next, now = 1000, ready;
   const canvas = { clientWidth: W, clientHeight: H, ...on };
   canvas.getContext = () => canvas.gl ??= notes(canvas, (key, warm) => {
+    hear?.();
     if (!warm) used.add(key);
-    // the whirl itself is there before anything can be rehearsed
-    if (!warm && !built.has(key) && !key.startsWith("whirl | canvas")) late.add(key);
+    if (!warm && !built.has(key)) late.add(key);
     built.add(key);
   });
   Object.assign(globalThis, on, {
@@ -60,7 +99,8 @@ async function play({ frames = 260, at = {}, ...options }) {
     requestAnimationFrame: f => { next = f; return 1; }, cancelAnimationFrame() { next = null; },
     requestIdleCallback: f => setImmediate(f),
   });
-  const coming = createScene(canvas, { seed: "live", light: "overcast", ...options }).then(s => { ready = s ?? "none"; });
+  const scene = createScene(canvas, { seed: "live", light: "overcast", ...options, drawn: () => options.drawn?.(scene) });
+  const coming = scene.then(s => { ready = s ?? {}; });
   for (let i = 0; i < frames;) {
     await new Promise(go => setTimeout(go, i % 8 ? 0 : 1));
     if (ready) i++;
@@ -70,8 +110,8 @@ async function play({ frames = 260, at = {}, ...options }) {
     frame?.(now += 1000 / 60);
   }
   await coming;
-  ready.destroy();
-  return { late: [...late], idle: [...built].filter(key => !used.has(key)) };
+  ready.destroy?.();
+  return { late: [...late], idle: [...built].filter(key => !used.has(key)), used: [...used] };
 }
 
 async function refused(gl) {
@@ -87,5 +127,5 @@ console.log(JSON.stringify({ slow, played: {
   storm: await play({ weather: "storm", fog: 40, at: stir }),
   clear: await play({ weather: "snow", fog: 0, at: { 190: s => s.set({ weather: "rain", seconds: 0.3 }) } }),
   late: await play({ weather: "calm", fog: 40, at: { 190: s => s.set({ weather: "storm", seconds: 0.3 }) } }),
-} }));
+}, helped: { works: await helped("works"), breaks: await helped("breaks"), silent: await helped("silent") } }));
 process.exit(0);

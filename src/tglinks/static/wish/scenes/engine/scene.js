@@ -26,6 +26,7 @@ const smooth = (a, b, x) => {
 // release() turns the land back into dust, destroys the scene and resolves to what the
 // next createScene() takes as `from`, so that one eddy lives through a change of coast.
 // `crew` are the workers of this coast, if the page has already put them to work.
+// `drawn` is called once, with the first frame.
 /** resolves to the scene when it is built, or to null when this browser cannot draw it */
 export function createScene(canvas, options) {
   let scene;
@@ -57,7 +58,7 @@ class Scene {
     // without a gpu a frame takes seconds, and firefox gives the context all the same
     const card = gl?.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl?.RENDERER;
     if (!gl || SOFTWARE.test(gl.getParameter(card))) throw new Error("no webgl2 on a gpu");
-    Object.assign(this, { canvas, gl, seed, reduced: !!reduced, failed: options.failed });
+    Object.assign(this, { canvas, gl, seed, reduced: !!reduced, drawn: options.drawn, failed: options.failed });
     const rnd = rngOf(`${seed}/air`);
     this.crew = options.crew ?? hire(options);
     this.small = this.crew.request.small;
@@ -194,6 +195,8 @@ class Scene {
     }
     this.still?.remove();
     this.still = null;
+    this.drawn?.();
+    this.drawn = null;
   }
 
   // what this weather does not need is linked when the page is idle

@@ -18,6 +18,37 @@ body > .sheet { animation: none; z-index: 1; }
   /* the bars of a phone come and go, and the coast must not grow with them */
   height: 100lvh;
 }
+/* the haze before the first grain. it hides the canvas, so that the dust comes out of it, and only
+   the compositor moves it: neither the page nor the canvas has a part in that */
+.wish-mist {
+  position: absolute; inset: 0 0 auto; height: calc(var(--hero) + 100px); z-index: 0;
+  overflow: hidden; pointer-events: none; background: var(--bg);
+}
+.wish-mist::before, .wish-mist::after {
+  content: ""; position: absolute; left: 50%; top: calc(var(--hero) * .37);
+  width: 150vw; height: 76vw; margin: -38vw 0 0 -75vw; opacity: .8;
+  background: rgb(235 235 238 / .06) var(--fog, none) 50% 50% / 420px 420px;
+  mask-image: radial-gradient(closest-side, #000 10%, rgb(0 0 0 / .4) 50%, transparent);
+}
+.wish-mist::after { background-position: 20% 70%; background-size: 610px 610px; }
+@media (min-width: 760px) {
+  .wish-mist::before, .wish-mist::after {
+    left: 72%; top: calc(var(--hero) * .47); width: calc(var(--hero) * 1.9); height: var(--hero);
+    margin: calc(var(--hero) * -.5) 0 0 calc(var(--hero) * -.95);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wish-mist::before { animation: wish-inhale 3.6s ease-in-out infinite alternate; }
+  .wish-mist::after { animation: wish-exhale 5s ease-in-out infinite alternate; }
+}
+@keyframes wish-inhale {
+  from { opacity: .5; transform: rotate(-14deg) scale(.92, .9); }
+  to { opacity: 1; transform: rotate(-4deg) scale(1.08, 1.05); }
+}
+@keyframes wish-exhale {
+  from { opacity: .9; transform: rotate(6deg) scale(1.05, .9); }
+  to { opacity: .4; transform: rotate(-8deg) scale(.95, 1); }
+}
 .wish-flat .wish-scene {
   position: absolute; height: calc(var(--hero) + 100px); background: var(--still) center / cover;
   opacity: .5;
