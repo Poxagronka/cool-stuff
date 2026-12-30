@@ -32,6 +32,13 @@ body::before {
 }
 
 /* ---------- hero ---------- */
+/* the fog behind the words can be white, and together with the gradient above this
+   holds 4.5 to 1 even then. it lies under everything in the sheet, the cover too */
+:root:not(.wish-flat) .wish-hero .board-words { position: relative; justify-self: start; }
+:root:not(.wish-flat) .wish-hero .board-words::before {
+  content: ""; position: absolute; z-index: -1; inset: -26px;
+  background: rgb(11 11 12 / .72); filter: blur(12px);
+}
 .mark { position: absolute; left: 0; margin: 0; }
 .wish-hero {
   display: flex; flex-direction: column; justify-content: flex-end;
