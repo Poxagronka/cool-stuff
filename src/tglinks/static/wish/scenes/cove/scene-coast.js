@@ -13,7 +13,7 @@
 // sky(cam,land,light) returns uBody (sun), uMoon, uStage as uv and radius
 // in viewport heights, plus uGlow (horizon uv). hour runs -1 to 1 from
 // dawn to sunset and a little past both, lunar from the rise to the set of the moon. moon is
-// its strength, dusk goes 0 to 1 through the night.
+// its strength, dusk goes 0 to 1 through the night. uLane comes from the engine.
 // the grid BOX has x0, z0, w, d. land.grit is sand coverage in bytes.
 // the VAULT chunk supplies vault(worldPoint) signed clearance and crossing(point,dir)
 // in world units. RAINFIELD places precipitation and clips splashes.
@@ -31,12 +31,13 @@
 // and FLOOR (LO, HI, BOX_MIN, BOX_MAX, BASIN_LIP, spillEntry, outsideBasin, inlet, poolLimit, floorAt, bankRadius).
 // weather uses rngOf(seed) and sampler(land)(x,z,channel).
 // TITLE bounds the dark under the title. a bridge with relief normals has the w tag -2.25.
-// lightLane(xz, highlow) in COAST is the distance from the glitter on the sea in its widths.
+// lightLane(xz) in COAST is the distance from the glitter on the sea in its widths.
 // disc(uv) returns disc-relative coordinates. floorAt(xz, roll, flood, map)
 // returns surface height, density and swell lighting.
 // the MOVE settings give Stir its scale, hand and hover/drag radii. SHAPE
 // supplies loosen with skirt drop, piece and strip limits and smoke opacity
-// seen(x,z). land.shore.arch gives the x,z,crown of the gate, if present.
+// seen(x,z), and night: how much paler a night without a moon is, clear and overcast.
+// land.shore.arch gives the x,z,crown of the gate, if present.
 // tide(land) tells the baked sea which way the swell runs, how much deeper than
 // drawn the ground is for it, the seconds between two breakers, a place at the
 // waterline and the second at which a crest is there, in step with beat.
@@ -70,7 +71,7 @@ const smooth = (a, b, x) => {
 };
 
 export const SHAPE = {
-  hem: 0.42, piece: 0.05, strip: 0.16,
+  hem: 0.42, piece: 0.05, strip: 0.16, night: [1, 3.2],
   seen(x, z) {
     const near = 0.35 * Math.max(z, 0) + 0.16 * Math.max(-z, 0) ** 2;
     return smooth(-1.23, -0.6, x - near) * (1 - smooth(1.1, 1.55, x + near))
@@ -112,11 +113,13 @@ export function sky(cam, { shore: { arch } }, { hour, lunar, dusk, moon }) {
   };
   // both bodies climb from behind the range and go down behind it without a stop. under the
   // horizon the hour stands, and the glow walks back from the place of the sunset to that of the dawn
-  const sun = (h) => at([-0.22 - h * (0.255 + 0.355 * h), 0.793 - 0.248 * h * h, -0.83 + 0.23 * Math.max(0, h) ** 2], 0.056);
-  const uBody = sun(hour), uMoon = at([arch.x - 0.2 - 0.2 * lunar, 0.805 - 0.5 * lunar * lunar, -0.65], 0.082);
-  const rise = dusk ? sun(FIRST) : uBody;
+  const sun = (h, y = 0) => at([-0.22 - Math.min(1, h) * (0.2 + 0.3 * Math.min(1, h)), 0.793 - (h < 0 ? 0.248 : 0.21) * h * h - y, -0.83 + 0.23 * Math.max(0, h) ** 2], 0.056);
+  // near the ground the disc hurries, so the land takes it while it is bright. the glow does not.
+  // at the sunset itself it stands clear of the range on every seed, and from there it goes straight down
+  const uBody = sun(hour, 11 * Math.max(0, Math.abs(hour) - 1) ** 2), uMoon = at([arch.x - 0.2 - 0.2 * lunar, 0.805 - 0.5 * lunar ** 2 - 0.45 * lunar ** 4, -0.65], 0.082);
+  const set = sun(hour), rise = dusk ? sun(FIRST) : set;
   return {
-    uBody, uMoon, uGlow: [0, 1].map((i) => { const v = uBody[i] + (rise[i] - uBody[i]) * dusk; return v + (uMoon[i] - v) * moon; }),
+    uBody, uMoon, uGlow: [0, 1].map((i) => { const v = set[i] + (rise[i] - set[i]) * dusk; return v + (uMoon[i] - v) * moon; }),
     uStage: at([0.13, 0, 0], 1),
   };
 }
@@ -165,12 +168,11 @@ float crossing(vec3 p, vec3 d) {
 export const COAST = `
 uniform vec4 uArch;
 uniform vec3 uHeights;
-float moonLane(vec2 p) { return p.x - uArch.x - 0.19 * (p.y - uArch.y); }
-// how far a place is from the glitter on the sea, in widths of it. light is uLight: high, low
-float lightLane(vec2 p, vec2 light) {
-  vec2 q = p - uArch.xy;
-  q.x += 0.19 * light.y + 0.11 * light.x;
-  return (q.x - q.y * (0.19 - 0.29 * light.y)) / (uArch.z * 0.79 + 0.24 * max(0.0, q.y));
+uniform vec2 uLane;        // the water under the sun or the moon: x = uLane.x + uLane.y * z
+float moonLane(vec2 p) { return p.x - uLane.x - uLane.y * p.y; }
+// how far a place is from the glitter on the sea, in widths of it
+float lightLane(vec2 p) {
+  return moonLane(p) / (uArch.z * 0.79 + 0.24 * max(0.0, p.y - uArch.y));
 }
 uniform float uBend;
 uniform sampler2D uMap;
