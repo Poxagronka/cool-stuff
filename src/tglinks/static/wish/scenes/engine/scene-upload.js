@@ -76,12 +76,12 @@ function staging(gl, queue) {
   } });
 }
 
-export async function upload(scene, programs, noise, check) {
+export async function upload(scene, programs, noise, scatter, check) {
   const { gl, land, mesh, air, sea } = scene, queue = [], stage = staging(gl, queue);
   const rest = async () => { await pause(); check(); };
   const paint = new Painter(stage, programs, noiseTexture(stage, noise), land, mesh, air.count, sea);
   try {
-    if (programs.sim) {
+    if (scatter) {
       await rest();
       paint.loose(mesh.loose, MOVE.scale);
       paint.scatter.gl = gl;

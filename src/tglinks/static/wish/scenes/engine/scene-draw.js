@@ -19,19 +19,21 @@ export const UNITS = {
   uSeaMoveA: 16, uSeaMoveB: 17, uSeaFaceA: 18, uSeaFaceB: 19, uSeaCoast: 20, uSeaLace: 21,
 };
 
+// in the order in which the driver gets them: the short ones, those with one long shader, those
+// with two. so the rehearsal of the pipelines begins early and seldom waits for a program
 export const SOURCES = {
-  land: [S.LAND_VS, S.LAND_FS],
-  water: [Sea.WATER_VS, Sea.WATER_FS],
-  rock: [S.ROCK_VS, S.POINT_FS],
-  sea: [Sea.SEA_VS, S.POINT_FS],
-  fir: [FIR_VS, FIR_FS],
-  ...lightSources(Sea.WORLD_FS),
-  spray: [S.SPRAY_VS, S.SPRAY_FS],
   mote: [S.MOTE_VS, S.CUBE_FS],
-  fog: [QUAD_VS, F.FOG_FS],
   over: [QUAD_VS, F.COMPOSITE_FS],
   back: [QUAD_VS, BACK_FS],
+  ...lightSources(Sea.WORLD_FS),
+  fog: [QUAD_VS, F.FOG_FS],
   clouds: [QUAD_VS, CLOUD_FS],
+  sea: [Sea.SEA_VS, S.POINT_FS],
+  rock: [S.ROCK_VS, S.POINT_FS],
+  land: [S.LAND_VS, S.LAND_FS],
+  water: [Sea.WATER_VS, Sea.WATER_FS],
+  fir: [FIR_VS, FIR_FS],
+  spray: [S.SPRAY_VS, S.SPRAY_FS],
 };
 
 export class Painter {
