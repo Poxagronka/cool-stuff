@@ -85,7 +85,7 @@ def scenario(test):
 async def test_the_door_stays_shut_for_the_owner_routes(conn):
     guest = browser()
     assert (await guest.get("/api/wishlists")).status_code == 401
-    for path in ("new", "1/add", "1/rename", "1/public", "1/delete", "1/wish/1",
+    for path in ("new", "1/add", "1/rename", "1/public", "1/backdrop", "1/delete", "1/wish/1",
                  "1/wish/1/picture", "1/wish/1/remove"):
         assert (await guest.post(f"/wishlists/{path}")).status_code == 403
 
@@ -168,6 +168,22 @@ async def test_a_private_list_is_not_there(conn):
 
 
 @scenario
+async def test_the_owner_chooses_the_backdrop_and_a_guest_sees_it(conn):
+    owner, guest = browser(conn, "Darina"), browser()
+    token, list_id = await new_list(owner)
+    path = f"/wishlists/{list_id}/backdrop"
+    assert '"backdrop": "cove-storm"' in (await guest.get(f"/w/{token}")).text
+    assert (await owner.post(path, json={"backdrop": "cove-night"})).status_code == 200
+    for bad in ("cove-fog", "../x", "", None, 7, ["cove-sun"], {}):
+        refused = await owner.post(path, json={"backdrop": bad})
+        assert refused.status_code == 400 and refused.json()["detail"]
+    assert (await guest.post(path, json={"backdrop": "cove-sun"})).status_code == 403
+    other = await browser(conn, "Oleg").post(path, json={"backdrop": "cove-sun"})
+    assert other.status_code == 404
+    assert '"backdrop": "cove-night"' in (await guest.get(f"/w/{token}")).text
+
+
+@scenario
 async def test_an_edit_does_not_forget_who_reserved(conn):
     owner = browser(conn, "Darina")
     token, list_id = await new_list(owner)
@@ -182,7 +198,7 @@ async def test_another_member_changes_nothing(conn):
     owner, other = browser(conn, "Darina"), browser(conn, "Sasha")
     token, list_id = await new_list(owner)
     wish = await new_wish(owner, list_id)
-    for path in ("add", "rename", "public", "delete", f"wish/{wish['id']}",
+    for path in ("add", "rename", "public", "backdrop", "delete", f"wish/{wish['id']}",
                  f"wish/{wish['id']}/picture", f"wish/{wish['id']}/remove"):
         refused = await other.post(f"/wishlists/{list_id}/{path}", json={"url": URL})
         assert refused.status_code == 404, path

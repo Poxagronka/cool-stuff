@@ -47,6 +47,32 @@ def test_a_name_is_one_list_whatever_its_case(conn, mine):
     assert not conn.in_transaction
 
 
+def test_an_old_database_gets_the_default_backdrop(tmp_path):
+    old = db.connect(tmp_path / "old.db")
+    old.executescript(wishes.SCHEMA)
+    assert "backdrop" not in {r["name"] for r in old.execute("PRAGMA table_info(wishlist)")}
+    old.execute("INSERT INTO wishlist(owner, name, token, created_at) VALUES(1, 'Old', 't', '')")
+    old.commit()
+    old.close()
+    conn = db.connect(tmp_path / "old.db")
+    wishes.setup(conn)
+    row = wishes.list_by_id(conn, 1)
+    assert (row["name"], row["backdrop"]) == ("Old", "cove-storm")
+    wishes.set_backdrop(conn, 1, 1, "headland-fog")
+    # the next start finds the column and leaves the choice alone
+    wishes.setup(conn)
+    assert wishes.list_by_id(conn, 1)["backdrop"] == "headland-fog"
+
+
+def test_only_the_owner_sets_the_backdrop(conn, mine):
+    assert mine["backdrop"] == wishes.BACKDROP == "cove-storm"
+    assert len(wishes.BACKDROPS) == 6 and wishes.BACKDROP in wishes.BACKDROPS
+    assert not wishes.set_backdrop(conn, 2, mine["id"], "cove-sun")
+    assert wishes.list_by_id(conn, mine["id"])["backdrop"] == "cove-storm"
+    assert wishes.set_backdrop(conn, 1, mine["id"], "cove-sun")
+    assert wishes.list_by_id(conn, mine["id"])["backdrop"] == "cove-sun"
+
+
 @pytest.mark.parametrize("raw", [
     "javascript:alert(1)", "data:text/html,x", "ftp://shop.example/x", "", None, "shoes",
     "red shoes", "https://", "https://shop.example:port/", "java\nscript:alert(1)", ["x"],

@@ -16,7 +16,7 @@ import sqlite3
 import unicodedata
 from urllib.parse import urlsplit
 
-from . import canon, covers, triage
+from . import canon, covers, db, triage
 from .boards import _now, clean_name
 from .categorize import listed
 from .hidden import clean_url
@@ -60,6 +60,19 @@ CREATE TABLE IF NOT EXISTS wish_image (
 CREATE INDEX IF NOT EXISTS ix_link_cluster ON link(cluster_id);
 """
 
+# what can stand behind a wishlist: a coast and its weathers, and this is the only
+# list of them. a backdrop is stored as "<coast>-<weather>", which is also the name
+# of its folder in static/wish/scenes
+COASTS = {
+    "headland": ("Headland", {"storm": "Storm", "fog": "Sea of fog", "surf": "By the water"}),
+    "cove": ("Cove", {"storm": "Storm", "night": "Moonlit night", "sun": "Low sun"}),
+}
+BACKDROPS = [f"{coast}-{weather}" for coast, (_, kinds) in COASTS.items() for weather in kinds]
+BACKDROP = "cove-storm"
+
+# added after the first wishlists existed. a new database gets it here as well
+LATER = [("wishlist", "backdrop", f"TEXT NOT NULL DEFAULT '{BACKDROP}'")]
+
 LISTS_MAX = 50
 WISHES_MAX = 200
 LIMITS = {"title": 200, "description": 1000, "price": 40}
@@ -85,6 +98,7 @@ OWNED = "list_id = (SELECT id FROM wishlist WHERE id = ? AND owner = ?)"
 def setup(conn: sqlite3.Connection) -> None:
     covers.setup(conn)
     conn.executescript(SCHEMA)
+    db.add_columns(conn, LATER)
     conn.commit()
 
 
@@ -181,6 +195,14 @@ def set_public(conn: sqlite3.Connection, owner: int, list_id: int, on: bool) -> 
     been sent to the people the list is for."""
     done = conn.execute(
         "UPDATE wishlist SET public = ? WHERE id = ? AND owner = ?", (int(on), list_id, owner)
+    ).rowcount
+    conn.commit()
+    return bool(done)
+
+
+def set_backdrop(conn: sqlite3.Connection, owner: int, list_id: int, key: str) -> bool:
+    done = conn.execute(
+        "UPDATE wishlist SET backdrop = ? WHERE id = ? AND owner = ?", (key, list_id, owner)
     ).rowcount
     conn.commit()
     return bool(done)
