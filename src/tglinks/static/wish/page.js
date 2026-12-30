@@ -33,7 +33,8 @@ let quiet;
 export function say(text) {
   const toast = $("wish-toast");
   toast.textContent = text;
-  toast.classList.add("wish-on");
+  // no words: an older message must not stay beside a refusal
+  toast.classList.toggle("wish-on", text !== "");
   clearTimeout(quiet);
   quiet = setTimeout(() => toast.classList.remove("wish-on"), 4200);
 }
@@ -102,7 +103,6 @@ function tally() {
 
 // the cover follows the gifts unless the owner set one: four pictures make a
 // collage and fewer show the first, the same rule as cover_box on the server
-const box = document.querySelector(".board-cover");
 function pictures() {
   const all = [...grid.children].map(card => safe(items.get(Number(card.dataset.id))?.image))
     .filter(Boolean);
@@ -114,6 +114,7 @@ function paint() {
   const now = pictures();
   if (now.join("\n") === painted) return;
   painted = now.join("\n");
+  const box = document.querySelector(".board-cover");
   box.querySelectorAll("i").forEach(cell => cell.remove());
   box.classList.toggle("board-collage", now.length === 4);
   box.querySelector(".glyph").after(...now.map(url => {
@@ -121,6 +122,12 @@ function paint() {
     cell.append(picture(url));
     return cell;
   }));
+}
+
+/** The owner renamed the list or changed its cover, and `page` is the page after that. */
+export function renew(page) {
+  Object.assign(data, JSON.parse(page.getElementById("wish-data").textContent));
+  painted = pictures().join("\n");
 }
 
 /** One gift as the server now has it, new or changed. */

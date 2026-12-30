@@ -362,3 +362,13 @@ whatever the browser sent, and the menu that draws only your own boards is not
 the check. The save menu always shows two sections, Boards and Wishlists, and
 creates a new list in both. The wishlists section was once hidden from a member
 without a wishlist, and nobody found the feature.
+
+**R21.** A small action that ends on its own page does not reload it. The form names
+the parts it changes in `data-swap`, `static/inplace.js` posts it and takes those
+parts from the page the server answers with, so there is one way to draw things and
+no json twin, and without a script the form still works. Three things follow. Each
+named part is on the page exactly once in every state, an empty one too: when one is
+missing, the script takes the answer for the sign-in page and leaves (`swapped()` in
+`test_boards.py` checks this). A handler for something inside a part listens on the
+document, because the node it would be bound to goes away: on a board that would lose
+the question before a delete. And a form sends the state it wants, never a flip.

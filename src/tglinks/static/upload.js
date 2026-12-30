@@ -56,29 +56,3 @@ export async function shrink(file, { side = 1200, square = false } = {}) {
   }
   throw new Error("too big");
 }
-
-/** Wakes the "Change cover" button. The server leaves it hidden: it needs this script. */
-export function coverPicker(say) {
-  const button = document.querySelector("[data-cover]");
-  if (!button) return;
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = "image/*";
-  button.hidden = false;
-  button.addEventListener("click", () => input.click());
-  input.addEventListener("change", async () => {
-    const file = input.files[0];
-    input.value = "";
-    if (!file) return;
-    button.disabled = true;
-    try {
-      const blob = await shrink(file, { side: 800, square: true });
-      const answer = await send(button.dataset.cover, blob, blob.type);
-      if (answer.ok) { location.reload(); return; }
-      say(why(answer));
-    } catch {
-      say("This file did not open as a picture.");
-    }
-    button.disabled = false;
-  });
-}

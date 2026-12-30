@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from test_boards import swapped
 
 from tglinks import boards, boardstyle, boardweb, wishes, wishweb
 
@@ -133,8 +134,16 @@ def test_the_form_takes_as_much_as_the_server_keeps():
 
 
 def test_a_refused_name_is_explained():
-    assert 'id="wish-taken"' in page(mine=True, taken=True)
-    assert 'id="wish-taken"' not in page(mine=True)
+    assert "already has it" in page(mine=True, taken=True)
+    # the empty one stays, so that a refusal has a place to land without a reload
+    assert re.search(r'id="wish-taken"[^>]*></p>', page(mine=True))
+
+
+@pytest.mark.parametrize("cover", ["", "/w/tok-1/cover?v=ab"])
+@pytest.mark.parametrize("taken", [False, True])
+def test_a_wishlist_changes_in_place(cover, taken):
+    assert swapped(page(wish(), mine=True, cover=cover, taken=taken)) == {
+        ".board-heading", "#wish-rename", "#wish-taken", ".board-cover", ".cover-remove"}
 
 
 def test_the_members_page_lists_the_wishlists():
@@ -172,6 +181,7 @@ def test_the_page_asks_only_for_static_files_that_exist():
 def test_the_scripts_parse(tmp_path):
     inline = tmp_path / "boards.js"
     inline.write_text(re.search(r"<script>(.*)</script>", boardstyle.SCRIPT, re.S)[1])
-    for path in (STATIC / "page.js", STATIC / "edit.js", STATIC.parent / "upload.js", inline):
+    for path in (STATIC / "page.js", STATIC / "edit.js", STATIC.parent / "upload.js",
+                 STATIC.parent / "inplace.js", inline):
         done = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
         assert done.returncode == 0, done.stderr

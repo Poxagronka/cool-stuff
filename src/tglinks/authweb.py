@@ -123,6 +123,13 @@ document.addEventListener("click", e => {
 </script>
 """
 
+INPLACE_JS = """
+<script type="module">
+import { start } from "/static/inplace.js";
+start();
+</script>
+"""
+
 
 def user_href(name: str) -> str:
     """Where someone's boards live. The name is typed by a person, so it is quoted."""
@@ -197,12 +204,13 @@ def hidden_section(cards) -> str:
         rows.append(
             '<div class="row"><span class="tag">hidden</span>'
             f'<code>{html.escape(title or url)}</code>'
-            '<form method="post" action="/me/unhide">'
+            '<form method="post" action="/me/unhide" data-swap="#hidden-cards" '
+            'data-done="Back on the site.">'
             f'<input type="hidden" name="url" value="{html.escape(url)}">'
             '<button class="copy">unhide</button></form></div>'
         )
     listing = "".join(rows) or '<p style="margin-top:14px">Nothing is hidden.</p>'
-    return f'<div class="sub">hidden cards</div>{listing}'
+    return f'<div id="hidden-cards"><div class="sub">hidden cards</div>{listing}</div>'
 
 
 def profile(account, invites, base: str, error: str = "", said: str = "",
@@ -224,7 +232,7 @@ def profile(account, invites, base: str, error: str = "", said: str = "",
                 f'<button class="copy" data-copy="{html.escape(link)}">copy</button></div>'
             )
     listing = "".join(rows) or '<p style="margin-top:14px">No invites yet.</p>'
-    bad = f'<div class="bad">{html.escape(error)}</div>' if error else ""
+    bad = f'<div class="bad" role="alert">{html.escape(error)}</div>' if error else ""
     note = f'<p style="margin-top:14px">{html.escape(said)}</p>' if said else ""
 
     # nothing at all means "you are not an admin"; an empty list means "you are,
@@ -237,10 +245,9 @@ def profile(account, invites, base: str, error: str = "", said: str = "",
         f"<h1>{html.escape(account['name'])}</h1>"
         '<a href="/">&larr; back to search</a></div>'
         f'<p><a href="{user_href(account["name"])}">Your boards and wishlists</a></p>'
-        '<form method="post" action="/me/invite"><button>Create an invite link</button></form>'
-        f"{bad}"
-        '<div class="sub">invites you sent</div>'
-        f"{listing}"
+        '<form method="post" action="/me/invite" data-swap="#invites" '
+        'data-done="A new invite link is in the list."><button>Create an invite link</button></form>'
+        f'<div id="invites">{bad}<div class="sub">invites you sent</div>{listing}</div>'
         f"{buried}"
         '<div class="sub">password</div>'
         '<p style="margin-top:8px">Changing it signs out every other device.</p>'
@@ -253,4 +260,4 @@ def profile(account, invites, base: str, error: str = "", said: str = "",
         '<form method="post" action="/logout" style="margin-top:26px">'
         '<button class="ghost">Sign out of this device</button></form>'
     )
-    return page("cool stuff — profile", body, width="560px", script=COPY_JS)
+    return page("cool stuff — profile", body, width="560px", script=COPY_JS + INPLACE_JS)
