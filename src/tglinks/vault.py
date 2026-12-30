@@ -61,27 +61,36 @@ def free_path(root: Path, entry: dict) -> Path:
     Links with no metadata collapse into the same name — several TikToks
     shared the same day all become "TikTok video" — and without this the last
     one silently overwrites the rest.
+
+    A name that differs only in case is taken too, whatever this disk thinks.
+    On the server `Shoes.md` and `SHOES.md` are two files, but `recase` would
+    move the first onto the second, and a clone on a mac has room for one.
     """
     path = note_path(root, entry)
-    if not path.exists() or url_of(path) == entry["url"]:
+    if all(url_of(other) == entry["url"] for other in same_name(path)):
         return path
     tail = hashlib.sha1(entry["url"].encode()).hexdigest()[:6]
     return path.with_name(f"{path.stem} {tail}.md")
 
 
+def same_name(path: Path) -> list[Path]:
+    """The files already in the directory under this name, in any case."""
+    if not path.parent.is_dir():
+        return []
+    return [p for p in path.parent.iterdir() if p.name.lower() == path.name.lower()]
+
+
 def recase(path: Path) -> None:
     """Make the name on disk match the name we mean, letter for letter.
 
-    Only does anything where the filesystem folds case, which is every mac and
-    every windows. There a note whose title went from "Gnuhr" to "GNUHR" is
-    written straight into the old file and the old spelling stays in the
-    directory, so the vault and the database disagree about what the note is
-    called from then on.
+    Only ever moves a note of the same link, because `free_path` gives out no
+    name a stranger holds. On a mac or a windows a note whose title went from
+    "Gnuhr" to "GNUHR" is written straight into the old file and the old
+    spelling stays in the directory, so the vault and the database disagree
+    about what the note is called from then on.
     """
-    if not path.parent.is_dir():
-        return
-    for other in path.parent.iterdir():
-        if other.name != path.name and other.name.lower() == path.name.lower():
+    for other in same_name(path):
+        if other.name != path.name:
             other.rename(path)
             return
 

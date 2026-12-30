@@ -11,6 +11,7 @@ import stat
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from . import hidden
 from .config import VAULT_REPO
 
 log = logging.getLogger(__name__)
@@ -94,7 +95,11 @@ async def ensure_clone(root: Path, repo_url: str, token: str) -> bool:
 
 
 async def commit_push(root: Path, message: str) -> bool:
-    """Commit whatever changed and push, rebasing once on rejection."""
+    """Commit whatever changed and push, rebasing once on rejection.
+
+    A clean tree is not a published one: an earlier commit whose push failed
+    is still here, and it goes out now.
+    """
     await _git(root, "config", "user.name", AUTHOR[0])
     await _git(root, "config", "user.email", AUTHOR[1])
 
@@ -103,13 +108,15 @@ async def commit_push(root: Path, message: str) -> bool:
         return False
 
     code, out = await _git(root, "status", "--porcelain")
-    if not out:
-        return True
-
-    code, out = await _git(root, "commit", "-m", message)
-    if code:
-        log.warning("git commit failed: %s", out[:300])
-        return False
+    if out:
+        code, out = await _git(root, "commit", "-m", message)
+        if code:
+            log.warning("git commit failed: %s", out[:300])
+            return False
+    else:
+        code, ahead = await _git(root, "rev-list", "--count", "@{upstream}..HEAD")
+        if code == 0 and ahead == "0":
+            return True
 
     code, out = await _git(root, "push", "origin", "HEAD")
     if code == 0:
@@ -119,6 +126,9 @@ async def commit_push(root: Path, message: str) -> bool:
     code, out = await _git(root, "pull", "--rebase", "--autostash", "origin", "HEAD")
     if code:
         log.error("rebase failed: %s", out[:300])
+        # left half done, the next `add -A` would take the conflict markers
+        # for the text of a note
+        await _git(root, "rebase", "--abort")
         return False
     code, out = await _git(root, "push", "origin", "HEAD")
     if code:
@@ -128,6 +138,6 @@ async def commit_push(root: Path, message: str) -> bool:
 
 async def publish(state, kind: str, names: list[str]) -> None:
     """The notes on disk changed: show it on the site and send it to the repo."""
-    state.index.load()
+    state.index.set_hidden(hidden.all_urls(state.conn))
     if VAULT_REPO:
         await commit_push(state.vault, f"{kind}: {', '.join(names[:3])}")

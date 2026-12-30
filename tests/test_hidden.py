@@ -6,7 +6,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from tglinks import accounts, db, hidden, pipeline, portal, vault, web
+from tglinks import (
+    accounts, categorize, db, enrich, gitvault, hidden, pipeline, portal, vault, web,
+)
 from tglinks import app as app_module
 
 PASS = "correct horse battery"
@@ -193,6 +195,100 @@ def test_a_hidden_link_still_deduplicates_and_still_collects(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM entry").fetchone()[0] == 1
     assert [m["text"] for m in pipeline.context_for_cluster(conn, cluster)] == [
         "вот куртка", "взял её, размер мал"]
+
+
+def reread(conn, monkeypatch, cluster, root, url):
+    """The page of this cluster is read once more and turns out to live at `url`."""
+    async def page(asked, preview=None):
+        return enrich.Meta(url=asked, title="Jacket", description="Warm.",
+                           image="https://i.example/a", http_status=200)
+
+    async def classify(*args, **kwargs):
+        return {**categorize.FALLBACK, "title": "Jacket"}
+
+    async def nothing(*args, **kwargs):
+        return ""
+
+    monkeypatch.setattr(enrich, "enrich", page)
+    monkeypatch.setattr(enrich, "full_page", nothing)
+    monkeypatch.setattr(enrich, "final_url", lambda asked, meta: url)
+    monkeypatch.setattr(categorize, "classify", classify)
+    asyncio.run(pipeline.process_entry(conn, cluster, root))
+
+
+def posted(conn, mid, url):
+    msg = {"chat_id": -1001, "msg_id": mid, "sent_at": f"2025-02-0{mid}T10:00:00",
+           "author": "Dima", "text": "", "reply_to": None}
+    pipeline.store_message(conn, msg)
+    return pipeline.store_link(conn, msg, url)
+
+
+def shown(state):
+    asyncio.run(gitvault.publish(state, "link", ["Jacket"]))
+    return [item.url for item in state.index.items]
+
+
+@pytest.fixture
+def site(conn, tmp_path, monkeypatch):
+    monkeypatch.setattr(gitvault, "VAULT_REPO", "")
+    root = tmp_path / "vault"
+    return SimpleNamespace(conn=conn, vault=root, index=portal.Index(root))
+
+
+def test_a_hidden_card_stays_hidden_when_its_url_moves(conn, site, monkeypatch):
+    cluster = posted(conn, 1, "https://bit.ly/x")
+    reread(conn, monkeypatch, cluster, site.vault, "http://shop.com/p")
+    assert shown(site) == ["http://shop.com/p"]
+    hidden.hide(conn, "http://shop.com/p")
+    assert shown(site) == []
+
+    # twice, because the second move no longer knows the url that was hidden
+    for moved in ("https://shop.com/p", "https://shop.com/jacket"):
+        reread(conn, monkeypatch, cluster, site.vault, moved)
+        assert shown(site) == []
+        # one row, under the address the profile page finds a title for
+        assert [r["url"] for r in hidden.rows(conn)] == [moved]
+        assert [i.url for i in site.index.buried] == [moved]
+
+    hidden.unhide(conn, "https://shop.com/jacket")
+    assert shown(site) == ["https://shop.com/jacket"]
+
+
+def test_a_search_in_the_middle_of_the_work_does_not_show_it_either(conn, site, monkeypatch):
+    """The vault moved on disk, and nobody has published yet."""
+    cluster = posted(conn, 1, "http://shop.com/p")
+    reread(conn, monkeypatch, cluster, site.vault, "http://shop.com/p")
+    hidden.hide(conn, "http://shop.com/p")
+    assert shown(site) == []
+    reread(conn, monkeypatch, cluster, site.vault, "https://shop.com/p")
+    for name in ("conn", "index"):
+        monkeypatch.setattr(app_module.app.state, name, getattr(site, name), raising=False)
+    site.index._checked = -100.0
+    site.index.stamp = (0, 0.0)
+    assert app_module.live_index().items == []
+
+
+def test_a_card_that_merges_into_another_takes_the_hiding_along(conn, site, monkeypatch):
+    other = posted(conn, 1, "https://shop.com/p")
+    reread(conn, monkeypatch, other, site.vault, "https://shop.com/p")
+    cluster = posted(conn, 2, "https://bit.ly/x")
+    reread(conn, monkeypatch, cluster, site.vault, "https://bit.ly/x")
+    hidden.hide(conn, "https://bit.ly/x")
+    assert shown(site) == ["https://shop.com/p"]
+    reread(conn, monkeypatch, cluster, site.vault, "https://shop.com/p")
+    assert shown(site) == []
+
+
+def test_a_row_from_before_finds_its_card_by_the_link(tmp_path):
+    """Hidden under http, moved to https before anybody wrote down which link it was."""
+    conn = db.connect(tmp_path / "old.db")
+    conn.execute("CREATE TABLE hidden_url (url TEXT PRIMARY KEY, hidden_at TEXT NOT NULL,"
+                 " hidden_by INTEGER)")
+    conn.execute("INSERT INTO hidden_url VALUES('http://shop.com/p', '2026-01-01', 1)")
+    hidden.setup(conn)
+    posted(conn, 1, "http://shop.com/p")
+    conn.execute("UPDATE entry SET url = 'https://shop.com/jacket'")
+    assert hidden.all_urls(conn) == {"https://shop.com/jacket"}
 
 
 # ------------------------------------------------------------------ the page
