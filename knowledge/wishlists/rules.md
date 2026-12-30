@@ -66,3 +66,12 @@ shaders in parallel only when `KHR_parallel_shader_compile` is asked for before
 the first compile (1.7 s in one block became 86 ms), and a fixed canvas sized by
 `100%` rescales the picture each time a phone's address bar moves, so it is
 `100lvh`.
+
+**R16.** The owner chooses the backdrop, stored as `<coast>-<weather>`.
+`wishes.COASTS` is the only list of them: the panel is drawn from it, the route
+refuses what is not in it, and the script reads the choices off the panel. A key
+is also a folder, `static/wish/scenes/<key>/`, with its small picture `<key>.jpg`
+beside it. A destroyed scene takes the WebGL context of its canvas with it, so
+every scene gets a new canvas. Scenes are built one at a time and so are the
+saves, or a quick second click leaves two scenes, or an older choice in the
+database.
