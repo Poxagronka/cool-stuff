@@ -455,8 +455,9 @@ def _destination(url: str, meta: Meta) -> str:
     landed = urlsplit(meta.landed)
     if not meta.ok() or not landed.hostname:
         return url
-    # a wall or a front page is where a dead or a guarded link ends up
-    if canon.is_bare_root(meta.landed) or WALLS.search(landed.hostname + landed.path):
+    # a wall or a front page is where a dead or a guarded link ends up. what a
+    # redirect hangs on the front page is a tracker, known to canon or not
+    if canon.is_bare_root(landed._replace(query="").geturl()) or WALLS.search(landed.hostname + landed.path):
         return url
     # a shop sends the reader to its shelf or to the store of the server's
     # country, and neither is a better address than the one that was posted

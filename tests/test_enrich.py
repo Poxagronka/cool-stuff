@@ -177,6 +177,7 @@ def test_a_short_link_is_filed_under_the_product_it_leads_to():
 
 @pytest.mark.parametrize("landed", [
     f"{SHOP}/", f"{SHOP}/?utm_source=dead", f"{SHOP}/en-pl",
+    "https://www.tiktok.com/?_r=1",   # every dead tiktok ends here
     f"{SHOP}/account/login?next=/p/shoe", "https://accounts.google.com/v3/signin/identifier",
     "https://consent.google.com/m?continue=x", f"{SHOP}/404", f"{SHOP}/password",
     "",
