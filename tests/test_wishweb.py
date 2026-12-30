@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -107,13 +108,69 @@ def test_the_backdrop_panel_offers_every_choice_and_marks_the_chosen_ones():
         assert island(page(mine=mine, backdrop=look))["backdrop"] == look
 
 
-def test_the_dynamic_round_starts_in_the_storm_and_visits_every_choice():
-    stages = re.findall(r'light: "(\w+)", weather: "(\w+)", fog: (\d+)',
-                        (STATIC / "cycle.js").read_text())
-    assert len(stages) == 8 and stages[0] == ("overcast", "storm", "40")
-    for at, name in enumerate(("light", "weather")):
-        assert {stage[at] for stage in stages} == set(wishes.SCENE[name][1])
-    assert all(0 <= int(fog) <= 100 for *_, fog in stages)
+# an hour of the dynamic backdrop on a clock and a random of our own. it stops for ten
+# minutes in the middle, as it does in a hidden tab
+CYCLE = """
+import { createCycle } from "./cycle.mjs";
+let seed = SEED, now = 0, ids = 0, due = new Map();
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const cycle = createCycle({
+  random, cancel: id => due.delete(id),
+  later: (f, ms) => (due.set(++ids, [now + ms / 1000, f]), ids),
+});
+const start = cycle.air(), sets = [];
+const set = look => sets.push([now, look]);
+function pass(until) {
+  for (;;) {
+    const [id, [at, f]] = [...due].sort((a, b) => a[1][0] - b[1][0])[0] ?? [0, [Infinity]];
+    if (at > until) break;
+    due.delete(id); now = at; f();
+  }
+  now = until;
+}
+cycle.run(true, set); cycle.run(true, set); pass(1500);
+cycle.run(false); const waiting = due.size; pass(2100);
+cycle.run(true, set); pass(3600);
+console.log(JSON.stringify({ start, sets, waiting, end: cycle.air() }));
+"""
+FOG = {"calm": (20, 85), "windy": (10, 40), "rain": (30, 65), "storm": (30, 50), "snow": (25, 60)}
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node here")
+def test_the_day_goes_round_in_order_and_the_weather_is_random(tmp_path):
+    shutil.copy(STATIC / "cycle.js", tmp_path / "cycle.mjs")
+    day, starts = ["dawn", "day", "overcast", "sunset", "moon", "night"], set()
+    assert set(day) == set(wishes.SCENE["light"][1]) and set(FOG) == set(wishes.SCENE["weather"][1])
+    for seed in range(10**8, 2 * 10**9, 25 * 10**7):
+        (tmp_path / "run.mjs").write_text(CYCLE.replace("SEED", str(seed)))
+        done = subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        out = json.loads(done.stdout)
+        start, sets = out["start"], out["sets"]
+        starts.add(start["light"])
+        assert start["weather"] == "storm" and out["waiting"] == 0
+        assert not [at for at, _ in sets if 1500 < at < 2118]
+
+        # each line sets its own and nothing else, and says how long the change takes
+        lights = [(at, look) for at, look in sets if "light" in look]
+        skies = [(at, look) for at, look in sets if "light" not in look]
+        assert all(set(look) == {"light", "seconds"} for _, look in lights)
+        assert all(set(look) == {"weather", "fog", "seconds"} for _, look in skies)
+        assert all(look["seconds"] == 8 for _, look in sets)
+
+        seen = [start["light"], *(look["light"] for _, look in lights)]
+        first = day.index(start["light"])
+        assert seen == [day[(first + n) % 6] for n in range(len(seen))] and len(seen) > 100
+        weathers = [start, *(look for _, look in skies)]
+        names = [look["weather"] for look in weathers]
+        assert set(names) == set(FOG) and all(a != b for a, b in pairwise(names))
+        for look in weathers:
+            low, high = FOG[look["weather"]]
+            assert low <= look["fog"] <= high and isinstance(look["fog"], int)
+        early = [at for at, _ in skies if at <= 1500]
+        assert all(17.9 < b - a < 32.1 for a, b in pairwise([0, *early]))
+        assert out["end"] == {"light": seen[-1], "weather": names[-1], "fog": weathers[-1]["fog"]}
+    assert len(starts) > 2
 
 
 def test_only_a_public_list_has_a_link_preview():
@@ -197,7 +254,8 @@ def test_the_page_asks_only_for_static_files_that_exist():
 def test_the_scripts_parse(tmp_path):
     inline = tmp_path / "boards.js"
     inline.write_text(re.search(r"<script>(.*)</script>", boardstyle.SCRIPT, re.S)[1])
-    for path in (STATIC / "page.js", STATIC / "edit.js", STATIC / "backdrop.js", STATIC / "cycle.js",
+    for path in (STATIC / "page.js", STATIC / "edit.js", STATIC / "backdrop.js",
+                 STATIC / "cycle.js",
                  STATIC.parent / "upload.js", inline):
         done = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
         assert done.returncode == 0, done.stderr

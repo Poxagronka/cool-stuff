@@ -2,7 +2,7 @@
 // reserves without a reload, keeps the cards current and adds the weather.
 
 import { send, why } from "/static/upload.js";
-import { run, stage } from "./cycle.js";
+import { createCycle } from "./cycle.js";
 
 const root = document.documentElement;
 const $ = id => document.getElementById(id);
@@ -242,12 +242,13 @@ ornament(async () => {
 ornament(async () => { ({ burst } = await import("./burst.js")); });
 const sceneOf = coast => import(`./scenes/${coast}/scene.js`)
   .catch(() => import("./scene.js")); // until every coast has its folder
-const airOf = ({ auto, light, weather, fog }) => auto ? stage() : { light, weather, fog };
+const cycle = createCycle();
+const airOf = ({ auto, light, weather, fog }) => auto ? cycle.air() : { light, weather, fog };
 
 let canvas = $("wish-scene"), wanted, shown, building = false;
 
 // the clock of the dynamic backdrop runs only while there is somebody to see it
-const clock = () => run(wanted.auto && !reduced && !document.hidden && !!scene?.set,
+const clock = () => cycle.run(wanted.auto && !reduced && !document.hidden && !!scene?.set,
   air => scene.set(air));
 document.addEventListener("visibilitychange", clock);
 

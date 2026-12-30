@@ -1,33 +1,51 @@
-// the dynamic backdrop: the air of either coast goes round these stages by itself.
-// every page starts in the storm, and the owner and a guest see the same round.
+// the dynamic backdrop of either coast. the day goes round in its one order, and the
+// weather over it is a surprise. each line has its own clock and sets only its own.
 
-const STAGES = [
-  { light: "overcast", weather: "storm", fog: 40 },
-  { light: "overcast", weather: "rain", fog: 45 },
-  { light: "sunset", weather: "windy", fog: 25 },
-  { light: "moon", weather: "calm", fog: 35 },
-  { light: "night", weather: "snow", fog: 30 },
-  { light: "dawn", weather: "calm", fog: 80 },
-  { light: "day", weather: "calm", fog: 20 },
-  { light: "overcast", weather: "windy", fog: 30 },
-];
-const HOLD = 20, FADE = 8; // seconds a stage stays, and the way to the next one
+const DAY = ["dawn", "day", "overcast", "sunset", "moon", "night"];
+// each weather with the least and the most fog that suits it
+const FOG = { calm: [20, 85], windy: [10, 40], rain: [30, 65], storm: [30, 50], snow: [25, 60] };
+const LIGHT = 25, WEATHER = [18, 32]; // seconds from one change to the next
+const FADE = 8;                       // of which the change itself takes these
 
-let at = 0, timer = 0;
+export function createCycle({
+  random = Math.random, later = setTimeout, cancel = clearTimeout,
+} = {}) {
+  const between = ([low, high]) => low + random() * (high - low);
+  const one = list => list[Math.floor(random() * list.length)];
+  const sky = weather => ({ weather, fog: Math.round(between(FOG[weather])) });
 
-/** The stage of this moment. */
-export const stage = () => STAGES[at];
+  let light = one(DAY), over = sky("storm"); // the lightning is worth the first seconds
+  let timers = null;
 
-/** Starts or stops the clock. One that runs is left alone, and a stopped one keeps its stage. */
-export function run(on, set) {
-  if (!on) {
-    clearTimeout(timer);
-    timer = 0;
-  } else if (!timer) timer = setTimeout(next, HOLD * 1000, set);
-}
+  function day(set) {
+    timers.day = later(() => {
+      light = DAY[(DAY.indexOf(light) + 1) % DAY.length];
+      day(set);
+      set({ light, seconds: FADE });
+    }, LIGHT * 1000);
+  }
 
-function next(set) {
-  at = (at + 1) % STAGES.length;
-  timer = setTimeout(next, (FADE + HOLD) * 1000, set);
-  set({ ...stage(), seconds: FADE });
+  function weather(set) {
+    timers.weather = later(() => {
+      over = sky(one(Object.keys(FOG).filter(name => name !== over.weather)));
+      weather(set);
+      set({ ...over, seconds: FADE });
+    }, between(WEATHER) * 1000);
+  }
+
+  return {
+    /** The light, the weather and the fog of this moment. */
+    air: () => ({ light, ...over }),
+    /** Starts or stops both clocks. Running ones are left alone, stopped ones keep the air. */
+    run(on, set) {
+      if (on && !timers) {
+        timers = {};
+        day(set);
+        weather(set);
+      } else if (!on && timers) {
+        Object.values(timers).forEach(timer => cancel(timer));
+        timers = null;
+      }
+    },
+  };
 }
