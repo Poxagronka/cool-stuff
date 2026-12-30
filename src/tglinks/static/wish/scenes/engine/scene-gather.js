@@ -3,11 +3,13 @@ import { loadCoast } from "./scene-build.js";
 import { PASS } from "./scene-landing-glsl.js";
 import { WHIRL } from "./scene-gather-glsl.js";
 import { SOURCES } from "./scene-draw.js";
-import { createWeather, weatherPrograms } from "./scene-weather.js";
+import { Storm } from "./scene-storm.js";
+import { weatherPrograms } from "./scene-weather.js";
 import { Sea } from "./scene-ocean.js";
 import { SCATTER } from "./scene-scatter.js";
 import { noiseData, pause, programs } from "./scene-gl.js";
-import { upload, warm } from "./scene-upload.js";
+import { Rehearsal } from "./scene-rehearsal.js";
+import { upload } from "./scene-upload.js";
 
 export const STRIKE = 1.94; // the last grains land, the first lightning strikes
 const WHIRL_TIME = 0.72, END = 2.14;
@@ -84,7 +86,7 @@ export class Gather extends Opening {
 
   draw(scene, scroll) {
     const { gl, cam } = scene;
-    if (this.warming?.length) warm(gl, this.warming.shift());
+    this.rehearsal?.play();
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -135,6 +137,8 @@ export class Gather extends Opening {
     this.resume();
     if (this.whirl) gl.deleteProgram(this.whirl.prog);
     this.whirl = null;
+    this.rehearsal?.dispose();
+    this.rehearsal = null;
   }
 }
 
@@ -171,62 +175,82 @@ export async function release(scene) {
   }
 }
 
+// a worker builds all the pipelines first, see scene-warm.js. where it cannot, or is not done in
+// eight seconds, the page goes on without it and builds them itself while the grains whirl.
+const warmed = (request, signal) => new Promise(go => {
+  if (!globalThis.OffscreenCanvas) return go();
+  const worker = new Worker(new URL("./scene-warm.js", import.meta.url), { type: "module" });
+  const end = () => { worker.terminate(); go(); };
+  worker.onmessage = worker.onerror = end;
+  signal.addEventListener("abort", end, { once: true });
+  setTimeout(end, 8000);
+  worker.postMessage(request);
+}).catch(() => {});
+
 // every restore has its own build. late results cannot revive a lost canvas.
 export async function raise(scene) {
-  const { gl, seed, small, gather, reduced } = scene;
+  const { gl, seed, gather, reduced } = scene;
   scene.controller = new AbortController();
   const { signal } = scene.controller;
   const check = () => {
     signal.throwIfAborted();
     if (gl.isContextLost()) throw new Error("context lost");
   };
-  let paint, linked, worker;
+  const linked = {};
+  let paint;
   try {
-    if (gather) {
-      gather.warming = [];
-      await gather.boot(gl, check);
-      if (gather.flight < 0) {
-        scene.dead = false;
-        scene.tick(performance.now());
-        gl.flush();
-      }
-    }
     const scatter = !reduced && (!scene.mesh || scene.mesh.loose) &&
       (gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
     const { initial, deferred } = weatherPrograms(scene);
-    scene.deferred = deferred;
-    scene.linking = !!deferred;
-    const link = programs(gl, { ...SOURCES, ...(scatter && SCATTER), ...initial }, check,
-      { each: gather?.flight < 0 ? p => gather.warming.push(p) : undefined }).then(p => { linked = p; });
-    const coast = scene.mesh ? noiseData().then(noise => ({ noise })) :
-      loadCoast({ seed, small, flying: !!scatter }, signal).then(data => {
-        worker = data.worker;
-        if (signal.aborted) worker?.terminate();
-        return data;
-      });
-    const [data] = await Promise.all([coast, link]);
-    check();
-    if (data.mesh) {
-      const sea = new Sea(data.sea);
-      Object.assign(scene, { mesh: data.mesh, land: data.land, sea });
-      if (reduced) worker?.terminate();
-      scene.storm = createWeather(seed, scene.mesh, scene.land, sea, reduced, scene.moods.frame(0), reduced ? null : worker);
-      worker = null;
-      scene.cam.update(scene.vw, scene.vh, Math.max(0, scrollY), scene.time);
+    const sources = { ...SOURCES, ...initial };
+    // the dust of another coast is on the screen already, and it must not wait
+    if (!scene.mesh && !scene.still) {
+      await warmed({ sources: { ...(gather && { whirl: WHIRL }), ...sources }, options: gl.getContextAttributes() }, signal);
+      check();
     }
-    await pause();
-    check();
-    const uploading = upload(scene, linked, data.noise, check);
-    linked = null;
-    [paint] = await Promise.all([uploading, !reduced && scene.storm.prime(scene.cam, scene.time)]);
+    if (gather) {
+      gather.rehearsal = null; // it went with the context that is lost
+      await gather.boot(gl, check);
+    }
+    // the pointer moves the grains only when they lie, so its programs come after the flight
+    scene.deferred = (deferred || scatter) && { ...deferred, ...(scatter && SCATTER) };
+    scene.linking = !!deferred;
+    const link = programs(gl, sources, check, { each(p) {
+      linked[p[0]] = p[1];
+      gather?.rehearsal?.add(p);
+    } });
+    // the first programs are read while the pipeline of the whirl is built
+    if (gather?.flight < 0) {
+      gather.rehearsal = new Rehearsal(gl, scene.moods.fog > 0);
+      gather.rehearsal.add(["whirl", gather.whirl]);
+      scene.dead = false;
+      scene.tick(performance.now());
+      gl.flush();
+    }
+    // the coast goes to the gpu while the programs are still on their way
+    const rise = async () => {
+      const data = await (scene.mesh ? noiseData().then(noise => ({ noise })) : loadCoast(scene.crew, signal));
+      check();
+      if (data.mesh) {
+        const sea = new Sea(data.sea);
+        Object.assign(scene, { mesh: data.mesh, land: data.land, sea });
+        if (reduced) scene.crew.dismiss();
+        // the worker that built the coast goes on to solve the lightning
+        scene.storm = new Storm(seed, scene.mesh, scene.land, sea, reduced, scene.moods.frame(0), scene.crew.workers[0]);
+        scene.cam.update(scene.vw, scene.vh, Math.max(0, scrollY), scene.time);
+      }
+      await pause();
+      check();
+      return Promise.all([upload(scene, linked, data.noise, scatter, check), !reduced && scene.storm.prime(scene.cam, scene.time)]);
+    };
+    [[paint]] = await Promise.all([rise(), link]);
     check();
     gather?.aim(scene.mesh);
     scene.activate(paint);
   } catch (err) {
-    worker?.terminate();
     if (gl.isContextLost()) return;
     if (paint && scene.paint !== paint) paint.dispose();
-    else if (!paint) for (const { prog } of Object.values(linked || {})) gl.deleteProgram(prog);
+    else if (!paint) for (const { prog } of Object.values(linked)) gl.deleteProgram(prog);
     if (signal.aborted) return;
     console.warn("wishlist scene:", err);
     scene.destroy();

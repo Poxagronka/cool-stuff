@@ -19,10 +19,10 @@
 // in world units. RAINFIELD places precipitation and clips splashes.
 // the windward fir is trees.roots[0..3]. tag the right half of each crown
 // with +2 on twig.w and put the tip first in tips. keep leaders at the front.
-// strikeSites(mesh,land,lower,sea) returns {lists, exposed}. index lists by
-// the exported FIR, PEAK, ARCH, SEA (stack), SAND constants in that order.
-// each site is {kind,i,p}. exposed(kind,xyz,cam,time,squallAge) tests the
-// frame and wash. canStrike(cam) checks whether enough of the scene is visible.
+// strikeSites(mesh,land,lower) returns lists of places, indexed by the exported
+// FIR, PEAK, ARCH, SEA (stack), SAND constants in that order. each site is {kind,i,p}.
+// exposure(land,sea) returns the test (kind,xyz,cam,time,squallAge) of the frame and
+// the wash. canStrike(cam) checks whether enough of the scene is visible.
 // i is a float offset in roots or solid.pos. lower marks non-summit vertices.
 // p is xyz, omitted on moving firs. origin(kind,hit,rnd) and retry(source,
 // hit,attempt,rnd) return xyz above the site. sea?.height(x,z,time) is in world units.
@@ -49,7 +49,7 @@ import { strand } from "./scene-shore.js";
 import { pause } from "./scene-gl.js";
 
 export { BOX, FIELD };
-export { canStrike, strikeSites, origin, retry, FIR, PEAK, ARCH, SEA, SAND } from "./scene-sites.js";
+export { canStrike, exposure, strikeSites, origin, retry, FIR, PEAK, ARCH, SEA, SAND } from "./scene-sites.js";
 export { Camera, heroHeight } from "./scene-camera.js";
 export { rngOf } from "./scene-land.js";
 export { sampler } from "./scene-mesh.js";

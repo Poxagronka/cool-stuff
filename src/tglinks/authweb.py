@@ -7,7 +7,7 @@ the search javascript.
 import html
 from urllib.parse import quote
 
-from . import brand
+from . import assets, brand
 
 SHELL = """<!doctype html>
 <html lang="en">
@@ -125,10 +125,10 @@ document.addEventListener("click", e => {
 
 INPLACE_JS = """
 <script type="module">
-import { start } from "/static/inplace.js";
+import { start } from "@inplace";
 start();
 </script>
-"""
+""".replace("@inplace", f"{assets.ROOT}/inplace.js")
 
 
 def user_href(name: str) -> str:

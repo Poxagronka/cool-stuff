@@ -10,10 +10,9 @@ from pathlib import Path
 import httpx
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-from fastapi.staticfiles import StaticFiles
 
 from . import (
-    accounts, ask, authweb, boards, boardweb, brand, coverroutes, covers, db,
+    accounts, ask, assets, authweb, boards, boardweb, brand, coverroutes, covers, db,
     gitvault, hidden, pipeline, portal, saved, translate, urls, vault, web,
     wishes, wishpics, wishroutes, wishweb,
 )
@@ -90,28 +89,7 @@ async def startup() -> None:
 # including every api route the page itself calls
 OPEN_PATHS = ("/webhook", "/health", "/join", "/signin", "/favicon.svg", "/b", "/w", "/static")
 
-
-class Fresh(StaticFiles):
-    """Static files the browser asks about every time: the names carry no version."""
-
-    def file_response(self, *args, **kwargs) -> Response:
-        response = super().file_response(*args, **kwargs)
-        response.headers["cache-control"] = "no-cache"
-        return response
-
-
-def coast_files(folder: Path) -> Fresh:
-    """A coast is its own land. The rest of the scene, and the worker, is asked for
-    beside it and comes from the engine that all the coasts share."""
-    files = Fresh(directory=folder)
-    files.all_directories.append(folder.parent / "engine")
-    return files
-
-
-STATIC = Path(__file__).parent / "static"
-for land in (STATIC / "wish" / "scenes").glob("*/scene-coast.js"):
-    app.mount(f"/static/wish/scenes/{land.parent.name}", coast_files(land.parent))
-app.mount("/static", Fresh(directory=STATIC))
+assets.mount(app)
 app.include_router(wishroutes.router)
 app.include_router(coverroutes.router)
 

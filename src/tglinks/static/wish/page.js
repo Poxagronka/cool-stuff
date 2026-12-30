@@ -1,7 +1,7 @@
 // the wishlist page for everybody. the server already drew all of it: this only
 // reserves without a reload, keeps the cards current and adds the weather.
 
-import { send, why } from "/static/upload.js";
+import { send, why } from "../upload.js";
 import { createCycle } from "./cycle.js";
 import { createPoll } from "./poll.js";
 import { createStage } from "./stage.js";
@@ -234,7 +234,7 @@ ornament(async () => {
   root.style.setProperty("--fog", `url("${fogUrl()}")`);
 });
 ornament(async () => { ({ burst } = await import("./burst.js")); });
-let canvas = $("wish-scene"), still = null;
+let canvas = $("wish-scene"), still = null, crew = null, mist = null;
 /** A destroyed scene takes the context of its canvas with it, so each gets its own. */
 function clean() {
   const fresh = canvas.cloneNode();
@@ -242,27 +242,60 @@ function clean() {
   return canvas = fresh;
 }
 
+/** On a first visit the browser needs seconds for the programs of a scene, and meanwhile a haze
+ *  breathes in its place. It comes so late that nobody sees it when they are still there. */
+function haze() {
+  const el = document.createElement("div");
+  el.className = "wish-mist";
+  canvas.after(el);
+  el.animate({ opacity: [0, 1] }, { delay: 500, duration: 900, easing: "ease-in", fill: "both" });
+  return el;
+}
+
+/** The first frame comes out of it. */
+function lift() {
+  const el = mist;
+  mist = null;
+  if (el) el.animate({ opacity: [getComputedStyle(el).opacity, 0] },
+    { duration: 800, easing: "ease-out", fill: "forwards" }).onfinish = () => el.remove();
+}
+
 const stage = createStage({
   cycle: createCycle(),
   awake: () => !reduced && !document.hidden,
-  // each coast is a folder of its own to the browser, the server adds the shared engine
-  load: coast => ornament(() => import(`./scenes/${coast}/scene.js`)),
+  // each coast is a folder of its own to the browser, the server adds the shared engine. its
+  // workers begin with the land while the scene itself is still on its way
+  load: coast => ornament(async () => {
+    const { hire } = await import(`./scenes/${coast}/scene-hire.js`);
+    crew?.dismiss();
+    crew = hire({ seed: data.token, reduced });
+    return import(`./scenes/${coast}/scene.js`);
+  }),
   build({ createScene }, options) {
+    const hired = crew;
+    crew = null;
     // the last frame of the old scene. the new one takes it away with its first
     still = options.from?.still;
+    if (!still) mist ??= haze();
     // a scene measures its canvas at the start, and the still one's is a low strip
     root.classList.remove("wish-flat");
-    return createScene(clean(), { seed: data.token, reduced, ...options });
+    return createScene(clean(), { seed: data.token, reduced, crew: hired, drawn: lift, ...options });
   },
   settle(coast, scene) {
+    lift();
     // no scene: a small picture of the coast, on a canvas that nothing has failed on
     if (!scene) {
       still?.remove();
       still = null;
       clean();
     }
-    root.style.setProperty("--still", `url(/static/wish/scenes/${coast}.jpg)`);
+    root.style.setProperty("--still", `url("${new URL(`./scenes/${coast}.jpg`, import.meta.url)}")`);
     root.classList.toggle("wish-flat", !scene);
+  },
+  // workers that no scene has taken build a coast that nobody waits for
+  done() {
+    crew?.dismiss();
+    crew = null;
   },
 });
 export const setBackdrop = stage.set;

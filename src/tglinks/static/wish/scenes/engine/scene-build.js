@@ -6,6 +6,7 @@ import { noiseData, pause } from "./scene-gl.js";
 import { loosen, paired } from "./scene-pieces.js";
 import { bakeAir } from "./scene-air.js";
 import { bakeLight } from "./scene-bake.js";
+import { survey } from "./scene-targets.js";
 
 // only the main-thread fallback needs to subdivide the work. feed the
 // unmodified cutter disjoint ranges in its usual order with one random stream.
@@ -96,6 +97,8 @@ export async function build({ seed, small, flying }, signal) {
     const cut = signal ? batches : loosen;
     const loose = await cut(mesh, rngOf(seed + "/pieces"), { ...SHAPE, arch: land.shore.arch }, signal);
     mesh.loose = await paired(mesh, loose);
+    await rest();
+    mesh.survey = survey(mesh, land);
   }
   return { land, mesh, sea, noise, key: mesh.loose?.homes.land.key };
 }
@@ -117,32 +120,16 @@ export function transfers(data) {
   return [...buffers];
 }
 
-/**
- * the coast, and the worker that made it: in a storm it goes on to solve the lightning.
- * a second one makes the waves meanwhile
- */
-export async function loadCoast(request, signal) {
-  const workers = [];
-  const ask = (request) => {
-    const worker = new Worker(new URL("./scene-worker.js", import.meta.url), { type: "module" });
-    workers.push(worker);
-    return new Promise((resolve, reject) => {
-      const fail = e => { e.preventDefault(); reject(e); };
-      worker.onerror = worker.onmessageerror = fail;
-      worker.onmessage = ({ data }) => data?.error ? reject(data.error) : resolve(data);
-      signal.addEventListener("abort", reject, { once: true });
-      worker.postMessage(request);
-    });
-  };
+/** what the workers of a coast made. without workers it is built here, in small steps */
+export async function loadCoast({ request, made, dismiss }, signal) {
   try {
-    const [result, tiles] = await Promise.all([ask(request), ask({ tiles: true, small: request.small })]);
-    workers.pop().terminate();
+    const [result, tiles] = await made;
     Object.assign(result.sea, tiles);
     // structured clone drops properties added to typed arrays
     if (result.key != null) result.mesh.loose.homes.land.key = result.key;
-    return { ...result, worker: workers[0] };
+    return result;
   } catch {
-    for (const worker of workers) worker.terminate();
+    dismiss();
     signal.throwIfAborted();
   }
   const data = await build(request, signal);

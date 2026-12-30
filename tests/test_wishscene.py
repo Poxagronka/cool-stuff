@@ -1,0 +1,53 @@
+"""The scene behind a wishlist, played in node on a webgl that only takes notes."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tglinks import wishweb
+
+SCENES = Path(wishweb.__file__).parent / "static" / "wish" / "scenes"
+COASTS = sorted(land.parent for land in SCENES.glob("*/scene-coast.js"))
+
+
+@pytest.fixture(scope="module", params=COASTS, ids=lambda coast: coast.name)
+def opening(request, tmp_path_factory):
+    """one opening of a coast, with the engine beside it, as the site serves them"""
+    if not shutil.which("node"):
+        pytest.skip("no node here")
+    folder = tmp_path_factory.mktemp("scene")
+    shutil.copytree(SCENES / "engine", folder, dirs_exist_ok=True)
+    shutil.copytree(request.param, folder, dirs_exist_ok=True)
+    shutil.copy(Path(__file__).parent / "fixtures" / "scene_opening.mjs", folder)
+    (folder / "package.json").write_text('{"type": "module"}')
+    done = subprocess.run(["node", "scene_opening.mjs"], cwd=folder, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def test_no_pipeline_is_built_after_the_whirl(opening):
+    # a pass that draws in a new way needs its look in scene-rehearsal.js, and a dead look goes
+    played = opening["played"]
+    assert {name: case["late"] for name, case in played.items()} == dict.fromkeys(played, [])
+    assert not played["storm"]["idle"]
+
+
+def test_a_browser_without_a_gpu_gets_no_scene_and_keeps_no_workers(opening):
+    assert opening["slow"] == [[None, 1]] * 3
+
+
+# without motion the whole land comes in one frame, and the page would stand still for a second
+@pytest.mark.parametrize("kind", ["works", "reduced"])
+def test_a_worker_builds_every_pipeline_before_the_first_grain(opening, kind):
+    works = opening["helped"][kind]
+    assert not works["missed"] and not works["late"]
+    assert works["drawn"] == 1 and works["ended"]
+
+
+@pytest.mark.parametrize("kind", ["breaks", "silent"])
+def test_a_worker_that_is_of_no_help_does_not_keep_the_scene(opening, kind):
+    helped = opening["helped"][kind]
+    assert helped["drawn"] == 1 and helped["ended"] and helped["longest"] <= 8000

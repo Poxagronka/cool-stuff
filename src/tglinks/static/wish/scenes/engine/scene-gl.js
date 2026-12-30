@@ -1,5 +1,11 @@
 // small webgl2 helpers and the matrix maths, cut down from the meteoblend engine.
 
+export const UNITS = {
+  uMap: 0, uDepth: 1, uFog: 2, uNoise: 3, uField: 4, uCache: 5, uWorld: 6,
+  uNormal: 11, uLit: 12, uAirMap: 13, // scatter owns 8 through 10
+  uSeaMoveA: 16, uSeaMoveB: 17, uSeaFaceA: 18, uSeaFaceB: 19, uSeaCoast: 20, uSeaLace: 21,
+};
+
 export const QUAD_VS = `#version 300 es
 out vec2 vUv;
 void main() {
@@ -22,37 +28,49 @@ export const pause = (ms) => new Promise((go) => {
  * linked programs from `{name: [vertex, fragment]}`, with every active uniform
  * looked up by its bare name. they compile side by side, and none is asked for
  * its result before the driver is done, because the question blocks the page.
+ * only a few are on their way at a time: metal reads so many and no more, and a pipeline that a
+ * frame needs meanwhile stands in line behind all that were sent, for half a second.
  * `check` throws when nobody waits for them any more. `each` hears of every program
  * as it is ready, `first` is in a hurry, `background` waits for an idle page.
  */
 export async function programs(gl, sources, check, { each, first, background } = {}) {
   const later = gl.getExtension("KHR_parallel_shader_compile");
-  const started = [], compiled = new Map(), linked = {};
+  // a worker has no frame that could wait, but its own pipelines do
+  const hands = !later ? Infinity : typeof window === "undefined" ? 6 : Math.max(3, (navigator.hardwareConcurrency || 0) - 3);
+  const left = Object.entries(sources), started = [], waiting = [], compiled = new Map(), linked = {};
   const rest = async () => { await (background ? idle() : pause()); check(); };
-  try {
-    // submit the entire queue before asking the driver a single question
-    for (const [name, pair] of Object.entries(sources)) {
-      if (background) await rest();
-      const prog = gl.createProgram();
-      started.push({ name, prog, pair });
-      pair.forEach((source, i) => {
-        if (!compiled.has(source)) {
-          const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
-          compiled.set(source, s);
-          gl.shaderSource(s, source);
-          gl.compileShader(s);
-        }
-        gl.attachShader(prog, compiled.get(source));
-      });
-      gl.linkProgram(prog);
-    }
+  const send = ([name, pair]) => {
+    const prog = gl.createProgram();
+    started.push(prog);
+    // a triangle over the screen or the colour of a grain is read in no time
+    waiting.push({ name, prog, pair, long: pair.filter(source => source.length > 700).length });
+    pair.forEach((source, i) => {
+      if (!compiled.has(source)) {
+        const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
+        compiled.set(source, s);
+        gl.shaderSource(s, source);
+        gl.compileShader(s);
+      }
+      gl.attachShader(prog, compiled.get(source));
+    });
+    gl.linkProgram(prog);
     gl.flush();
-    if (!first && !later) await rest();
-    for (const { name, prog, pair } of started) {
-      while (later && !gl.getProgramParameter(prog, later.COMPLETION_STATUS_KHR)) {
+  };
+  const ready = ({ prog }) => !later || gl.getProgramParameter(prog, later.COMPLETION_STATUS_KHR);
+  try {
+    while (left.length || waiting.length) {
+      while (left.length && waiting.reduce((sum, { long }) => sum + long, 0) < hands) {
+        if (background) await rest();
+        send(left.shift());
+      }
+      if (!first) await rest();
+      const at = waiting.findIndex(ready);
+      if (at < 0) {
         await pause(first ? 1 : 5);
         check();
+        continue;
       }
+      const [{ name, prog, pair }] = waiting.splice(at, 1);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
         const log = [gl.getProgramInfoLog(prog), ...pair.map(src => gl.getShaderInfoLog(compiled.get(src)))];
         throw new Error(`${name}: ${log.filter(Boolean).join(" ")}`);
@@ -64,11 +82,10 @@ export async function programs(gl, sources, check, { each, first, background } =
       }
       linked[name] = { prog, u };
       each?.([name, linked[name]]);
-      if (!first) await rest();
     }
     return linked;
   } catch (error) {
-    for (const { prog } of started) gl.deleteProgram(prog);
+    for (const prog of started) gl.deleteProgram(prog);
     throw error;
   } finally {
     for (const shader of compiled.values()) gl.deleteShader(shader);

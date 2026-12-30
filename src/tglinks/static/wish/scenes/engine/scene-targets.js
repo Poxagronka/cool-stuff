@@ -1,4 +1,4 @@
-import { strikeSites, FIR, PEAK, ARCH, SEA, SAND } from "./scene-coast.js";
+import { exposure, strikeSites, FIR, PEAK, ARCH, SEA, SAND } from "./scene-coast.js";
 import { firTip } from "./scene-wind.js";
 
 const bin = (x) => Math.floor(x * 16);
@@ -29,6 +29,37 @@ function indexSurface({ pos, index }) {
   return { cells, lower };
 }
 
+// match a site to one of the triangles which actually owns its vertex.
+// the storm only needs the original surface, never the moving texels.
+function attach(lists, corners) {
+  const byX = new Map();
+  for (const list of lists) for (const site of list) {
+    if (site.kind === FIR) continue;
+    const x = site.p[0];
+    if (!byX.has(x)) byX.set(x, []);
+    byX.get(x).push(site);
+  }
+  for (let i = 0; i < corners.length; i += 4) {
+    const row = byX.get(corners[i]);
+    if (!row) continue;
+    for (const site of row) {
+      if (site.p[1] === corners[i + 1] && site.p[2] === corners[i + 2]) site.piece = Math.floor(i / 12);
+    }
+  }
+}
+
+/** what the storm asks of a coast before its first stroke, packed for the way to the page */
+export function survey(mesh, land) {
+  const { cells, lower } = indexSurface(mesh.solid), lists = strikeSites(mesh, land, lower);
+  attach(lists, mesh.loose.land.pos.subarray(0, mesh.loose.homes.land.length * 3));
+  const bins = [...cells.values()];
+  let end = 0;
+  return {
+    lists, keys: Int32Array.from(cells.keys()), tops: Float32Array.from(bins, c => c.top),
+    ends: Uint32Array.from(bins, c => end += c.triangles.length), triangles: Uint32Array.from(bins.flatMap(c => c.triangles)),
+  };
+}
+
 function blocked(v, triangles, x, y, z, dx, dy, dz) {
   for (let i = 0; i < triangles.length; i += 3) {
     const a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
@@ -49,9 +80,10 @@ function blocked(v, triangles, x, y, z, dx, dy, dz) {
 }
 
 export class Sight {
-  constructor(solid) {
-    const { cells, lower } = indexSurface(solid);
-    Object.assign(this, { cells, lower, pos: solid.pos });
+  constructor(pos, { keys, tops, ends, triangles }) {
+    this.pos = pos;
+    this.cells = new Map();
+    keys.forEach((id, i) => this.cells.set(id, { top: tops[i], triangles: triangles.subarray(i && ends[i - 1], ends[i]) }));
   }
 
   clear(cam, x, y, z) {
@@ -71,9 +103,10 @@ export class Sight {
 
 export class Targets extends Sight {
   constructor(mesh, land, sea) {
-    super(mesh.solid);
+    super(mesh.solid.pos, mesh.survey);
     this.trees = mesh.trees;
-    Object.assign(this, strikeSites(mesh, land, this.lower, sea));
+    this.lists = mesh.survey.lists;
+    this.exposed = exposure(land, sea);
   }
 
   point(target, t, wind) {

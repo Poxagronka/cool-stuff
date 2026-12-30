@@ -10,9 +10,10 @@ const SWITCH = 4; // seconds from the light of custom to the running day, and ba
 
 /** `load(coast)` gives the code of a coast or null, `build(code, options)` the promise
     of a scene, which can be released and destroyed before it is kept, and
-    `settle(coast, scene)` hears what stands there now. `awake()` says whether anybody
-    is there to see the dynamic backdrop change. */
-export function createStage({ load, build, settle, awake, cycle, patience = 1500 }) {
+    `settle(coast, scene)` hears what stands there now. `done()` hears that no change is
+    on its way any more: what was loaded and not built is spare then. `awake()` says
+    whether anybody is there to see the dynamic backdrop change. */
+export function createStage({ load, build, settle, done, awake, cycle, patience = 1500 }) {
   let wanted, shown, scene = null, busy = false;
   let coast, making = null, leaving = null; // the coast on its way, and its end if it got one
   // custom: a day of 0 seconds stands still, and no wind means the one of the weather
@@ -77,6 +78,7 @@ export function createStage({ load, build, settle, awake, cycle, patience = 1500
       clock();
     }
     busy = false;
+    done();
   }
 
   return { set, clock, get scene() { return scene; } };

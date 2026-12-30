@@ -1,6 +1,6 @@
 // the storm owns timing, targets and worker. the pass owns just the ribbon
 // buffers and draws after the fog with depth testing on and writes off.
-import { ARC_VERTICES, CHIPS, Storm } from "./scene-storm.js";
+import { ARC_VERTICES, CHIPS } from "./scene-storm.js";
 import { ARC_VS, ARC_FS, CHIP_VS, CHIP_FS } from "./scene-storm-glsl.js";
 import { FALL_VS, FALL_FS } from "./scene-rain-glsl.js";
 import { crowd, vertexArray } from "./scene-gl.js";
@@ -20,31 +20,6 @@ export function weatherPrograms({ reduced, moods, storm }) {
     initial: { ...(fall && FALL), ...(charged && STORM) },
     deferred: !charged && !reduced && { ...(!fall && FALL), ...STORM },
   };
-}
-
-export function createWeather(seed, mesh, land, sea, reduced, mood, worker) {
-  const storm = new Storm(seed, mesh, land, sea, reduced, mood, worker);
-  if (!reduced && mesh.loose) attach(storm.targets, mesh.loose.land.pos.subarray(0, mesh.loose.homes.land.length * 3));
-  return storm;
-}
-
-// match a site to one of the triangles which actually owns its vertex.
-// the worker only needs the original surface, never the moving texels.
-function attach({ lists }, corners) {
-  const byX = new Map();
-  for (const list of lists) for (const site of list) {
-    if (site.kind === FIR) continue;
-    const x = site.p[0];
-    if (!byX.has(x)) byX.set(x, []);
-    byX.get(x).push(site);
-  }
-  for (let i = 0; i < corners.length; i += 4) {
-    const row = byX.get(corners[i]);
-    if (!row) continue;
-    for (const site of row) {
-      if (site.p[1] === corners[i + 1] && site.p[2] === corners[i + 2]) site.piece = Math.floor(i / 12);
-    }
-  }
 }
 
 export function stepWeather(storm, mood, dt, squall, cam, count, time, ready) {
@@ -68,21 +43,16 @@ export class WeatherPass {
     return [pin(storm.events[0]?.target), pin(storm.events[1]?.target), pin(storm.target)];
   }
 
-  fall(painter, f, warm = false) {
+  fall(painter, f) {
     const { gl, p } = painter;
     const rain = f.storm.rain, snow = f.mood.uFlakes;
-    if (!p.fall || (!warm && !rain && !snow)) return;
+    if (!p.fall || (!rain && !snow)) return;
     gl.bindVertexArray(painter.empty);
     const u = painter.use("fall", f);
-    if (rain || warm) {
+    if (rain) {
       const amount = rain * f.extra, small = f.vw < 760;
       gl.uniform1i(u.uType, 0);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, warm ? 1 : crowd(gl, u.uCrowd, small ? PARTICLES.lightRain : PARTICLES.rain, amount));
-      if (warm) {
-        gl.uniform1i(u.uType, 2);
-        gl.drawArrays(gl.POINTS, 0, 1);
-        return;
-      }
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, crowd(gl, u.uCrowd, small ? PARTICLES.lightRain : PARTICLES.rain, amount));
       gl.uniform1i(u.uType, 1);
       gl.drawArrays(gl.POINTS, 0, crowd(gl, u.uCrowd, small ? PARTICLES.lightSplash : PARTICLES.splash, amount) * 3);
     }

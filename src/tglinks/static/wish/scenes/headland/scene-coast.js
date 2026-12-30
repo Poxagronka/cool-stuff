@@ -15,7 +15,7 @@ export { BOX, FIELD, heroHeight };
 export { Camera } from "./scene-camera.js";
 export { rngOf } from "./scene-random.js";
 export { sampler } from "./scene-mesh.js";
-export { canStrike, strikeSites, origin, retry, FIR, PEAK, ARCH, SEA, SAND } from "./scene-sites.js";
+export { canStrike, exposure, strikeSites, origin, retry, FIR, PEAK, ARCH, SEA, SAND } from "./scene-sites.js";
 export { SHORE } from "./scene-shore-glsl.js";
 
 export const RIDGE = { plane: -0.82, front: -0.46, split: 0.336 };

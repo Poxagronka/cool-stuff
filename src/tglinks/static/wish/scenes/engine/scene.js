@@ -9,8 +9,10 @@ import { Pace, REST } from "./scene-pace.js";
 import { programs } from "./scene-gl.js";
 import { Stir } from "./scene-scatter.js";
 import { Gather, raise, release, STRIKE } from "./scene-gather.js";
+import { hire } from "./scene-hire.js";
 
 const PIXELS = 1440 * 900 * 4; // a big screen is drawn softer than a small one
+const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -24,6 +26,8 @@ const smooth = (a, b, x) => {
 // wind goes from 0 to 1, null leaves it to the weather. a storm blows as it likes.
 // release() turns the land back into dust, destroys the scene and resolves to what the
 // next createScene() takes as `from`, so that one eddy lives through a change of coast.
+// `crew` are the workers of this coast, if the page has already put them to work.
+// `drawn` is called once, with the first frame.
 /** resolves to the scene when it is built, or to null when this browser cannot draw it */
 export function createScene(canvas, options) {
   let scene;
@@ -36,6 +40,7 @@ export function createScene(canvas, options) {
   }).catch(err => {
     console.warn("wishlist scene:", err);
     scene?.destroy();
+    options?.crew?.dismiss();
     return null;
   });
   // both also work before the coast is there, the promise then gives null
@@ -49,11 +54,15 @@ class Scene {
     const { seed, reduced } = options;
     const gl = canvas.getContext("webgl2", {
       alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: "high-performance",
+      failIfMajorPerformanceCaveat: true,
     });
-    if (!gl) throw new Error("no webgl2");
-    Object.assign(this, { canvas, gl, seed, reduced: !!reduced, failed: options.failed });
+    // without a gpu a frame takes seconds, and firefox gives the context all the same
+    const card = gl?.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl?.RENDERER;
+    if (!gl || SOFTWARE.test(gl.getParameter(card))) throw new Error("no webgl2 on a gpu");
+    Object.assign(this, { canvas, gl, seed, reduced: !!reduced, drawn: options.drawn, failed: options.failed });
     const rnd = rngOf(`${seed}/air`);
-    this.small = Math.min(innerWidth, innerHeight) < 700;
+    this.crew = options.crew ?? hire(options);
+    this.small = this.crew.request.small;
     this.cam = new Camera();
     this.moods = new Moods(options);
     this.air = new Motes(this.small ? 110 : 260, rnd);
@@ -168,7 +177,7 @@ class Scene {
     if (away && !this.reduced && real > 0 && real < 0.03) return;
     this.last = now;
     const g = this.gather;
-    g?.step(real, !!this.paint && !g.warming?.length);
+    g?.step(real, !!this.paint && !g.rehearsal?.queue.length);
     if (g?.done) {
       g.dispose(this.gl);
       this.gather = null;
@@ -177,7 +186,7 @@ class Scene {
     const dt = this.reduced ? 0 : g && real > 0.06 ? 1 / 60 : Math.min(real, 0.05);
     // an unusually early timed change waits at its first sample until
     // all weather programs have linked and had their first draw.
-    const warm = this.linking || this.paint?.queue.length;
+    const warm = this.linking || this.paint?.rehearsal;
     this.moods.step(warm ? 0 : dt, dt, this.storm?.wind[0]);
     this.step(dt, scroll, real, away || warm);
     if (this.gather?.flight < 0) this.gather.draw(this, scroll);
@@ -187,15 +196,17 @@ class Scene {
     }
     this.still?.remove();
     this.still = null;
+    this.drawn?.();
+    this.drawn = null;
   }
 
-  // what this weather does not need is linked when the page is idle
+  // what neither the flight nor this weather needs is linked when the page is idle
   later() {
     const { signal } = this.controller;
     programs(this.gl, this.deferred, () => signal.throwIfAborted(), { background: true }).then(linked => {
-      this.paint.queue = Object.entries(linked);
+      this.paint.learn(linked);
     }).catch(error => {
-      if (!signal.aborted) console.warn("wishlist weather:", error);
+      if (!signal.aborted) console.warn("wishlist scene:", error);
     }).finally(() => { if (!signal.aborted) this.linking = false; });
     this.deferred = null;
   }
@@ -296,6 +307,7 @@ class Scene {
     this.gone = this.dead = true;
     this.controller?.abort();
     this.ready(null);
+    this.crew.dismiss();
     this.gather?.dispose(this.gl);
     this.still?.remove();
     cancelAnimationFrame(this.frame);

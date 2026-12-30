@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from test_boards import swapped
 
-from tglinks import boards, boardstyle, boardweb, wishes, wishweb
+from tglinks import assets, boards, boardstyle, boardweb, wishes, wishweb
 
 STATIC = Path(wishweb.__file__).parent / "static" / "wish"
 SHARE = "https://links.test/w/tok-1"
@@ -206,7 +206,7 @@ async function play(first, at, {
   release = () => turns(5), broken = "", lost = "", awake = true, fails = false, taken = false,
 } = {}) {
   const log = [], settled = [], winds = [];
-  let alive = 0, most = 0, running = false, place = .7;
+  let alive = 0, most = 0, running = false, place = .7, crew = null;
   const clocks = [], take = [];
   const say = what => {
     log.push(what);
@@ -216,7 +216,13 @@ async function play(first, at, {
     for (const next of presses) stage.set(next);
   };
   const stage = createStage({
-    async load(coast) { say(`load ${coast}`); await turns(5); return coast === lost ? null : coast; },
+    async load(coast) {
+      say(`load ${coast}`);
+      crew = coast; // its workers begin with the code, and the scene takes them
+      await turns(5);
+      return coast === lost ? null : coast;
+    },
+    done() { crew = null; },
     awake: () => awake, patience: 20,
     cycle: {
       air: () => ({ light: place, day: 240, weather: "storm", fog: 40, wind: 1 }), run(on) { running = on; },
@@ -225,6 +231,7 @@ async function play(first, at, {
     settle: (coast, scene) => settled.push([coast, !!scene]),
     // like the engine: the promise can be released and destroyed too, and then gives null
     build(coast, { from, light, wind, failed }) {
+      crew = null;
       winds.push(wind);
       let gone = false;
       most = Math.max(most, ++alive);
@@ -261,7 +268,7 @@ async function play(first, at, {
   say("ready");
   take.forEach(away => away());
   await new Promise(go => setTimeout(go, 60));
-  return { log, settled, winds, clocks, alive, most, running, scene: !!stage.scene };
+  return { log, settled, winds, clocks, alive, most, running, crew, scene: !!stage.scene };
 }
 const cove = look("cove"), head = look("headland"), auto = look("headland", { auto: true });
 const night = look("headland", { light: "night" }), wild = look("cove", { auto: true });
@@ -308,6 +315,8 @@ def test_one_scene_lives_at_a_time_and_the_last_coast_wins(tmp_path):
     assert after["stuck"] == after["refused"] == [*away, "build headland day"]
     # pressed back before the old one has begun to leave: it stays
     assert after["quick"] == after["loading"] == ["load headland"]
+    # and no workers go on for a coast that nobody waits for
+    assert not any(case["crew"] for case in out.values())
     # while it leaves, and while the new one is built
     assert after["leaving"] == [*away, "load cove", "build cove day from dust of cove"]
     assert after["building"] == [
@@ -490,9 +499,31 @@ def test_no_placeholder_is_left_unfilled():
 
 
 def test_the_page_asks_only_for_static_files_that_exist():
-    # a scene that is not drawn yet has no small picture, and its tile stays plain
-    for name in re.findall(r"/static/wish/(?!scenes/)([\w.-]+)", page(mine=True)):
-        assert (STATIC / name).is_file()
+    asked = re.findall(rf"{assets.ROOT}/([\w./-]+)", page(mine=True))
+    assert {"wish/page.css", "wish/page.js", "wish/edit.js", "upload.js"} <= set(asked)
+    for name in asked:
+        file = assets.FOLDER / name
+        # a scene that is not drawn yet has no small picture, and its tile stays plain
+        assert file.is_file() or (assets.ENGINE / file.name).is_file() or file.suffix == ".jpg"
+
+
+def test_the_scripts_of_the_chosen_coast_come_in_one_round():
+    text = page(backdrop=wishes.BACKDROP | {"coast": "headland"})
+    early = re.findall(r'modulepreload" href="([^"]+)"', text)
+    scene = {name.rsplit("/", 1)[1] for name in early if "/scenes/headland/" in name}
+    # the first script and the last ones that a browser would hear of
+    assert {"scene.js", "scene-worker.js", "scene-warm.js", "scene-random.js",
+            "scene-shallows-glsl.js"} <= scene
+    assert len(early) == len(set(early)) and "/scenes/cove/scene" not in text
+    assert "edit.js" not in text
+
+
+def test_the_haze_stands_still_for_a_reader_who_asked_for_it():
+    # the shell stops the animations of every element, but `*` does not reach a ::before
+    css = (STATIC / "page.css").read_text()
+    calm = re.sub(r"@media \(prefers-reduced-motion: no-preference\) \{(?:[^{}]|\{[^{}]*\})*\}", "", css)
+    assert calm != css and "wish-mist" in calm
+    assert not re.search(r"\.wish-mist[^{}]*\{[^}]*animation", calm)
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="no node here")
