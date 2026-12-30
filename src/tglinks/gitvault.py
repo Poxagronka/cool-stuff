@@ -94,6 +94,48 @@ async def ensure_clone(root: Path, repo_url: str, token: str) -> bool:
     return True
 
 
+async def _close_rebase(root: Path) -> bool:
+    """Get out of a rebase that a killed process left open, with every note kept.
+
+    An abort would put the old tip of the branch over the disk, and the notes
+    written since, committed on the detached head or not, would be gone. So the
+    branch is taken up again under the files as they are. Only two kinds go back
+    to what the branch has: a file that is just what the remote had, because our
+    own change of it was still waiting to be replayed, and a file with conflict
+    marks in it. Killed halfway, it can be done again from the start.
+    """
+    state = next((path for name in ("rebase-merge", "rebase-apply")
+                  if (path := root / ".git" / name).is_dir()), None)
+    if state is None:
+        return True
+    log.warning("a rebase was left open, going back to the branch")
+
+    async def names(*args: str) -> set[str]:
+        code, out = await _git(root, *args)
+        # grep says 1 when it found nothing
+        if code > (args[0] == "grep"):
+            raise OSError(out[:300])
+        return set(out.split("\0")) - {""}
+
+    try:
+        branch = (state / "head-name").read_text().strip()
+        onto = (state / "onto").read_text().strip()
+        await names("add", "-A")
+        diff = ("diff", "--cached", "--name-only", "--no-renames", "-z")
+        changed = await names(*diff, branch)
+        marked = await names("grep", "--cached", "-l", "-z", "-e", "^<<<<<<< ")
+        back = changed - await names(*diff, onto) | changed & marked
+        await names("symbolic-ref", "HEAD", branch)
+        if back:
+            await names("--literal-pathspecs", "restore", "--source=HEAD", "--staged",
+                        "--worktree", "--", *sorted(back))
+        await names("rebase", "--quit")
+    except OSError as err:
+        log.error("the open rebase stays: %s", err)
+        return False
+    return True
+
+
 async def commit_push(root: Path, message: str) -> bool:
     """Commit whatever changed and push, rebasing once on rejection.
 
@@ -103,6 +145,8 @@ async def commit_push(root: Path, message: str) -> bool:
     await _git(root, "config", "user.name", AUTHOR[0])
     await _git(root, "config", "user.email", AUTHOR[1])
 
+    if not await _close_rebase(root):
+        return False
     code, _ = await _git(root, "add", "-A")
     if code:
         return False

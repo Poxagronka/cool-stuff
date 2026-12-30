@@ -338,3 +338,12 @@ def test_a_site_that_refused_is_asked_again_ever_more_rarely(
     assert left == ([cluster] if again else [])
     asyncio.run(saved.write_notes(conn, tmp_path, left, asyncio.Lock()))
     assert no_pipeline == left
+
+
+def test_a_broken_link_does_not_hold_the_pull(conn, tmp_path, no_pipeline):
+    client = Fake([Msg(90, "http://localhost:99999/x https://[cdn]/y"),
+                   Msg(91, "https://good.example/a", 1)])
+    assert pull(conn, client, tmp_path)["seen"] == 2
+    assert db.get_state(conn, saved.MARK) == "91"
+    assert [r["raw_url"] for r in conn.execute("SELECT raw_url FROM link")] == [
+        "https://good.example/a"]

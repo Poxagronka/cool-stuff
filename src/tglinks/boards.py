@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS pin (
   board_id  INTEGER NOT NULL,
   url       TEXT NOT NULL,
   pinned_at TEXT NOT NULL,
+  -- one of the links behind the card: its url can move, see hidden.follow
+  raw_url   TEXT,
   PRIMARY KEY (board_id, url)
 );
 """
@@ -40,6 +42,8 @@ PINS_MAX = 1000
 def setup(conn: sqlite3.Connection) -> None:
     covers.setup(conn)
     conn.executescript(SCHEMA)
+    if "raw_url" not in {r["name"] for r in conn.execute("PRAGMA table_info(pin)")}:
+        conn.execute("ALTER TABLE pin ADD COLUMN raw_url TEXT")
     conn.commit()
 
 
@@ -138,8 +142,10 @@ def toggle_pin(conn: sqlite3.Connection, owner: int, board_id: int, url: str) ->
         return None
     # or ignore: two tabs pinning the same card at once is not an error
     conn.execute(
-        "INSERT OR IGNORE INTO pin(board_id, url, pinned_at) VALUES(?,?,?)",
-        (board_id, url, _now()),
+        "INSERT OR IGNORE INTO pin(board_id, url, pinned_at, raw_url) VALUES(?,?,?,"
+        " (SELECT l.raw_url FROM link l JOIN entry e ON e.cluster_id = l.cluster_id"
+        "  WHERE e.url = ? ORDER BY l.id LIMIT 1))",
+        (board_id, url, _now(), url),
     )
     conn.commit()
     return True

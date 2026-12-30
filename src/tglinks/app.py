@@ -603,6 +603,9 @@ async def catch_up() -> None:
             await gitvault.publish(app.state, "link", [p.stem for p in notes])
 
 
+_sweeping = asyncio.Lock()
+
+
 async def sweep() -> None:
     """What an earlier run left undone, and a saved-messages pull if one is due.
 
@@ -618,16 +621,19 @@ async def sweep() -> None:
 
     Notes that were written and never reached the repo go out on every wake,
     which costs one look at the clone. A failed chat link waits until the pull
-    is due, or a link that always fails would be fetched on every message.
+    is due, or a link that always fails would be fetched on every message. And
+    the pull stays due until the first wake is through with those links, so a
+    wake that comes meanwhile leaves the whole of it to the first.
     """
     try:
         if VAULT_REPO:
             async with _lock:
                 await gitvault.commit_push(app.state.vault, "link: left over from an earlier run")
-        if not saved.due(app.state.conn):
+        if _sweeping.locked() or not saved.due(app.state.conn):
             return
-        await catch_up()
-        await run_saved("the machine is awake anyway")
+        async with _sweeping:
+            await catch_up()
+            await run_saved("the machine is awake anyway")
     except saved.SessionTrouble as trouble:
         # loudly: the pull reads nothing at all in this state, and reading
         # nothing is exactly what a healthy run looks like from the outside

@@ -12,7 +12,8 @@ put a portal decision into the collection and hand it to git.
 
 The url of a note moves, though: a page read again may name another address, or
 turn out to be the same page as another card. So the row also remembers a link
-as it was posted, which never changes, and `follow` moves the row after it.
+as it was posted, which never changes, and `follow` moves the row after it. The
+pins of the boards are rows of the same kind and move the same way.
 """
 
 import sqlite3
@@ -55,7 +56,7 @@ def hide(conn: sqlite3.Connection, url: str, account_id: int | None = None) -> b
     is the ordinary way it happens — so the second one keeps the first stamp.
     """
     clean = clean_url(url)
-    if not clean:
+    if not canon.key(clean):
         return False
     conn.execute(
         "INSERT OR IGNORE INTO hidden_url(url, hidden_at, hidden_by) VALUES(?,?,?)",
@@ -74,14 +75,20 @@ def unhide(conn: sqlite3.Connection, url: str) -> bool:
     return True
 
 
-def follow(conn: sqlite3.Connection) -> None:
-    """Bring every row to the url its card has now.
+def follow(conn: sqlite3.Connection, table: str) -> None:
+    """Bring every row of `hidden_url` or `pin` to the url its card has now.
 
     The remembered link leads. Without one, or when that link is gone, the card
     is looked up by its url, and then by the link that url itself would be.
-    Two hidden cards that became one become one row.
+    Two cards that became one become one row.
     """
-    for row in conn.execute("SELECT url, raw_url FROM hidden_url").fetchall():
+    # the pins are many and this runs on every publish, so only the rows whose
+    # card is not where they say it is are looked up one by one
+    moved = conn.execute(
+        f"SELECT rowid, url, raw_url FROM {table} WHERE raw_url IS NULL OR (raw_url, url) NOT IN"
+        " (SELECT l.raw_url, e.url FROM link l JOIN entry e ON e.cluster_id = l.cluster_id)"
+    ).fetchall()
+    for row in moved:
         now = conn.execute(
             "SELECT l.raw_url, e.url FROM link l JOIN entry e ON e.cluster_id = l.cluster_id"
             " WHERE l.raw_url = :raw OR e.url = :url OR l.norm_key = :key"
@@ -89,14 +96,15 @@ def follow(conn: sqlite3.Connection) -> None:
             {"raw": row["raw_url"], "url": row["url"], "key": canon.key(row["url"])},
         ).fetchone()
         if now and tuple(now) != (row["raw_url"], row["url"]):
-            conn.execute("UPDATE OR REPLACE hidden_url SET raw_url = ?, url = ? WHERE url = ?",
-                         (now["raw_url"], now["url"], row["url"]))
+            conn.execute(f"UPDATE OR REPLACE {table} SET raw_url = ?, url = ? WHERE rowid = ?",
+                         (now["raw_url"], now["url"], row["rowid"]))
             conn.commit()
 
 
 def all_urls(conn: sqlite3.Connection) -> set[str]:
     """Every hidden url at once, as of now: the index holds on to it until the next load."""
-    follow(conn)
+    for table in ("hidden_url", "pin"):
+        follow(conn, table)
     return {r["url"] for r in conn.execute("SELECT url FROM hidden_url")}
 
 

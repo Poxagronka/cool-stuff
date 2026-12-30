@@ -118,12 +118,9 @@ def web_url(raw) -> str:
     if not url or " " in url:
         return ""
     url = clean_url(canon.add_scheme(url))
-    try:
-        parts = urlsplit(url)
-        # raises on a broken port or address, here rather than at the first use
-        canon.key(url)
-    except ValueError:
+    if not canon.key(url):
         return ""
+    parts = urlsplit(url)
     if parts.scheme.lower() not in ("http", "https") or "." not in (parts.hostname or ""):
         return ""
     return url
@@ -270,7 +267,9 @@ def choose_vault(conn: sqlite3.Connection, row: sqlite3.Row, on: bool) -> None:
     now = in_vault(row)
     if now is None or now == on:
         return
-    conn.execute("UPDATE wish SET kept_out = ? WHERE id = ?", (2 if on else 1, row["id"]))
+    # a wait left from an earlier refusal can be as long as the gift is old
+    conn.execute("UPDATE wish SET kept_out = ?, retry_at = CASE WHEN ? AND retry_at <> ''"
+                 " THEN ? ELSE retry_at END WHERE id = ?", (2 if on else 1, on, _now(), row["id"]))
     conn.commit()
 
 
@@ -373,13 +372,17 @@ def finish(conn: sqlite3.Connection, wish_id: int, found: dict, again: bool = Fa
 
     With `again` the page is worth another reading. The wait for it is as long
     as the gift is old, so it doubles each time and a shop is never pestered.
+    A gift on its way back into the vault waits a day at most: it can be a year
+    old, and the member has asked for it today.
     """
-    row = conn.execute("SELECT added_at FROM wish WHERE id = ?", (wish_id,)).fetchone()
+    row = conn.execute("SELECT added_at, kept_out FROM wish WHERE id = ?", (wish_id,)).fetchone()
     if row is None:
         return
     now, retry_at = datetime.now(), ""
     if again:
         age = now - datetime.fromisoformat(row["added_at"])
+        if row["kept_out"] == 2:
+            age = min(age, timedelta(days=1))
         retry_at = (now + max(age, timedelta(minutes=10))).isoformat(timespec="microseconds")
     new = {"title": "", "description": "", "image": "", "price": "", "tags": "[]",
            **cleaned(found), "retry_at": retry_at}
@@ -390,8 +393,8 @@ def finish(conn: sqlite3.Connection, wish_id: int, found: dict, again: bool = Fa
         " image = COALESCE(NULLIF(image, ''), :image),"
         " price = COALESCE(NULLIF(price, ''), :price),"
         " tags = COALESCE(NULLIF(tags, '[]'), :tags)"
-        " WHERE id = :id AND (status = 'loading' OR retry_at <> '')",
-        {**new, "id": wish_id},
+        " WHERE id = :id AND (status = 'loading' OR retry_at <> '' OR :again AND kept_out = 2)",
+        {**new, "id": wish_id, "again": again},
     )
     conn.commit()
 

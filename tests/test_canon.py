@@ -58,7 +58,7 @@ def keys(conn):
 def test_stored_keys_are_recomputed_once(tmp_path, monkeypatch):
     path = tmp_path / "links.db"
     conn = db.connect(path)
-    ad = "https://shop.example/p?ad_id=7"
+    ad = "https://shop.example/p?gclid=a&ad_id=7"
     put(conn, 1, ad, "shop.example/p?ad_id=7", ad, "shop.example/p?ad_id=7", cluster=1)
     put(conn, 2, "https://shop.example/p", "shop.example/p", cluster=2)
     conn.execute("PRAGMA user_version = 0")  # a file from before the keys changed
@@ -74,4 +74,34 @@ def test_stored_keys_are_recomputed_once(tmp_path, monkeypatch):
         raise AssertionError("recomputed on a later start")
 
     monkeypatch.setattr(canon, "key", never)
+    db.connect(path).close()
+
+
+@pytest.mark.parametrize("name", ["ad_id", "campaign_id"])
+def test_an_ad_id_is_the_page_itself_unless_an_advertisement_was_clicked(name):
+    page = "https://ads.example/view.php"
+    assert canon.key(f"{page}?{name}=101") != canon.key(f"{page}?{name}=202")
+    assert canon.normalise(f"{page}?{name}=101") == f"{page}?{name}=101"
+    for click in ("utm_source=ig", "gclid=x", "fbclid=x", "UTM_Source=ig"):
+        assert canon.key(f"{page}?{name}=101&{click}") == "ads.example/view.php"
+
+
+BROKEN = ["http://a:b", "http://localhost:99999/x", "https://[cdn]/a.jpg",
+          "https://shop.example:undefined/p/1"]
+
+
+@pytest.mark.parametrize("url", BROKEN)
+def test_an_address_that_cannot_be_read_is_no_address(url):
+    assert (canon.normalise(url), canon.key(url), canon.domain(url)) == ("", "", "")
+    assert not canon.is_bare_root(url)
+    assert canon.absolute(url, "https://shop.example/p") == ""
+
+
+def test_a_broken_key_in_the_database_does_not_stop_the_start(tmp_path):
+    path = tmp_path / "links.db"
+    conn = db.connect(path)
+    put(conn, 1, "http://a:b", "a:b")
+    conn.execute("PRAGMA user_version = 0")
+    conn.commit()
+    conn.close()
     db.connect(path).close()

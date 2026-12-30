@@ -16,7 +16,7 @@ logo.
 import json
 import logging
 import re
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 from selectolax.parser import HTMLParser
@@ -55,18 +55,6 @@ MIN_SIDE = 200
 FLOOR = 1
 
 
-def _absolute(src: str, base: str) -> str:
-    """An address that can actually be fetched, or nothing."""
-    src = (src or "").strip()
-    if not src or src.startswith(("data:", "blob:", "javascript:", "#")):
-        return ""
-    full = urljoin(base, src)
-    parts = urlsplit(full)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        return ""
-    return full
-
-
 def _plausible(url: str) -> bool:
     if any(junk in url for junk in OFFSITE_JUNK):
         return False
@@ -90,7 +78,7 @@ def _declared_size(node_attrs: dict, url: str) -> int:
 
 def _elsewhere(url: object, base: str) -> bool:
     """Whether a product gives an address that is not the page it is printed on."""
-    full = _absolute(url, base) if isinstance(url, str) else ""
+    full = canon.absolute(url, base) if isinstance(url, str) else ""
     return bool(full) and not canon.is_bare_root(full) and not canon.same_page(full, base)
 
 
@@ -136,7 +124,7 @@ def _from_jsonld(tree: HTMLParser, base: str) -> tuple[list[str], list[str]]:
     # the file is: a shop that declares its header logo as the page image is
     # still declaring a logo, and the filename says so
     own, others = (
-        [u for u in (_absolute(o, base) for o in out)
+        [u for u in (canon.absolute(o, base) for o in out)
          if u and _plausible(u) and not FURNITURE.search(u)]
         for out in (own, others)
     )
@@ -188,7 +176,7 @@ def candidates(html: str, base: str) -> list[tuple[int, str]]:
     for img in tree.css("img"):
         attrs = img.attributes
         raw = _src_of(attrs)
-        url = _absolute(raw, base)
+        url = canon.absolute(raw, base)
         if not url or not _plausible(url):
             continue
 
@@ -297,7 +285,7 @@ async def from_brand(url: str) -> str:
             continue
         if not _links_back(raw, handle):
             continue
-        found = _absolute(enrich._from_html(raw, home).image, home)
+        found = canon.absolute(enrich._from_html(raw, home).image, home)
         if found and _plausible(found):
             return found
         picked = pick(raw, home)

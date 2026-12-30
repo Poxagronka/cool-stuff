@@ -183,7 +183,22 @@ and loses no parameter of the posted link: shops declare the default variant for
 `?variant=2`, a collection, or another product. A false merge puts one product's
 name and price on another, a missed one leaves two notes. The end of a redirect is
 taken under the same doubt, and never when it is a challenge, a sign-in, a consent
-page or the front page.
+page or the front page. Pictures and JSON-LD products are the other way round: they
+are read against the address the redirects ended at, also inside one shop.
 
 **R19.** A change in what `canon.key` answers needs a higher `KEYS_VERSION` in
-`db.py`: the keys are stored, and `db.connect` recomputes them once per version.
+`db.py`: the keys are stored, and `db.connect` recomputes them once per version. `ad_id`
+and `campaign_id` leave the key only beside a mark of an advertisement click (`utm_*`,
+`gclid`, `fbclid`): on a site of classified ads they are the page.
+
+**R20.** A refusal (403, 429, 5xx, or a challenge that comes with a 200) is not data. It
+changes no url, title or status of a card that was read before, and
+`pipeline.after_refusal` is the one place that decides so. `entry.http_status` belongs
+to the reading the card was made of. A title proves nothing: a card that was never
+read has one too, from the model or from the domain. A chat link with nothing yet is
+`dead` with a 403 or worse, and `saved.unfinished` asks again with growing pauses.
+
+**R21.** An address with a broken port or bracket is no address. `canon.normalise`,
+`key` and `domain` answer with an empty string and `canon.absolute` does the same for
+what a page names in its markup, so no caller needs a guard of its own. Python raises
+`ValueError` for these, and one such link stopped the saved pull for good.

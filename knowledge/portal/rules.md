@@ -326,7 +326,9 @@ startup and hands it to `portal.Index`, which sorts the parsed notes into
 counts, the tag web — is built from `items`, so nothing has to remember to
 filter, and no request touches the database for it. A row also keeps the link as it
 was posted: a shop changes its address, the note follows, and on every reread of the
-index the hiding follows too. By url alone the hidden card came back. `/api/hide` and
+index the hiding follows too. By url alone the hidden card came back. An address that
+cannot be parsed is refused by `/api/hide`, and an old row with one is passed over:
+it once stopped the whole site at startup. `/api/hide` and
 `/me/unhide` write the row and call `index.set_hidden()`, which is one reread of
 four hundred files for a list that changes twice a year.
 
@@ -350,6 +352,10 @@ is a difference, and a difference is what makes the next check reload.
 the notes never learn of them. A pin is resolved through `Index.by_url`, which
 holds the visible cards only, so a hidden card never shows on a board page, a
 shared board or a cover. The pin row stays, so unhiding brings the card back.
+A pin keeps the posted link beside the url and follows its card the way a hidden
+row does (`hidden.follow`), or the card would leave the board when its url moves.
+Covers go by the id of the board. A gift keeps the link its member gave: guests
+open it, so it is not moved after the card.
 A url that has no visible card cannot be pinned at all. Every board mutation
 names the owner inside the sql (`WHERE id = ? AND owner = ?`): the board id is
 whatever the browser sent, and the menu that draws only your own boards is not

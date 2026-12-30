@@ -7,7 +7,6 @@ import re
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
-from urllib.parse import urljoin
 
 from . import canon, categorize, containers, enrich, llm, pagetext, pictures, triage, vault
 
@@ -87,6 +86,9 @@ def store_link(conn: sqlite3.Connection, msg: dict, raw_url: str) -> int | None:
     on the existing note rather than in a second one.
     """
     norm = canon.key(raw_url)
+    if not norm:
+        log.warning("not an address, left out: %r", raw_url)
+        return None
     row = conn.execute(
         "SELECT cluster_id FROM link WHERE norm_key = ? AND cluster_id IS NOT NULL LIMIT 1",
         (norm,),
@@ -413,9 +415,34 @@ def refused(meta: enrich.Meta) -> bool:
         not meta.ok() and (meta.http_status in (403, 429) or meta.http_status >= 500))
 
 
+def after_refusal(entry: sqlite3.Row, meta: enrich.Meta) -> enrich.Meta:
+    """What a card is made of when the site refused: the reading before this one, or nothing.
+
+    Nothing of the refusal itself is about the link, neither a challenge's title
+    nor the address it was served from. The status of an entry belongs to the
+    reading its card was made of. That is what tells a card that was read from
+    one that only has the name a model made up for it, and it is what
+    `saved.unfinished` goes by, so a challenge that came with a 200 is put down
+    as the refusal it is.
+    """
+    status = entry["http_status"]
+    if status is None or 200 <= status < 400:
+        known = {key: entry[key] or "" for key in ("title", "description", "site_name", "price")}
+        before = enrich.Meta(entry["url"], **known, http_status=status or 200,
+                             image=canon.absolute(entry["image"], entry["url"]))
+        if before.ok():
+            return before
+    return enrich.Meta(entry["url"],
+                       http_status=meta.http_status if meta.http_status >= 400 else 403)
+
+
 async def fill_gaps(meta: enrich.Meta, resolved: str) -> str:
     """The text of the page when its head said too little, and a picture on
-    `meta` when the head named none."""
+    `meta` when the head named none that can be fetched."""
+    # the document is the one the redirects ended at, also inside one shop: its
+    # relative addresses and its own product are told by that address
+    base = meta.landed or resolved
+    meta.image = canon.absolute(meta.image, base)
     dead = is_dead(meta)
     # a title and no description says nothing about what the link is. going
     # after the page text costs one extra fetch and turns a generic app-store
@@ -431,7 +458,7 @@ async def fill_gaps(meta: enrich.Meta, resolved: str) -> str:
         if raw and want_text:
             page = pagetext.extract(raw)
         if raw and want_image:
-            meta.image = pictures.pick(raw, resolved)
+            meta.image = pictures.pick(raw, base)
     if not meta.image and not dead:
         # a profile page gives up nothing, but the account name is the brand and
         # the brand has a site of its own that does
@@ -467,20 +494,16 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
 
     meta = await enrich.enrich(entry["url"], preview)
     gift = is_gift(conn, cluster_id)
-    if refused(meta):
-        # nothing on a challenge page is about the link, its picture included.
-        # what an earlier reading brought is still true
-        known = {key: entry[key] or ""
-                 for key in ("title", "description", "image", "site_name", "price")}
-        meta = enrich.Meta(meta.url, **known, http_status=meta.http_status, landed=meta.landed)
+    landed, turned_away = meta.landed, refused(meta)
+    if turned_away:
+        meta = after_refusal(entry, meta)
         if gift and not meta.ok():
             raise Refused(cluster_id)
     resolved = enrich.final_url(entry["url"], meta)
-    dead = is_dead(meta)
 
     # a gift never meets the model's half of the gate, so a short link that ends
     # at a bank has to be caught here, where it is first known to end there
-    if gift and any(map(triage.obviously_private, (resolved, meta.landed))):
+    if gift and any(map(triage.obviously_private, (resolved, landed))):
         return skipped(conn, cluster_id, resolved, "private by host")
 
     before = entry["note_path"]
@@ -489,6 +512,9 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
     entry, link, msg = anchor(conn, cluster_id)
     if not entry or not link:
         return None
+    if turned_away and (card := after_refusal(entry, meta)).ok():
+        # the merge can bring a card that was read well under another address
+        meta, resolved = card, entry["url"]
     if entry["note_path"] and entry["note_path"] != before:
         if gift:
             # the page is in the vault under another address, and a gift has
@@ -503,10 +529,8 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
     # the index would otherwise show as the domain of the link
     domain = canon.domain(resolved)
 
-    page = await fill_gaps(meta, resolved)
-    if meta.image:
-        # a page is free to name its picture relative to itself
-        meta.image = urljoin(meta.landed or resolved, meta.image)
+    # a site that has just refused is not asked for more
+    page = "" if turned_away else await fill_gaps(meta, resolved)
 
     context = context_for_cluster(conn, cluster_id)
     saved = private_only(conn, cluster_id)
@@ -533,10 +557,13 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
     if not entry["note_path"]:
         # the model can take longer than whoever asked is ready to wait
         conn.execute(
-            "UPDATE entry SET title = ?, description = ?, image = ?, price = ? WHERE cluster_id = ?",
-            (meta.title, meta.description, meta.image, meta.price, cluster_id))
+            "UPDATE entry SET title = ?, description = ?, image = ?, price = ?, http_status = ?"
+            " WHERE cluster_id = ?",
+            (meta.title, meta.description, meta.image, meta.price, meta.http_status, cluster_id))
         conn.commit()
     result = await categorize.classify(resolved, facts(meta, resolved, page), context)
+    if turned_away and meta.ok() and entry["note_path"]:
+        result.update(title=meta.title, description=meta.description or result["description"])
 
     # a gift names nobody, and the owner's private copy of it does not either
     gift = is_gift(conn, cluster_id)
@@ -553,7 +580,7 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
         "price": meta.price,
         "shared_by": msg["author"] if msg and not gift else "",
         "shared_at": link["first_seen_at"],
-        "status": "dead" if dead else "ok",
+        "status": "dead" if is_dead(meta) else "ok",
         "source": "saved" if saved else "site" if gift else "chat",
         "tg_link": vault.tg_link(link["chat_id"], link["msg_id"]),
     }

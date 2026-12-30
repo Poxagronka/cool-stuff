@@ -152,8 +152,12 @@ read-only from the laptop while the server holds the same session did not throw
 either side off, but it is a coin toss worth avoiding when the logs would do.
 
 **R17.** A clean working tree does not mean the vault is published: a commit whose push
-failed is invisible in `git status`. `gitvault.sweep` runs at the start and after a
+failed is invisible in `git status`. `app.sweep` runs at the start and after a
 chat message, sends whatever is waiting, and does not touch the network when there is
 nothing. A rebase that conflicts is aborted on the spot. Left open, the next commit
-wrote the `<<<<<<<` marks into a note. Every write to the vault, the push included,
+wrote the `<<<<<<<` marks into a note. A process killed before that abort leaves the
+rebase open, and an abort at the next start would delete every note written since. So
+`commit_push` first takes the branch up again under the files on disk: a note that
+differs from the remote stays, and a file with conflict marks goes back to the
+version of the branch. Every write to the vault, the push included,
 happens under the one lock.

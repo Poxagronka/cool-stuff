@@ -5,21 +5,28 @@ site rules, and only then sort query params.
 """
 
 import re
-from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 
 TRACKING_PREFIXES = ("utm_", "pk_", "mtm_", "ga_", "hsa_", "vero_", "_hs", "pr_rec_", "pr_ref_")
 
-TRACKING_PARAMS = {
-    "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "twclid",
-    "igshid", "igsh", "mc_cid", "mc_eid", "yclid", "ysclid", "_openstat",
+# what an advertisement leaves in the url of a click on it
+AD_CLICKS = {
+    "gclid", "dclid", "gbraid", "wbraid", "msclkid", "twclid", "fbclid", "yclid", "ysclid",
+    "ttclid", "irclickid", "awc", "gad_source", "gad_campaignid", "adset_id", "adgroup_id",
+    "tw_adid", "fbadid",
+}
+# a tracker beside one of those or a utm_ word, and without them the page itself:
+# a site of classified ads names its pages this way
+AD_IDS = {"ad_id", "campaign_id"}
+
+TRACKING_PARAMS = AD_CLICKS | {
+    "igshid", "igsh", "mc_cid", "mc_eid", "_openstat",
     "ref", "ref_src", "ref_url", "referrer", "source", "spm", "scm",
     "aff_platform", "aff_trace_key", "sk", "si", "feature", "share",
     "share_id", "trk", "trkCampaign", "originalSubdomain", "rdt",
     "campaign", "campaignid", "adgroupid", "wickedid", "cid", "srsltid",
-    "campaign_id", "ad_id", "adset_id", "adgroup_id", "gad_source", "gad_campaignid",
     # one per click or per search: a short link lands with a new one every time
-    "awc", "irclickid", "irgwc", "ttclid", "_pos", "_sid", "_ss",
-    "_psq", "_v", "_kx", "pr_prod_strat", "pr_seq", "tw_source", "tw_adid", "fbadid",
+    "irgwc", "_pos", "_sid", "_ss", "_psq", "_v", "_kx", "pr_prod_strat", "pr_seq", "tw_source",
 }
 
 # params carrying the real destination inside a wrapper url
@@ -36,10 +43,13 @@ _LONG_ID = re.compile(r"\d{5,}")
 
 
 def _strip_tracking(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    names = {k.lower() for k, _ in pairs}
+    clicked = names & AD_CLICKS or any(name.startswith("utm_") for name in names)
+    drop = TRACKING_PARAMS | AD_IDS if clicked else TRACKING_PARAMS
     return [
         (k, v)
         for k, v in pairs
-        if k.lower() not in TRACKING_PARAMS
+        if k.lower() not in drop
         and not k.lower().startswith(TRACKING_PREFIXES)
     ]
 
@@ -96,8 +106,34 @@ def add_scheme(url: str) -> str:
     return f"https://{url.lstrip('/')}"
 
 
+def absolute(src: str | None, base: str) -> str:
+    """What a page names in its markup, as an address that can be fetched, or nothing."""
+    src = (src or "").strip()
+    if not src or src.startswith(("data:", "blob:", "javascript:", "#")):
+        return ""
+    try:
+        full = urljoin(base, src)
+        parts = urlsplit(full)
+        _ = parts.port   # a broken one raises here and nowhere earlier
+    except ValueError:
+        return ""
+    return full if parts.scheme in ("http", "https") and parts.hostname else ""
+
+
 def normalise(raw: str) -> str:
-    """Canonical form of a url. Deterministic, no network."""
+    """Canonical form of a url. Deterministic, no network.
+
+    Empty for an address with a broken port or bracket. Urls come from pages,
+    messages and request bodies, and one bad one must not stop whoever reads it.
+    `key` and `domain` are empty for it as well.
+    """
+    try:
+        return _normalise(raw)
+    except ValueError:
+        return ""
+
+
+def _normalise(raw: str) -> str:
     url = add_scheme(unwrap(raw.strip()))
     parts = urlsplit(url)
 

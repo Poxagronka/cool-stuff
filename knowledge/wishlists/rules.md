@@ -49,6 +49,8 @@ the whole reading. What the owner has typed meanwhile is never overwritten.
 A refusal (a challenge, 403, 429, 5xx) is not an answer: the gift keeps
 `wish.retry_at`, and whoever opens the list after that moment starts the reading
 again, the first time after ten minutes and then about twice as late each time.
+A gift on its way back into the vault stays on its way after a refusal, and there
+the wait is a day at most. It once switched itself off again without a word.
 
 **R9.** The page polls only while a card is loading, and stops 90 seconds after
 the last progress. Any endless poll keeps the machine awake (deployment R5).

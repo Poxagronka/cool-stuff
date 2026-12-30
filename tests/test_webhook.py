@@ -7,7 +7,7 @@ import pytest
 from fastapi import BackgroundTasks, HTTPException
 
 from tglinks import app as app_module
-from tglinks import db, gitvault, hidden, portal
+from tglinks import boards, db, gitvault, hidden, portal
 
 SECRET = "a-long-random-string"
 GROUP = "-1001234567890"
@@ -96,6 +96,7 @@ def machine(tmp_path, monkeypatch):
     state = app_module.app.state
     conn = db.connect(tmp_path / "t.db")
     hidden.setup(conn)
+    boards.setup(conn)
     monkeypatch.setattr(state, "conn", conn, raising=False)
     monkeypatch.setattr(state, "vault", tmp_path / "vault", raising=False)
     monkeypatch.setattr(state, "index", portal.Index(tmp_path / "vault"), raising=False)
@@ -149,3 +150,21 @@ def test_the_saved_pull_publishes_in_line_with_everybody_else(machine, monkeypat
     monkeypatch.setattr(app_module.saved, "pull", pull)
     asyncio.run(app_module.run_saved("a test"))
     assert machine.pushed == [("saved: a", True)]
+
+
+def test_wakes_in_a_row_ask_a_failing_site_once(machine, monkeypatch):
+    fails = app_module.pipeline.process_entry
+
+    async def slow(*args):
+        await asyncio.sleep(0)
+        return await fails(*args)
+
+    monkeypatch.setattr(app_module.pipeline, "process_entry", slow)
+
+    async def go():
+        await app_module.handle(LINK)
+        await asyncio.gather(*(app_module.sweep() for _ in range(5)))
+
+    asyncio.run(go())
+    # once when it was posted, and once for all five wakes together
+    assert len(machine.tried) == 2

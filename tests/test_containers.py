@@ -171,3 +171,12 @@ def test_widen_puts_the_inside_of_a_container_in_place_of_it(monkeypatch):
     found = run(pipeline.widen(["https://shop.com/jacket", WISHLIST_URL, "https://gnuhr.com/a"]))
     # the container is gone, and the item the chat also posted is one link
     assert found == ["https://shop.com/jacket", "https://gnuhr.com/a", "https://miista.com/b"]
+
+
+def test_one_broken_address_does_not_lose_the_rest_of_the_list():
+    assert containers._outward(["https://[cdn]/x", "http://a:b", "https://shop.example/a"]) == [
+        "https://shop.example/a"]
+
+
+def test_a_broken_address_is_no_container():
+    assert asyncio.run(containers.expand("http://localhost:99999/x")) == []

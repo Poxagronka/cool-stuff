@@ -37,7 +37,9 @@ def unread(wish: sqlite3.Row) -> bool:
 
 
 def moving(wish: sqlite3.Row) -> bool:
-    return wish["kept_out"] == 2 or bool(wish["kept_out"] and wish["linked"])
+    if wish["kept_out"] == 2:
+        return wish["retry_at"] <= wishes._now()
+    return bool(wish["kept_out"] and wish["linked"])
 
 
 def due(wish: sqlite3.Row) -> bool:
@@ -96,7 +98,8 @@ async def _work(state, wish_id: int) -> None:
         async with _slots:
             # it may have been removed while it stood in line
             now = wishes.wish_by_id(conn, wish_id)
-            if now and unread(now):
+            # one on its way back is read below, together with its note
+            if now and unread(now) and now["kept_out"] != 2:
                 await _fill(state, now)
             # the member can flip the switch at any moment, this one included
             while (now := wishes.wish_by_id(conn, wish_id)) and moving(now):
@@ -104,7 +107,8 @@ async def _work(state, wish_id: int) -> None:
                     await _take_out(state, wish_id)
                 else:
                     done, _ = await _put_in(state, now)
-                    wishes.brought_back(conn, wish_id, done)
+                    if done is not None:
+                        wishes.brought_back(conn, wish_id, done)
     except Exception:
         # the id only: the list may be private, and so is what is on it
         log.exception("wish %s: left for the next look at the list", wish_id)
@@ -133,8 +137,9 @@ async def _fill(state, wish: sqlite3.Row) -> None:
     wishes.finish(state.conn, wish["id"], found, again=not found)
 
 
-async def _put_in(state, wish: sqlite3.Row) -> tuple[bool, float]:
-    """Send the link through the ordinary pipeline. False when no note came of it.
+async def _put_in(state, wish: sqlite3.Row) -> tuple[bool | None, float]:
+    """Send the link through the ordinary pipeline. False when no note came of it,
+    None when the site refused and the next reading may still bring one.
 
     A link the vault has already counts as done: there is nothing to add. With
     the answer comes the moment this wish runs out of time, which starts to
@@ -188,7 +193,7 @@ async def _put_in(state, wish: sqlite3.Row) -> tuple[bool, float]:
                 # the page was read, and only the model did not answer in time
                 wishes.finish(conn, wish_id, _fields(entry))
             pipeline.retract(conn, pipeline.SITE_CHAT, wish_id, state.vault)
-            return False, deadline
+            return None if refused else False, deadline
         # before the push, which is slow and may fail. it fills a wish that is
         # still loading and leaves one that is only coming back as it is
         wishes.finish(conn, wish_id, _fields(entry))
@@ -220,7 +225,7 @@ def _fields(entry: sqlite3.Row) -> dict:
         found["title"] = found["description"] = ""
     elif entry["image"]:
         # entries from before 2026-12-30 can name it relative to the page
-        found["image"] = urljoin(entry["url"], entry["image"])
+        found["image"] = canon.absolute(entry["image"], entry["url"])
     return {**found, "tags": json.loads(entry["tags"] or "[]")}
 
 
@@ -233,7 +238,7 @@ async def _read(url: str, found: dict) -> None:
     found.update(title=meta.title, description=meta.description, price=meta.price)
     page = await pipeline.fill_gaps(meta, resolved)
     if meta.image:
-        found["image"] = urljoin(meta.landed or resolved, meta.image)
+        found["image"] = meta.image
     result = await categorize.classify(resolved, pipeline.facts(meta, resolved, page), [])
     found.update(title=result["title"], tags=result["tags"],
                  description=result["description"] or meta.description)

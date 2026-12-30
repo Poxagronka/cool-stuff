@@ -910,6 +910,9 @@ def test_a_leftover_entry_of_the_same_page_keeps_its_note(tmp_path, monkeypatch,
 
 def refusing(monkeypatch, how):
     async def refused(url, preview=None):
+        if how == "elsewhere":
+            return enrich.Meta(url=url, http_status=403,
+                               landed="https://validate.perfdrive.com/?ssa=1")
         if how == "challenge":
             return enrich.Meta(url=url, title="Just a moment...", image="/challenge.jpg",
                                site_name="Guard", http_status=200)
@@ -923,7 +926,10 @@ def refusing(monkeypatch, how):
     monkeypatch.setattr(categorize, "classify", plain)
 
 
-@pytest.mark.parametrize("how", ["challenge", "429"])
+REFUSALS = ["challenge", "429", "elsewhere"]
+
+
+@pytest.mark.parametrize("how", REFUSALS)
 def test_a_refusal_puts_nothing_of_its_own_on_a_card(tmp_path, monkeypatch, how):
     conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
     stub_enrichment(monkeypatch)
@@ -935,7 +941,7 @@ def test_a_refusal_puts_nothing_of_its_own_on_a_card(tmp_path, monkeypatch, how)
     assert "moment" not in note and "challenge" not in note
 
 
-@pytest.mark.parametrize("how", ["challenge", "429"])
+@pytest.mark.parametrize("how", REFUSALS)
 def test_a_refusal_does_not_wipe_what_the_note_said(tmp_path, monkeypatch, how):
     conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
     stub_enrichment(monkeypatch)
@@ -961,3 +967,110 @@ def test_a_relative_picture_is_stored_whole(tmp_path, monkeypatch):
     note = asyncio.run(pipeline.process_entry(conn, cluster, root)).read_text(encoding="utf-8")
     assert "image: https://shop.com/a.jpg" in note
     assert conn.execute("SELECT image FROM entry").fetchone()[0] == "https://shop.com/a.jpg"
+
+
+@pytest.mark.parametrize("named", ["shop.com", "Red lamp"])
+@pytest.mark.parametrize("how", REFUSALS)
+def test_a_page_that_never_let_us_in_is_asked_again_every_time(tmp_path, monkeypatch, how, named):
+    """The card has a name after the first refusal, and that name is nobody's reading."""
+    conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
+    stub_enrichment(monkeypatch)
+    refusing(monkeypatch, how)
+
+    async def model(*args, **kwargs):
+        return {**categorize.FALLBACK, "title": named}
+
+    monkeypatch.setattr(categorize, "classify", model)
+    cluster = pipeline.store_link(conn, GROUP, "https://shop.com/item")
+    for _ in range(3):
+        note = asyncio.run(pipeline.process_entry(conn, cluster, root))
+        assert "status: dead" in note.read_text(encoding="utf-8")
+        conn.execute("UPDATE entry SET updated_at = '2025-03-02T10:00:00'")
+        assert saved.unfinished(conn) == [cluster]
+
+    stub_enrichment(monkeypatch)
+    note = asyncio.run(pipeline.process_entry(conn, cluster, root)).read_text(encoding="utf-8")
+    assert "title: Jacket" in note and "status: ok" in note
+    assert saved.unfinished(conn) == []
+
+
+@pytest.mark.parametrize("how", REFUSALS)
+def test_a_refusal_changes_nothing_a_good_card_says(tmp_path, monkeypatch, how):
+    conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
+    stub_enrichment(monkeypatch)
+    cluster = pipeline.store_link(conn, GROUP, "https://shop.com/item")
+    first = asyncio.run(pipeline.process_entry(conn, cluster, root))
+    kept = ("url", "domain", "title", "description", "status", "http_status", "note_path")
+    before = [conn.execute("SELECT * FROM entry").fetchone()[k] for k in kept]
+
+    refusing(monkeypatch, how)
+
+    async def model(*args, **kwargs):
+        return {**categorize.FALLBACK, "title": "Something else"}
+
+    async def never(*args):
+        raise AssertionError("asked a site that has just refused")
+
+    monkeypatch.setattr(categorize, "classify", model)
+    monkeypatch.setattr(enrich, "full_page", never)
+    # twice: the second refusal must still know that the card was read once
+    for mid in (10, 11):
+        pipeline.store_link(conn, {**GROUP, "msg_id": mid}, "https://shop.com/item")
+        assert asyncio.run(pipeline.process_entry(conn, cluster, root)) == first
+        assert [conn.execute("SELECT * FROM entry").fetchone()[k] for k in kept] == before
+    assert saved.unfinished(conn) == []
+
+
+@pytest.mark.parametrize("image", ["https://[cdn]/a.jpg", "https://cdn.example:x/a.jpg"])
+def test_a_broken_picture_address_is_no_picture(tmp_path, monkeypatch, image):
+    conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
+    stub_enrichment(monkeypatch)
+
+    async def enriched(url, preview=None):
+        return enrich.Meta(url=url, title="Jacket", image=image, http_status=200)
+
+    async def body(url):
+        return '<main><img src="/real.jpg"></main>'
+
+    monkeypatch.setattr(enrich, "enrich", enriched)
+    monkeypatch.setattr(enrich, "full_page", body)
+    cluster = pipeline.store_link(conn, GROUP, "https://shop.com/item")
+    note = asyncio.run(pipeline.process_entry(conn, cluster, root)).read_text(encoding="utf-8")
+    assert "image: https://shop.com/real.jpg" in note
+
+
+def test_the_products_own_photo_is_found_behind_a_redirect_in_the_same_shop(monkeypatch):
+    html = ('<script type="application/ld+json">{"@type": "Product",'
+            ' "url": "/products/red-lamp", "image": "/lamp.jpg"}</script>'
+            '<main><img src="/promo.jpg" width="800" height="600"></main>')
+
+    async def body(url):
+        return html
+
+    monkeypatch.setattr(enrich, "full_page", body)
+    meta = enrich.Meta("https://shop.example/s/abc", title="Lamp", http_status=200,
+                       landed="https://shop.example/products/red-lamp")
+    asyncio.run(pipeline.fill_gaps(meta, "https://shop.example/s/abc"))
+    assert meta.image == "https://shop.example/lamp.jpg"
+
+
+def test_a_link_that_cannot_be_read_is_not_stored(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    assert pipeline.store_link(conn, GROUP, "http://localhost:99999/x") is None
+    assert conn.execute("SELECT COUNT(*) FROM link").fetchone()[0] == 0
+
+
+def test_a_refused_link_that_joins_a_good_card_leaves_it_as_it_was(tmp_path, monkeypatch):
+    """The short link was read, and then somebody posts the long one."""
+    conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
+    stub_enrichment(monkeypatch)
+    with monkeypatch.context() as first:
+        first.setattr(enrich, "final_url", lambda url, meta: "https://shop.com/item")
+        cluster = pipeline.store_link(conn, GROUP, "https://bit.ly/x")
+        note = asyncio.run(pipeline.process_entry(conn, cluster, root))
+    refusing(monkeypatch, "429")
+    long = pipeline.store_link(conn, {**GROUP, "msg_id": 10}, "https://shop.com/item?utm_source=x")
+    assert long != cluster
+    assert asyncio.run(pipeline.process_entry(conn, long, root)) == note
+    row, = conn.execute("SELECT * FROM entry").fetchall()
+    assert (row["title"], row["status"], row["url"]) == ("Jacket", "ok", "https://shop.com/item")

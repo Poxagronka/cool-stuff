@@ -7,7 +7,7 @@ import pytest
 from fastapi import HTTPException
 
 from tglinks import (
-    accounts, categorize, db, enrich, gitvault, hidden, pipeline, portal, vault, web,
+    accounts, boards, categorize, db, enrich, gitvault, hidden, pipeline, portal, vault, web,
 )
 from tglinks import app as app_module
 
@@ -20,6 +20,7 @@ def conn(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     accounts.setup(conn)
     hidden.setup(conn)
+    boards.setup(conn)
     return conn
 
 
@@ -180,6 +181,7 @@ def test_a_hidden_link_still_deduplicates_and_still_collects(tmp_path):
     """Hiding is about the site. The collector must not learn about it at all."""
     conn = db.connect(tmp_path / "t.db")
     hidden.setup(conn)
+    boards.setup(conn)
     hidden.hide(conn, "https://shop.com/jacket")
 
     base = {"chat_id": -1001, "reply_to": None}
@@ -286,6 +288,7 @@ def test_a_row_from_before_finds_its_card_by_the_link(tmp_path):
                  " hidden_by INTEGER)")
     conn.execute("INSERT INTO hidden_url VALUES('http://shop.com/p', '2026-01-01', 1)")
     hidden.setup(conn)
+    boards.setup(conn)
     posted(conn, 1, "http://shop.com/p")
     conn.execute("UPDATE entry SET url = 'https://shop.com/jacket'")
     assert hidden.all_urls(conn) == {"https://shop.com/jacket"}
@@ -301,3 +304,53 @@ def test_the_page_says_whether_to_draw_the_hide_button():
     # typed: an emoji in a source file wears the reader's own font
     assert 'class="hide" data-hide=' in web.page(True)
     assert "<svg" in web.page(True).split("HIDE_SVG = ")[1][:400]
+
+
+@pytest.mark.parametrize("url", ["http://a:b", "https://[cdn]/x"])
+def test_a_broken_address_cannot_be_hidden_and_stops_nothing(conn, url):
+    assert hidden.hide(conn, url) is False
+    # a row from before anybody checked
+    conn.execute("INSERT INTO hidden_url(url, hidden_at) VALUES(?, '2026-01-01')", (url,))
+    hidden.hide(conn, JACKET)
+    assert hidden.all_urls(conn) == {url, JACKET}
+    assert hidden.unhide(conn, url) and hidden.all_urls(conn) == {JACKET}
+
+
+def test_a_pin_follows_its_card(conn, site, monkeypatch):
+    first = posted(conn, 1, "https://bit.ly/x")
+    reread(conn, monkeypatch, first, site.vault, "http://shop.com/p")
+    other = posted(conn, 2, "https://shop.com/other")
+    reread(conn, monkeypatch, other, site.vault, "https://shop.com/other")
+    shown(site)
+    mine = boards.create(conn, 1, "Mine")["id"]
+    boards.toggle_pin(conn, 1, mine, "http://shop.com/p")
+    boards.toggle_pin(conn, 1, mine, "https://shop.com/other")
+
+    # twice, because the second move no longer knows the url that was pinned
+    for moved in ("https://shop.com/p", "https://shop.com/jacket"):
+        reread(conn, monkeypatch, first, site.vault, moved)
+        shown(site)
+        assert set(boards.pins(conn, mine)) == {moved, "https://shop.com/other"}
+
+
+def test_two_pinned_cards_that_became_one_are_one_pin(conn, site, monkeypatch):
+    for mid, url in ((1, "https://shop.com/p"), (2, "https://bit.ly/x")):
+        reread(conn, monkeypatch, posted(conn, mid, url), site.vault, url)
+    board = boards.create(conn, 1, "Mine")["id"]
+    for url in ("https://shop.com/p", "https://bit.ly/x"):
+        boards.toggle_pin(conn, 1, board, url)
+    reread(conn, monkeypatch, 2, site.vault, "https://shop.com/p")
+    shown(site)
+    assert boards.pins(conn, board) == ["https://shop.com/p"]
+
+
+def test_boards_from_before_learn_the_link_behind_a_pin(tmp_path):
+    conn = db.connect(tmp_path / "old.db")
+    conn.execute("CREATE TABLE pin (board_id INTEGER NOT NULL, url TEXT NOT NULL,"
+                 " pinned_at TEXT NOT NULL, PRIMARY KEY (board_id, url))")
+    conn.execute("INSERT INTO pin VALUES(1, 'http://shop.com/p', '2026-01-01')")
+    hidden.setup(conn)
+    boards.setup(conn)
+    posted(conn, 1, "http://shop.com/p")
+    hidden.all_urls(conn)
+    assert conn.execute("SELECT raw_url FROM pin").fetchone()[0] == "http://shop.com/p"

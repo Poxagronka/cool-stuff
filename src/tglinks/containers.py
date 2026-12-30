@@ -61,6 +61,8 @@ def _outward(urls: list[str], skip: tuple[str, ...] = ()) -> list[str]:
     for url in urls:
         if not isinstance(url, str) or not url.lower().startswith(("http://", "https://")):
             continue
+        if not canon.key(url):
+            continue
         host = (urlsplit(url).hostname or "").lower()
         if any(host == s or host.endswith("." + s) for s in skip):
             continue

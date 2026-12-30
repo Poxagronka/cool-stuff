@@ -267,3 +267,9 @@ def test_a_host_that_hangs_is_not_asked_by_every_crawler():
 
     assert run(go()) is None
     assert len(asked) == 1
+
+
+@pytest.mark.parametrize("og", ["https://shop.example:undefined/p/1", "https://[cdn]/p"])
+def test_a_declared_address_that_cannot_be_read_is_not_there(og):
+    for url in (f"{SHOP}/p/1", SHOP):
+        assert enrich.final_url(url, page(url, og)) == url

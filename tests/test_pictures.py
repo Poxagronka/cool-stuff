@@ -131,3 +131,10 @@ def test_a_shelf_page_still_has_its_products_to_show():
                  ' {"@type": "Product", "url": "/products/other", "image": "/other.jpg"}}]}', "")
     assert pictures.pick(html, "https://shop.example.com/collections/shoes") == (
         "https://shop.example.com/other.jpg")
+
+
+def test_a_product_with_a_broken_address_does_not_stop_the_reading():
+    for url in ("https://[cdn]/p", "https://shop.example.com:undefined/p"):
+        html = shelf('{"@type": "Product", "url": "%s", "image": "/own.jpg"}' % url,
+                     '<main><img src="https://[cdn]/a.jpg"></main>')
+        assert pictures.pick(html, BASE) == "https://shop.example.com/own.jpg"

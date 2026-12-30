@@ -85,3 +85,47 @@ def test_a_conflict_is_never_committed_as_a_note(vault, remote, tmp_path):
     assert (vault / "a.md").read_text() == "from the server"
     assert git(vault, "branch", "--show-current") == "main"
     assert git(remote, "show", "main:a.md") == "from the laptop"
+
+
+def left_open(vault, remote, tmp_path, *more):
+    """The process died between a conflicting rebase and its abort."""
+    elsewhere(tmp_path, remote, "a.md", "from the laptop")
+    elsewhere(tmp_path, remote, "laptop.md", "new there")
+    for name in ("a.md", *more):
+        (vault / name).write_text("from the server")
+        if name in more:
+            # a better title: the note moved, and the old name went with it
+            (vault / "old.md").unlink()
+        git(vault, "add", "-A")
+        git(vault, "commit", "-q", "-m", name)
+    code, _ = asyncio.run(gitvault._git(vault, "pull", "--rebase", "origin", "HEAD"))
+    assert code and "<<<<<<<" in (vault / "a.md").read_text()
+
+
+@pytest.mark.parametrize("old_code", [False, True])
+def test_a_rebase_left_open_loses_no_note(vault, remote, tmp_path, old_code):
+    elsewhere(tmp_path, remote, "old.md", "an older title")
+    git(vault, "pull", "-q")
+    left_open(vault, remote, tmp_path, "later.md")
+    (vault / "new [1].md").write_text("written since")
+    (vault / "seed.md").write_text("rewritten since")
+    if old_code:
+        # what the version before this one did: it committed on the detached head
+        git(vault, "add", "-A")
+        git(vault, "commit", "-q", "-m", "link: new")
+    # the conflict is still there, so nothing goes out, however often it is tried
+    for _ in range(2):
+        assert not push(vault)
+        assert git(vault, "branch", "--show-current") == "main"
+        assert git(vault, "status", "--porcelain") == ""
+        assert {p.name: p.read_text() for p in vault.glob("*.md")} == {
+            "a.md": "from the server", "later.md": "from the server",
+            "new [1].md": "written since", "seed.md": "rewritten since",
+        }
+
+    # once somebody settles it, everything is published
+    elsewhere(tmp_path, remote, "a.md", "from the server")
+    assert push(vault)
+    assert {"later.md", "new [1].md", "seed.md", "laptop.md"} <= published(remote)
+    assert git(remote, "show", "main:seed.md") == "rewritten since"
+    assert "old.md" not in published(remote)

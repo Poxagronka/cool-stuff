@@ -1,6 +1,7 @@
 """A gift in the vault: one note, no names, and a member who may take it back."""
 
 import asyncio
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import httpx
@@ -527,3 +528,50 @@ def test_a_refused_page_is_asked_again_later(site, monkeypatch, url, answered):
     assert (got["title"], got["price"]) == ("Red shoes", "90 EUR")
     assert got["image"].endswith("/a.jpg") and len(notes(site)) == (1 if url == URL else 0)
     assert wishes.wish_by_id(site.conn, wish["id"])["retry_at"] == ""
+
+
+@pytest.mark.parametrize("answered", [
+    {"http_status": 403},
+    {"http_status": 200, "title": "Just a moment..."},
+])
+def test_a_refusal_does_not_switch_a_gift_out_of_the_vault(site, monkeypatch, answered):
+    good, asked = enrich.enrich, []
+
+    async def refused(url, preview=None):
+        asked.append(url)
+        return enrich.Meta(url=url, **answered)
+
+    def asked_again():
+        site.conn.execute("UPDATE wish SET retry_at = '2020-01-01T00:00:00'")
+
+    async def go():
+        wish = await give(site)
+        # an old gift: a wait as long as its age would never end
+        site.conn.execute("UPDATE wish SET added_at = '2020-01-01T00:00:00'")
+        await switch(site, wish, False)
+        monkeypatch.setattr(enrich, "enrich", refused)
+        await switch(site, wish, True)
+        assert answer(site, wish)["vault"] is True and notes(site) == []
+        now = wishes.wish_by_id(site.conn, wish["id"])
+        assert asked == [URL] and not wishfetch.due(now)
+        assert now["retry_at"] < (datetime.now() + timedelta(days=2)).isoformat()
+        asked_again()
+        await settle(site, wish)
+        # one question each time, and the gift is still what it was
+        assert asked == [URL, URL] and answer(site, wish)["title"] == "Red shoes"
+        # off and on again is asking for it now, whatever the wait was
+        site.conn.execute("UPDATE wish SET kept_out = 1, retry_at = '2099-01-01T00:00:00'")
+        await switch(site, wish, True)
+        assert asked == [URL] * 3
+
+        monkeypatch.setattr(enrich, "enrich", good)
+        asked_again()
+        site.fetched.clear()
+        await settle(site, wish)
+        assert site.fetched == [URL]
+        return wish
+
+    wish = asyncio.run(go())
+    assert len(notes(site)) == 1 and answer(site, wish)["vault"] is True
+    now = wishes.wish_by_id(site.conn, wish["id"])
+    assert (now["kept_out"], now["retry_at"]) == (0, "")
