@@ -69,6 +69,8 @@ float edgeWeight(vec2 p) { return smoothstep(0.0, 1.0, 1.9 - length(p - vec2(0.2
 `;
 export const SPRITE = `
 uniform float uUnit, uCoarse;
+// what goes round and round comes out of nothing and goes back into it
+float wax(float t, float come, float go) { return smoothstep(0.0, come, t) * (1.0 - smoothstep(1.0 - go, 1.0, t)); }
 uniform vec2 uCrowd; // where the crowd ends, and how many before that are on their way
 float part(int id) { return clamp((uCrowd.x - float(id)) / uCrowd.y, 0.0, 1.0); }
 void sprite(float size, inout float a) {
@@ -195,8 +197,8 @@ void main() {
   vec3 p = aPos, o = vec3(0.0);
   p.y = p.y * g - (1.0 - g) * (0.5 - 1.1 * rnd) - hang;
   // a squall lifts dust and snow off the crests
-  o += vec3(0.10, 0.035, 0.02) * (uSquall.x + uWind.x * 0.17) * step(0.93, rnd) * smoothstep(0.1, 0.5, p.y)
-    * fract(uTime * 0.7 + rnd * 91.0);
+  float blown = (uSquall.x + uWind.x * 0.17) * step(0.93, rnd) * smoothstep(0.1, 0.5, p.y), way = fract(uTime * 0.7 + rnd * 91.0);
+  o += vec3(0.10, 0.035, 0.02) * blown * way;
   float gas;
   p += o * (0.1 + 0.9 * rnd * rnd) + fly(gl_VertexID, gas);
   gl_Position = uVP * vec4(p, 1.0);
@@ -230,6 +232,7 @@ void main() {
   a += 0.26 * ray.b + ray.g * (0.37 + aMeta.x);
   if (uFlash.w > 0.0 && gas > 0.0) a += 0.38 * gas * electric(p);
   a *= fade(aPos.xz) * mix(1.0, 0.77, clamp((gl_Position.w - 3.0) / 2.2, 0.0, 1.0));
+  if (blown > 0.0) a *= mix(1.0, wax(way, 0.08, 0.15), smoothstep(0.0, 0.03, blown));
   a *= 1.0 - 0.5 * gas;
   sprite(aMeta.z * 2.55 * 0.89 * (1.0 - 0.2 * gas), a);
   vA = min(1.0, a) * smoothstep(0.0, 0.25, g);
@@ -259,7 +262,8 @@ void main() {
   power = (0.25 + 0.75 * power * power) * (uSea.z + 0.85 * uSquall.x);
   // drops of the big wave leave when it arrives, 1.75 s after it set out
   float hit = uSquall.y - 1.75 - 0.35 * b.x;
-  if (hit > 0.0 && hit < 1.85 && b.z > 0.25) { age = hit; power = 2.2 * smoothstep(-0.7, -0.1, s.x); }
+  bool big = false;
+  if (hit > 0.0 && hit < 1.85 && b.z > 0.25) { big = true; age = hit; power = 2.2 * smoothstep(-0.7, -0.1, s.x); }
   float up = (0.20 + 0.40 * b.y * b.y) * sqrt(power) * 1.25;
   vec2 side = vec2(-s.w, s.z) * (b.z - 0.5) * 0.24 + s.zw * (0.03 + 0.10 * b.x);
   s.xy += vec2(-s.w, s.z) * (h(i + 97.3) - 0.5) * 0.10;
@@ -267,6 +271,7 @@ void main() {
   p.y += up * age - 0.36 * age * age;
   p.xz += vec2(0.18, -0.061) * age * age * (uWind.x + 0.51 * uSquall.x);
   float life = max(0.001, up / 0.36);
+  if (big) life = min(life, 1.85);
   if (age >= life) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = 1.0;
@@ -275,7 +280,7 @@ void main() {
   }
   gl_Position = uVP * vec4(p, 1.0);
   gl_Position.z -= 0.004 * gl_Position.w;
-  float a = (0.65 + 0.42 * uKey.w) * power * (1.0 - smoothstep(0.55, 1.0, age / life)) * step(0.5, abs(s.z) + abs(s.w)) * fade(s.xy);
+  float a = (0.65 + 0.42 * uKey.w) * power * wax(age / life, 0.08, 0.45) * step(0.5, abs(s.z) + abs(s.w)) * fade(s.xy);
   if (uMist > 0.5) {
     gl_PointSize = (0.05 + 0.11 * age) * uUnit * (0.7 + 0.6 * b.x) * 3.6 / gl_Position.w;
     vA = min(0.125, a * 0.1) * uVeil * part(gl_VertexID);

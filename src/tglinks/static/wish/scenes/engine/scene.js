@@ -4,7 +4,7 @@ import { Camera, CELL, heroHeight, MOVE, rngOf, sky } from "./scene-coast.js";
 import { Moods } from "./scene-moods.js";
 import { stepWeather } from "./scene-weather.js";
 import { Motes } from "./scene-motes.js";
-import { Pace } from "./scene-pace.js";
+import { Pace, REST } from "./scene-pace.js";
 import { programs } from "./scene-gl.js";
 import { Stir } from "./scene-scatter.js";
 import { Gather, raise, release, STRIKE } from "./scene-gather.js";
@@ -16,7 +16,9 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-// set({ light, weather, fog, wind, seconds }) retimes only the supplied tracks.
+// set({ light, day, weather, fog, wind, seconds }) retimes only the supplied tracks.
+// light is a name or a place from 0 to 1 on the circle of the day, and `day` the seconds of
+// one whole round. a name without it stops the clock. reduced motion has no clock at all.
 // omitting seconds keeps the fog slider immediate and gives the others 1.5 s.
 // wind goes from 0 to 1, null leaves it to the weather. a storm blows as it likes.
 // release() turns the land back into dust, destroys the scene and resolves to what the
@@ -48,7 +50,7 @@ class Scene {
       alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: "high-performance",
     });
     if (!gl) throw new Error("no webgl2");
-    Object.assign(this, { canvas, gl, seed, reduced: !!reduced });
+    Object.assign(this, { canvas, gl, seed, reduced: !!reduced, failed: options.failed });
     const rnd = rngOf(`${seed}/air`);
     this.small = Math.min(innerWidth, innerHeight) < 700;
     this.cam = new Camera();
@@ -94,6 +96,18 @@ class Scene {
     this.frame = this.last = 0;
     this.dead = true;
     this.paint = null;
+    this.doubt();
+  }
+
+  // the browser may give the context back, and to a hidden page only when it is seen again.
+  // if it does not, the guest gets the still picture
+  doubt() {
+    clearTimeout(this.doubts);
+    this.doubts = setTimeout(() => {
+      if (this.gone || document.hidden || !this.gl.isContextLost()) return;
+      this.destroy();
+      this.failed?.();
+    }, 5000);
   }
 
   listen() {
@@ -105,6 +119,7 @@ class Scene {
         if (document.hidden) this.gather?.resume();
         else this.settle();
         this.last = 0;
+        if (this.gl.isContextLost()) this.doubt();
         this.wake();
       }],
       // without preventDefault the browser never gives the context back
@@ -124,6 +139,7 @@ class Scene {
     this.vw = this.canvas.clientWidth || innerWidth;
     this.vh = this.canvas.clientHeight || innerHeight;
     const q = this.rung = this.pace.rung;
+    this.pace.wait = REST;
     this.dpr = Math.min(devicePixelRatio || 1, q.dpr, this.small ? 1.5 : 2, Math.max(1.25, Math.sqrt(PIXELS / (this.vw * this.vh))));
     const w = Math.round(this.vw * this.dpr), h = Math.round(this.vh * this.dpr);
     if (this.canvas.width !== w || this.canvas.height !== h) Object.assign(this.canvas, { width: w, height: h });
@@ -156,12 +172,12 @@ class Scene {
       g.dispose(this.gl);
       this.gather = null;
     }
-    // a frame that comes late must not make the dust jump
+    // a frame that comes late must not make the dust jump, nor the light run ahead of the sea
     const dt = this.reduced ? 0 : g && real > 0.06 ? 1 / 60 : Math.min(real, 0.05);
     // an unusually early timed change waits at its first sample until
     // all weather programs have linked and had their first draw.
     const warm = this.linking || this.paint?.queue.length;
-    this.moods.step(warm ? 0 : real, dt, this.storm?.wind[0]);
+    this.moods.step(warm ? 0 : dt, dt, this.storm?.wind[0]);
     this.step(dt, scroll, real, away || warm);
     if (this.gather?.flight < 0) this.gather.draw(this, scroll);
     else {

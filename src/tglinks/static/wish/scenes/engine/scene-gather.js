@@ -75,7 +75,7 @@ export class Gather extends Opening {
     const left = wide ? 0.41 : -0.15, base = heroHeight(vh) * (wide ? 1.27 : 0.78);
     return {
       uFlow: [this.spin, Math.max(0, this.flight), this.salt, w.wind],
-      uLens: [cam.unit * dpr, l.power * w.dim, l.x, l.y],
+      uLens: [unit * dpr, l.power * w.dim, l.key[0] * l.strength, l.key[1] * l.strength],
       uHand: [2 * at.x / vw - 1, 1 - 2 * at.y / vh, push?.radius ?? 0.25, Math.max(wind.force, push?.strength || 0)],
       uFrame: [vw / (2 * unit), vh / (2 * unit), 2 * left - 1, 1 - 2 * (base - scroll) / vh],
       uLeads: this.leads,
@@ -162,6 +162,7 @@ export async function release(scene) {
     return {
       still, dust: { time: g.time, spin: g.spin, salt: g.salt }, time: scene.time, tilt: scene.cam.tilt,
       mouse: scene.mouse, wind: scene.wind, pointer: scene.pointer, pace: scene.pace,
+      place: scene.moods.light.place,
     };
   } catch (error) {
     if (!gone()) console.warn("coast change:", error);
@@ -229,5 +230,6 @@ export async function raise(scene) {
     if (signal.aborted) return;
     console.warn("wishlist scene:", err);
     scene.destroy();
+    scene.failed?.();
   }
 }

@@ -2,6 +2,7 @@
 // wash at the arch. it is level, so what stands upright stays upright, and its picture
 // is moved to a place in the hero, so nothing is cut at the hero's edge.
 import { invert, lookAt, multiply, perspective, transform } from "./scene-gl.js";
+import { smooth } from "./scene-random.js";
 
 export const EYE = [0.44, 0.125, 1.3], NEAR = 0.14, FAR = 5;
 export const AIM = [0.0, 0.125, 0.14];
@@ -14,6 +15,35 @@ const GRAIN = 0.22;
 export function aside(x, z) {
   const dx = EYE[0] - AIM[0], dz = EYE[2] - AIM[2];
   return ((x - EYE[0]) * dz - (z - EYE[2]) * dx) / ((EYE[0] - x) * dx + (EYE[2] - z) * dz);
+}
+
+/**
+ * a place that no picture shows: `fade` of the shaders is 0 there whatever its noise is, or
+ * it lies to the right of the widest page, a phone on its side too. nothing is built on it
+ */
+export function gone(x, z) {
+  const way = aside(x, z), left = 0.42 * smooth(0.05, 0.6, EYE[0] - x), near = 0.35 * Math.max(z, 0);
+  return way < -0.56 || way > 1.5 || Math.hypot(x - EYE[0], z - EYE[2]) < 0.24 + left || x - near < -1.55 || x + near > 1.93;
+}
+
+/**
+ * tells what stands behind the crests of the range for every place of the camera: from each
+ * of three eyes the steepest ground on the way is kept, by direction and distance
+ */
+export function hiddenBy(look) {
+  const A = 220, D = 170, STEP = 0.016, FROM = -1.15, TURN = 1.9 / A;
+  const eyes = [-0.06, 0, 0.06].map((side) => {
+    const x0 = EYE[0] + side, y0 = 0.22, steep = new Float32Array(A * D).fill(-9);
+    for (let a = 0; a < A; a++) for (let k = 1, s = Math.sin(FROM + a * TURN), c = Math.cos(FROM + a * TURN); k < D; k++) {
+      const d = k * STEP;
+      steep[a * D + k] = Math.max(steep[a * D + k - 1], d < 0.3 ? -9 : (look(x0 + d * s, EYE[2] - d * c, 0) - y0) / d);
+    }
+    return { x0, y0, steep };
+  });
+  return (x, y, z) => z < -0.45 && eyes.every(({ x0, y0, steep }) => {
+    const d = Math.hypot(x - x0, z - EYE[2]), a = Math.floor((Math.atan2(x - x0, EYE[2] - z) - FROM) / TURN), k = Math.min(D - 1, Math.floor(d / STEP) - 2);
+    return a >= 0 && a < A - 1 && (y + 0.015 - y0) / d < Math.min(steep[a * D + k], steep[(a + 1) * D + k]);
+  });
 }
 
 export const heroHeight = (vh) => Math.min(vh * 0.62, 620);

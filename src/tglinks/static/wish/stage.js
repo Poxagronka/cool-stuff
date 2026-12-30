@@ -6,6 +6,8 @@ async function attempt(step) {
   try { return await step(); } catch (err) { console.warn("wishlist:", err); }
 }
 
+const SWITCH = 4; // seconds from the light of custom to the running day, and back
+
 /** `load(coast)` gives the code of a coast or null, `build(code, options)` the promise
     of a scene, which can be released and destroyed before it is kept, and
     `settle(coast, scene)` hears what stands there now. `awake()` says whether anybody
@@ -13,9 +15,9 @@ async function attempt(step) {
 export function createStage({ load, build, settle, awake, cycle, patience = 1500 }) {
   let wanted, shown, scene = null, busy = false;
   let coast, making = null, leaving = null; // the coast on its way, and its end if it got one
-  // no wind of its own means the one that belongs to the weather
+  // custom: a day of 0 seconds stands still, and no wind means the one of the weather
   const airOf = ({ auto, light, weather, fog }) =>
-    auto ? cycle.air() : { light, weather, fog, wind: null };
+    auto ? cycle.air() : { light, day: 0, weather, fog, wind: null };
   const clock = () => cycle.run(!!wanted?.auto && awake() && !!scene, air => scene.set(air));
 
   /** It falls to dust and is destroyed. What the next scene starts from comes back. */
@@ -23,15 +25,16 @@ export function createStage({ load, build, settle, awake, cycle, patience = 1500
     const from = await attempt(() =>
       Promise.race([old.release(), new Promise(go => setTimeout(go, patience))]));
     await attempt(() => old.destroy());
+    if (wanted.auto && from?.place >= 0) cycle.turn(from.place);
     return from;
   }
 
   /** Only another coast is another scene, and of several quick choices the last one stays. */
   async function set(look) {
     // another coast is no reason to hurry a dynamic change that is on its way
-    const same = look.auto && wanted?.auto;
+    const same = look.auto && wanted?.auto, turned = look.auto !== wanted?.auto;
     wanted = look;
-    if (!same) scene?.set(airOf(look));
+    if (!same) scene?.set({ ...airOf(look), ...(turned && { seconds: SWITCH }) });
     clock();
     if (making && coast !== wanted.coast) leaving ??= leave(making);
     if (busy) return;
@@ -50,7 +53,15 @@ export function createStage({ load, build, settle, awake, cycle, patience = 1500
         if (coast !== wanted.coast) continue;
       }
       const air = airOf(wanted);
-      const made = code && await attempt(() => making = build(code, { from, ...air }));
+      let made = null;
+      // the browser took the canvas of a living scene away and kept it
+      const failed = () => {
+        if (!made || scene !== made) return;
+        scene = null;
+        clock();
+        settle(shown, null);
+      };
+      made = code && await attempt(() => making = build(code, { from, failed, ...air }));
       making = null;
       from = await leaving;
       if (leaving) {

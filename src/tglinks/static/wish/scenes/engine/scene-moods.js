@@ -1,18 +1,11 @@
-// daylight runs from -1 at first light through noon to 1 at sunset.
+import { SHAPE } from "./scene-coast.js";
+import { Daylight } from "./scene-day.js";
+
 function rows(columns, data) {
   const keys = columns.split(" ");
   return Object.fromEntries(Object.entries(data).map(([name, values]) =>
     [name, Object.fromEntries(keys.map((key, i) => [key, values[i]]))]));
 }
-
-const LIGHT = rows("x y z power sky horizon rim high low moon stars path cover hour dark", {
-  dawn:     [ 0.19, 0.16, -0.97, 0.39, 0.31, 0.81, 0.73, 0, 0, 0, 0,    0.14, 0.33, -1, 0],
-  day:      [-0.29, 0.93, -0.23, 1.12, 0.38, 0.25, 0.11, 1, 0, 0, 0,    0.28, 0.02,  0, 0],
-  overcast: [-0.79, 0.58,  0.21, 1.05, 0.26, 0.06, 0.12, 0, 0, 0, 0,    0.09, 0.91,  0.53, 0],
-  sunset:   [-0.57, 0.448, -0.69, 1.08, 0.19, 0.56, 0.42, 0, 1, 0, 0,    1.05, 0.36,  1, 0],
-  night:    [-0.48, 0.40, -0.78, 0.16, 0.05, 0.06, 0.37, 0, 0, 0, 1,    0,    0.08,  0, 1],
-  moon:     [-0.31, 0.74, -0.596, 0.44, 0.06, 0.04, 0.37, 0, 0, 1, 0.22, 1,    0.24,  0, 1],
-});
 
 // swell is the height of the sea against that of a storm. nothing blows harder than a storm
 const WEATHER = rows("cover speed tear lowCloud dim wind swell wash spray wet rain flakes storm", {
@@ -25,9 +18,8 @@ const WEATHER = rows("cover speed tear lowCloud dim wind swell wash spray wet ra
 
 for (const row of Object.values(WEATHER)) row.snow = row.flakes;
 
-const direction = ({ x, y, z }) => [x, y, z].map(v => v / Math.hypot(x, y, z));
 // retain the original sampling density and grain of the seeded mesh
-export const RELIEF = direction(LIGHT.moon);
+export const RELIEF = [-0.31, 0.74, -0.596].map((v, _, all) => v / Math.hypot(...all));
 export const PARTICLES = { spray: 9000, mist: 260, rain: 6010, lightRain: 2850, splash: 600, lightSplash: 287, snow: 1900 };
 const SECONDS = 1.5;
 const BLOWN = ["speed", "tear", "wind", "swell", "wash", "spray"];
@@ -97,8 +89,8 @@ class Track {
 }
 
 export class Moods {
-  constructor({ light, weather, fog, wind, reduced }) {
-    this.light = new Track(light, LIGHT, "overcast");
+  constructor({ light, day, weather, fog, wind, reduced }) {
+    this.light = new Daylight({ light, day }, reduced);
     this.weather = new Track(weather, WEATHER, "storm");
     this.mist = new Track({ fog: level(fog) });
     this.gale = new Track(this.blowing(wind));
@@ -128,9 +120,8 @@ export class Moods {
     const timed = Number.isFinite(changes.seconds) && changes.seconds >= 0;
     const seconds = this.still ? 0 : timed ? changes.seconds : SECONDS;
     // a slider may send the other two controls unchanged on every input
-    for (const key of ["light", "weather"]) {
-      if (Object.hasOwn(changes, key)) this[key].set(changes[key], seconds);
-    }
+    if ("light" in changes || "day" in changes) this.light.set(changes, seconds);
+    if (Object.hasOwn(changes, "weather")) this.weather.set(changes.weather, seconds);
     if (Object.hasOwn(changes, "fog")) this.mist.set({ fog: level(changes.fog) }, timed ? seconds : 0);
     if (Object.hasOwn(changes, "wind")) {
       const next = this.blowing(changes.wind);
@@ -152,29 +143,29 @@ export class Moods {
 
   frame(scroll, width = 760) {
     const l = this.light.value, w = this.air, f = this.fog;
-    const power = l.power * w.dim, direct = w.dim * (1 - 0.67 * w.lowCloud);
-    // keep the diffuse sky through twilight. only one source can cast
-    // a shadow or leave a path on the sea at a time.
-    const sun = ramp(1 - 2 * l.dark), night = ramp(2 * l.dark - 1);
-    const moon = ramp(2 * l.moon - 1);
-    const path = (l.path - l.moon) * sun + moon;
+    // a coast that is only a silhouette may ask for a paler sky in a night without a moon
+    const pale = 1 + ((SHAPE.night ?? 1) - 1) * l.pale;
+    const power = l.power * w.dim * pale, direct = w.dim * (1 - 0.67 * w.lowCloud);
+    // the diffuse sky stays through the twilight, while the key is out
+    const path = l.path * l.sun + l.moon;
     const cover = l.cover + (1 - l.cover) * w.cover;
     const flood = Math.max(0, (f - NORMAL_FOG) / (100 - NORMAL_FOG));
     const depth = f / NORMAL_FOG, bank = Math.min(1, depth);
     const phone = Math.min(1, Math.max(0, (760 - width) / 320));
-    const lift = phone * Math.max(0, l.stars - LIGHT.moon.stars) * 0.32;
+    const lift = phone * Math.max(0, l.stars - 0.22) * 0.32;
     return {
       uLift: lift,
       uExposure: power,
-      uKey: [...direction(l), power * (sun + night)],
-      uSky: [l.sky * w.dim, l.horizon * w.dim, l.stars, moon],
-      uLight: [l.high * direct * sun, l.low * direct * sun, path * direct, (l.rim + lift) * w.dim],
+      // the vector is as long as the key is strong, so that no light turns when its source does
+      uKey: [...l.key.map(v => v * l.strength), power * l.strength],
+      uSky: [l.sky * w.dim * pale, l.horizon * w.dim * pale, l.stars, l.moon],
+      uLight: [l.high * direct * l.sun, l.low * direct * l.sun, path * direct, (l.rim + lift) * w.dim],
       uCloud: [cover, this.flow, w.tear, w.lowCloud],
       uSea: [w.swell, w.wash, w.spray, w.wind],
       uFlakes: w.flakes,
       uFall: [w.wet, w.rain, w.snow, w.storm],
       uLayer: [depth, flood, bank],
-      uCold: 1 + 0.34 * Math.max(0, -l.hour) + 0.4 * w.rain - (0.78 - 0.334 * w.storm) * w.wind,
+      uCold: 1 + 0.34 * l.cold + 0.4 * w.rain - (0.78 - 0.334 * w.storm) * w.wind,
       uAmount: (0.096 + 0.078 * Math.min(1, scroll / 500)) * power * bank,
     };
   }
