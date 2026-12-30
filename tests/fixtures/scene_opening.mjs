@@ -1,6 +1,7 @@
 // plays the opening of a coast in node, on a webgl that only takes notes. a pipeline is built
 // inside the first draw that needs it, so one that a frame needs before the rehearsal has had it
-// is a stutter. it prints each of those, and what the rehearsal built for nothing.
+// is a stutter. it prints each of those, and what the rehearsal built for nothing. and it asks
+// for a scene where nothing but the processor can draw one.
 import path from "node:path";
 
 const load = name => import(path.resolve(name));
@@ -19,6 +20,7 @@ function notes(canvas, drawn) {
   const own = {
     getExtension: () => ({ COMPLETION_STATUS_KHR: "COMPLETION_STATUS_KHR", loseContext() {} }),
     checkFramebufferStatus: () => "FRAMEBUFFER_COMPLETE", isContextLost: () => false, getError: () => 0,
+    getParameter: () => canvas.card,
     createProgram: () => ({ sources: [] }), createVertexArray: () => ({ rows: [] }),
     shaderSource(s, text) { s.text = text; }, attachShader(p, s) { p.sources.push(s.text); },
     getProgramParameter: (p, what) => what !== "ACTIVE_UNIFORMS" || own.uniforms(p).length,
@@ -72,10 +74,18 @@ async function play({ frames = 260, at = {}, ...options }) {
   return { late: [...late], idle: [...built].filter(key => !used.has(key)) };
 }
 
+async function refused(gl) {
+  let dismissed = 0;
+  const canvas = { card: gl }, crew = { request: {}, dismiss() { dismissed++; } };
+  canvas.getContext = () => gl && notes(canvas);
+  return [await createScene(canvas, { seed: "live", crew }), dismissed];
+}
+
 const stir = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [200 + i, (_, move) => move(W * (0.6 + 0.2 * Math.cos(i / 9)), H * (0.33 + 0.1 * Math.sin(i / 9)))]));
-console.log(JSON.stringify({
+const slow = [await refused(null), await refused("Google SwiftShader"), await refused("llvmpipe, or similar")];
+console.log(JSON.stringify({ slow, played: {
   storm: await play({ weather: "storm", fog: 40, at: stir }),
   clear: await play({ weather: "snow", fog: 0, at: { 190: s => s.set({ weather: "rain", seconds: 0.3 }) } }),
   late: await play({ weather: "calm", fog: 40, at: { 190: s => s.set({ weather: "storm", seconds: 0.3 }) } }),
-}));
+} }));
 process.exit(0);

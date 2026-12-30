@@ -13,21 +13,27 @@ SCENES = Path(wishweb.__file__).parent / "static" / "wish" / "scenes"
 COASTS = sorted(land.parent for land in SCENES.glob("*/scene-coast.js"))
 
 
-def play(script, coast, folder):
-    """a script of the fixtures beside a coast and the engine, as the site serves them"""
+@pytest.fixture(scope="module", params=COASTS, ids=lambda coast: coast.name)
+def opening(request, tmp_path_factory):
+    """one opening of a coast, with the engine beside it, as the site serves them"""
+    if not shutil.which("node"):
+        pytest.skip("no node here")
+    folder = tmp_path_factory.mktemp("scene")
     shutil.copytree(SCENES / "engine", folder, dirs_exist_ok=True)
-    shutil.copytree(coast, folder, dirs_exist_ok=True)
-    shutil.copy(Path(__file__).parent / "fixtures" / script, folder)
+    shutil.copytree(request.param, folder, dirs_exist_ok=True)
+    shutil.copy(Path(__file__).parent / "fixtures" / "scene_opening.mjs", folder)
     (folder / "package.json").write_text('{"type": "module"}')
-    done = subprocess.run(["node", script], cwd=folder, capture_output=True, text=True)
+    done = subprocess.run(["node", "scene_opening.mjs"], cwd=folder, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 
 
-@pytest.mark.skipif(not shutil.which("node"), reason="no node here")
-@pytest.mark.parametrize("coast", COASTS, ids=lambda coast: coast.name)
-def test_no_pipeline_is_built_after_the_whirl(coast, tmp_path):
+def test_no_pipeline_is_built_after_the_whirl(opening):
     # a pass that draws in a new way needs its look in scene-rehearsal.js, and a dead look goes
-    found = play("scene_opening.mjs", coast, tmp_path)
-    assert {name: case["late"] for name, case in found.items()} == dict.fromkeys(found, [])
-    assert not found["storm"]["idle"]
+    played = opening["played"]
+    assert {name: case["late"] for name, case in played.items()} == dict.fromkeys(played, [])
+    assert not played["storm"]["idle"]
+
+
+def test_a_browser_without_a_gpu_gets_no_scene_and_keeps_no_workers(opening):
+    assert opening["slow"] == [[None, 1]] * 3

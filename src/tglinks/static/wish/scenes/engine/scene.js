@@ -11,6 +11,7 @@ import { Gather, raise, release, STRIKE } from "./scene-gather.js";
 import { hire } from "./scene-hire.js";
 
 const PIXELS = 1440 * 900 * 4; // a big screen is drawn softer than a small one
+const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -49,8 +50,11 @@ class Scene {
     const { seed, reduced } = options;
     const gl = canvas.getContext("webgl2", {
       alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: "high-performance",
+      failIfMajorPerformanceCaveat: true,
     });
-    if (!gl) throw new Error("no webgl2");
+    // without a gpu a frame takes seconds, and firefox gives the context all the same
+    const card = gl?.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl?.RENDERER;
+    if (!gl || SOFTWARE.test(gl.getParameter(card))) throw new Error("no webgl2 on a gpu");
     Object.assign(this, { canvas, gl, seed, reduced: !!reduced });
     const rnd = rngOf(`${seed}/air`);
     this.crew = options.crew ?? hire(options);
