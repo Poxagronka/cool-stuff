@@ -285,13 +285,17 @@ const stage = createStage({
     lift();
     // no scene: a small picture of the coast, on a canvas that nothing has failed on
     if (!scene) {
-      crew?.dismiss();
       still?.remove();
       still = null;
       clean();
     }
     root.style.setProperty("--still", `url("${new URL(`./scenes/${coast}.jpg`, import.meta.url)}")`);
     root.classList.toggle("wish-flat", !scene);
+  },
+  // workers that no scene has taken build a coast that nobody waits for
+  done() {
+    crew?.dismiss();
+    crew = null;
   },
 });
 export const setBackdrop = stage.set;
