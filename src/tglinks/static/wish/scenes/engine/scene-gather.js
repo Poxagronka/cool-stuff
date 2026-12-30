@@ -203,13 +203,14 @@ export async function raise(scene) {
       (gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
     const { initial, deferred } = weatherPrograms(scene);
     const sources = { ...SOURCES, ...initial };
+    // the dust of another coast is on the screen already, and it must not wait
+    if (!scene.mesh && !scene.still) {
+      const all = { ...(gather && { whirl: WHIRL }), ...sources };
+      await warmed({ sources: all, foggy: scene.moods.fog > 0, options: gl.getContextAttributes() }, signal);
+      check();
+    }
     if (gather) {
       gather.rehearsal = null; // it went with the context that is lost
-      // the dust of another coast is on the screen already, and it must not wait
-      if (!scene.mesh && !scene.still) {
-        await warmed({ sources: { whirl: WHIRL, ...sources }, foggy: scene.moods.fog > 0, options: gl.getContextAttributes() }, signal);
-        check();
-      }
       await gather.boot(gl, check);
     }
     // the pointer moves the grains only when they lie, so its programs come after the flight

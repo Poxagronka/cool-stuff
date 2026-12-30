@@ -39,8 +39,10 @@ def test_a_browser_without_a_gpu_gets_no_scene_and_keeps_no_workers(opening):
     assert opening["slow"] == [[None, 1]] * 3
 
 
-def test_a_worker_builds_every_pipeline_before_the_first_grain(opening):
-    works = opening["helped"]["works"]
+# without motion the whole land comes in one frame, and the page would stand still for a second
+@pytest.mark.parametrize("kind", ["works", "reduced"])
+def test_a_worker_builds_every_pipeline_before_the_first_grain(opening, kind):
+    works = opening["helped"][kind]
     assert not works["missed"] and not works["late"]
     assert works["drawn"] == 1 and works["ended"]
 

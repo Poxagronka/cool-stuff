@@ -55,7 +55,7 @@ const helpers = {
   silent() {},
 };
 
-async function helped(kind) {
+async function helped(kind, reduced) {
   const warm = new Set(), ended = [], timer = globalThis.setTimeout;
   let first, drawn = 0, longest = 0;
   Object.assign(globalThis, {
@@ -73,7 +73,7 @@ async function helped(kind) {
   globalThis.onmessage ??= helped.work;
   helped.work = globalThis.onmessage;
   const { used } = await play({
-    weather: "storm", fog: 40, frames: kind === "works" ? 260 : 1, at: kind === "works" ? stir : {},
+    weather: "storm", fog: 40, reduced, frames: kind === "works" ? 260 : 1, at: kind === "works" ? stir : {},
     heard() { first ??= warm.size; },
     drawn(scene) { drawn++; if (kind !== "works") scene.destroy(); }, // the first grain is enough
   });
@@ -129,5 +129,8 @@ console.log(JSON.stringify({ slow, played: {
   storm: await play({ weather: "storm", fog: 40, at: stir }),
   clear: await play({ weather: "snow", fog: 0, at: { 190: s => s.set({ weather: "rain", seconds: 0.3 }) } }),
   late: await play({ weather: "calm", fog: 40, at: { 190: s => s.set({ weather: "storm", seconds: 0.3 }) } }),
-}, helped: { works: await helped("works"), breaks: await helped("breaks"), silent: await helped("silent") } }));
+}, helped: {
+  works: await helped("works"), breaks: await helped("breaks"), silent: await helped("silent"),
+  reduced: await helped("works", true),
+} }));
 process.exit(0);
