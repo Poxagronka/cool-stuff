@@ -1,6 +1,6 @@
 import { noiseTexture, pause } from "./scene-gl.js";
 import { MOVE } from "./scene-coast.js";
-import { Painter, UNITS } from "./scene-draw.js";
+import { Painter } from "./scene-draw.js";
 
 const CHUNK = 256 * 1024;
 
@@ -103,17 +103,4 @@ export async function upload(scene, programs, noise, check) {
     paint.dispose();
     throw err;
   }
-}
-
-// some drivers specialize on the first draw. touch one program before
-// each clearing whirl frame, including those for rain and the first stir.
-export function warm(gl, [name, { prog, u }]) {
-  gl.useProgram(prog);
-  for (const key in UNITS) if (u[key]) gl.uniform1i(u[key], UNITS[key]);
-  if (u.uBase) gl.uniform1i(u.uBase, -1);
-  if (u.uFlight) gl.uniform1f(u.uFlight, -1);
-  gl.bindVertexArray(null);
-  gl.viewport(0, 0, 1, 1);
-  const points = ["rock", "sea", "spray", "chip", "trail", "mote"];
-  gl.drawArrays(points.includes(name) ? gl.POINTS : gl.TRIANGLES, 0, 3);
 }

@@ -7,7 +7,8 @@ import { createWeather, weatherPrograms } from "./scene-weather.js";
 import { Sea } from "./scene-ocean.js";
 import { SCATTER } from "./scene-scatter.js";
 import { noiseData, pause, programs } from "./scene-gl.js";
-import { upload, warm } from "./scene-upload.js";
+import { Rehearsal } from "./scene-rehearsal.js";
+import { upload } from "./scene-upload.js";
 
 export const STRIKE = 1.94; // the last grains land, the first lightning strikes
 const WHIRL_TIME = 0.72, END = 2.14;
@@ -84,7 +85,7 @@ export class Gather extends Opening {
 
   draw(scene, scroll) {
     const { gl, cam } = scene;
-    if (this.warming?.length) warm(gl, this.warming.shift());
+    this.rehearsal?.play();
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -135,6 +136,8 @@ export class Gather extends Opening {
     this.resume();
     if (this.whirl) gl.deleteProgram(this.whirl.prog);
     this.whirl = null;
+    this.rehearsal?.dispose();
+    this.rehearsal = null;
   }
 }
 
@@ -182,9 +185,11 @@ export async function raise(scene) {
   let paint, linked, worker;
   try {
     if (gather) {
-      gather.warming = [];
+      gather.rehearsal = null; // it went with the context that is lost
       await gather.boot(gl, check);
       if (gather.flight < 0) {
+        gather.rehearsal = new Rehearsal(gl, scene.moods.fog > 0);
+        gather.rehearsal.add(["whirl", gather.whirl]);
         scene.dead = false;
         scene.tick(performance.now());
         gl.flush();
@@ -196,7 +201,7 @@ export async function raise(scene) {
     scene.deferred = deferred;
     scene.linking = !!deferred;
     const link = programs(gl, { ...SOURCES, ...(scatter && SCATTER), ...initial }, check,
-      { each: gather?.flight < 0 ? p => gather.warming.push(p) : undefined }).then(p => { linked = p; });
+      { each: gather?.rehearsal && (p => gather.rehearsal?.add(p)) }).then(p => { linked = p; });
     const coast = scene.mesh ? noiseData().then(noise => ({ noise })) :
       loadCoast({ seed, small, flying: !!scatter }, signal).then(data => {
         worker = data.worker;

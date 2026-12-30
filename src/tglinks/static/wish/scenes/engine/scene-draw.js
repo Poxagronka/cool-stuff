@@ -70,12 +70,13 @@ export class Painter {
     this.motes = vertexArray(gl, [[0, new Float32Array(motes * 4), 4, { dynamic: true }]]);
   }
 
-  // webkit may specialize on first use. a weather pass that came later is warmed one
-  // a frame, before the light buffer is filled and before touching the canvas.
+  // a weather pass that came later has its rehearsal here, one a frame. it is drawn like the
+  // weather itself, over the canvas, just before the canvas is cleared.
   warm(f) {
     const { gl } = this, [name, program] = this.queue.shift();
     this.p[name] = program;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.lamp.light.fb);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.enable(gl.BLEND);
     gl.viewport(0, 0, 1, 1);
     if (name === "fall") this.weather.fall(this, f, true);
     else this.weather.stroke(this, f, name);

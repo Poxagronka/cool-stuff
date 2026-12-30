@@ -152,7 +152,7 @@ class Scene {
     if (away && !this.reduced && real > 0 && real < 0.03) return;
     this.last = now;
     const g = this.gather;
-    g?.step(real, !!this.paint && !g.warming?.length);
+    g?.step(real, !!this.paint && !g.rehearsal?.queue.length);
     if (g?.done) {
       g.dispose(this.gl);
       this.gather = null;
