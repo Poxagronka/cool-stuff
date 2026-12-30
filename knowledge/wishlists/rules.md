@@ -121,17 +121,24 @@ a quick second click leaves an older choice in the database.
 **R16.** The first visit of every guest has a cold shader cache, and there the
 opening of the scene pays twice (measured 2026-12-30 in WebKit on an M3 Pro).
 Pipelines: Metal builds one inside the first draw that brings a program together
-with a target, a blending, a mask and a layout of vertices, and the page stands
-still for 10 to 150 ms. So `scene-rehearsal.js` draws each of these looks once
-while the grains whirl. A new pass needs a row there, and
-`tests/test_wishscene.py` plays the opening to find a missing one. Programs: a
-shader stage takes about 120 ms of processor time for each type of texture in it
-(2D, 3D), whatever it does with it, and a few ms without one. So a small variant
-of a shader that still reads a texture costs more than it saves. Metal reads only
-so many shaders at once (`maximumConcurrentCompilationTaskCount`, 10 on 11 cores).
-A pipeline that is asked for when all these places are taken waits for the whole
-queue, and the whirl froze for 300 to 700 ms. So `programs()` in `scene-gl.js`
-sends a few long shaders at a time, never all of them.
+with a target, a blending, a mask and a layout of vertices. That is 10 to 150 ms
+each and 1.2 s in all, one after another. One queue of the browser does it for all
+canvases, so every one of them stands still meanwhile, whoever asks. But what one
+context has built, the others get for nothing. So a worker (`scene-warm.js`) links
+the programs of the opening on a context of its own and draws each look once
+(`scene-rehearsal.js`), and only then the page draws its first grain. A haze in css
+breathes there meanwhile. It comes after half a second, so a second visit never
+shows it. Without an OffscreenCanvas, after an error or after 8 seconds the page
+builds the programs itself while the grains whirl. A new pass needs a row in the
+rehearsal, and `tests/test_wishscene.py` plays the opening to find a missing one.
+What the flight does not need goes through `later()` in `scene.js`.
+Programs: a shader stage takes about 120 ms of processor time for each type of
+texture in it (2D, 3D), whatever it does with it, and a few ms without one. So a
+small variant of a shader that still reads a texture costs more than it saves. Metal
+reads only so many shaders at once (`maximumConcurrentCompilationTaskCount`, 10 on
+11 cores). A pipeline that is asked for when all these places are taken waits for
+the whole queue. So `programs()` in `scene-gl.js` sends a few long shaders at a
+time, never all of them, in the worker too.
 
 **R17.** Every static file has the address `/static/<hash>/`, with one hash over
 all the files (`assets.py`), and the browser keeps it for good. A page therefore
