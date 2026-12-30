@@ -6,7 +6,7 @@
   scroll-padding: 24px 0 110px;
 }
 @media (prefers-reduced-motion: no-preference) { :root { scroll-behavior: smooth; } }
-/* no webgl means no diorama, so the title does not float over an empty box */
+/* no webgl means no diorama, so the title gets a low still picture behind it */
 :root.wish-flat { --hero: 260px; }
 [hidden] { display: none !important; }
 
@@ -17,6 +17,11 @@ body > .sheet { animation: none; z-index: 1; }
   position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none;
   /* the bars of a phone come and go, and the coast must not grow with them */
   height: 100lvh;
+}
+.wish-flat .wish-scene {
+  position: absolute; height: calc(var(--hero) + 100px); background: var(--still) center / cover;
+  opacity: .5;
+  mask-image: linear-gradient(#000 40%, transparent);
 }
 /* darkens the scene under the title and lets go of it again below, so the low
    fog behind the cards has no edge */
@@ -317,6 +322,10 @@ button.ghost.wish-danger:hover { color: #e29b9b; }
 }
 
 /* small text, a finger's worth of target around it */
-.board-back { top: -12px; padding: 12px 0; }
+/* it stands on the open sky, and a sunny one is nearly white */
+.board-back {
+  top: -12px; padding: 12px 14px; border-radius: 999px; background: rgb(11 11 12 / .82);
+  color: #ceced4;
+}
 .wish-card .pin-link { position: relative; overflow: visible; }
 .wish-card .pin-link::after { content: ""; position: absolute; inset: -8px 0; }

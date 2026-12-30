@@ -173,6 +173,77 @@ def test_the_day_goes_round_in_order_and_the_weather_is_random(tmp_path):
     assert len(starts) > 2
 
 
+# the stage with scenes that only write down what happens to them. each step takes a
+# few turns, and `at` presses a button in the middle of one of them
+STAGE = """
+import { createStage } from "./stage.mjs";
+const turns = async n => { while (n--) await null; };
+const look = (coast, more) =>
+  ({ coast, auto: false, light: "day", weather: "calm", fog: 20, ...more });
+async function play(first, at, { release = true, broken = "" } = {}) {
+  const log = [];
+  let alive = 0, most = 0, running = false;
+  const say = what => { log.push(what); for (const next of at[what] ?? []) stage.set(next); };
+  const stage = createStage({
+    load() {}, awake: () => true,
+    cycle: {
+      air: () => ({ light: "moon", weather: "storm", fog: 40 }), run(on) { running = on; },
+    },
+    async build(coast, air) {
+      say(`build ${coast} ${air.light}`);
+      await turns(5);
+      if (coast === broken) return null;
+      most = Math.max(most, ++alive);
+      return {
+        set: air => log.push(`set ${coast} ${air.light}`),
+        destroy() { alive--; log.push(`destroy ${coast}`); },
+        ...(release && { async release() { say(`release ${coast}`); await turns(5); } }),
+      };
+    },
+  });
+  await stage.set(first);
+  say("ready");
+  await new Promise(go => setTimeout(go, 5));
+  return { log, alive, most, running, scene: !!stage.scene };
+}
+const cove = look("cove"), head = look("headland"), auto = look("headland", { auto: true });
+const night = look("headland", { light: "night" });
+console.log(JSON.stringify({
+  one: await play(cove, { ready: [head] }),
+  plain: await play(cove, { ready: [head] }, { release: false }),
+  quick: await play(cove, { ready: [head, cove, head, cove] }),
+  leaving: await play(cove, { ready: [head], "release cove": [cove] }),
+  building: await play(cove, { ready: [head], "build headland day": [cove] }),
+  late: await play(cove, { ready: [head], "build headland day": [night] }),
+  broken: await play(cove, { ready: [auto] }, { broken: "headland" }),
+  dynamic: await play(cove, { ready: [auto] }),
+}));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node here")
+def test_one_scene_lives_at_a_time_and_the_last_coast_wins(tmp_path):
+    shutil.copy(STATIC / "stage.js", tmp_path / "stage.mjs")
+    (tmp_path / "run.mjs").write_text(STAGE)
+    done = subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout)
+    after = {name: [step for step in case["log"][case["log"].index("ready") + 1:]
+                    if not step.startswith("set cove")] for name, case in out.items()}
+    assert all(case["most"] == 1 for case in out.values())
+    assert after["one"] == ["release cove", "destroy cove", "build headland day"]
+    assert after["plain"] == ["destroy cove", "build headland day"]
+    # pressed back before the old one is gone, and while the new one is built
+    back = ["release cove", "destroy cove", "build cove day"]
+    assert after["quick"] == after["leaving"] == back
+    assert after["building"] == [*back[:2], "build headland day", "destroy headland", back[2]]
+    assert after["late"][-1] == "set headland night"
+    assert all(out[name]["alive"] == 1 and out[name]["scene"] for name in out if name != "broken")
+    assert out["broken"]["alive"] == 0 and not out["broken"]["scene"]
+    # the clock of the dynamic backdrop needs a living scene
+    assert out["dynamic"]["running"] and not out["broken"]["running"]
+
+
 def test_only_a_public_list_has_a_link_preview():
     items = [wish(image="/w/tok-1/img/7?v=ab"), wish(id=8, image="https://shop.test/b.jpg")]
     text = page(*items)
@@ -255,7 +326,7 @@ def test_the_scripts_parse(tmp_path):
     inline = tmp_path / "boards.js"
     inline.write_text(re.search(r"<script>(.*)</script>", boardstyle.SCRIPT, re.S)[1])
     for path in (STATIC / "page.js", STATIC / "edit.js", STATIC / "backdrop.js",
-                 STATIC / "cycle.js",
+                 STATIC / "cycle.js", STATIC / "stage.js",
                  STATIC.parent / "upload.js", inline):
         done = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
         assert done.returncode == 0, done.stderr

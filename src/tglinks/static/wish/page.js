@@ -3,6 +3,7 @@
 
 import { send, why } from "/static/upload.js";
 import { createCycle } from "./cycle.js";
+import { createStage } from "./stage.js";
 
 const root = document.documentElement;
 const $ = id => document.getElementById(id);
@@ -11,7 +12,7 @@ const grid = $("wish-grid"), blank = $("wish-blank");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const items = new Map(data.items.map(item => [item.id, item]));
-let scene = null, burst = null;
+let burst = null;
 
 const cardOf = id => $(`wish-${id}`);
 const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -220,8 +221,8 @@ grid.addEventListener("submit", async event => {
     say(undo ? "Your reservation is gone. The gift is free again."
       : "Reserved. Only this browser can undo it.");
     burst?.(card.querySelector(".board-frame"),
-      { to: scene?.landing() ?? null, reverse: undo, reduced })?.catch?.(() => {});
-    scene?.gust(!undo);
+      { to: stage.scene?.landing() ?? null, reverse: undo, reduced })?.catch?.(() => {});
+    stage.scene?.gust(!undo);
   } else if (answer.status === 409) say("Someone was faster.");
   else if (answer.status === 403) say("This reservation is no longer yours.");
   else if (answer.status === 404) say("This gift is no longer on the list.");
@@ -242,46 +243,30 @@ ornament(async () => {
 ornament(async () => { ({ burst } = await import("./burst.js")); });
 const sceneOf = coast => import(`./scenes/${coast}/scene.js`)
   .catch(() => import("./scene.js")); // until every coast has its folder
-const cycle = createCycle();
-const airOf = ({ auto, light, weather, fog }) => auto ? cycle.air() : { light, weather, fog };
-
-let canvas = $("wish-scene"), wanted, shown, building = false;
-
-// the clock of the dynamic backdrop runs only while there is somebody to see it
-const clock = () => cycle.run(wanted.auto && !reduced && !document.hidden && !!scene?.set,
-  air => scene.set(air));
-document.addEventListener("visibilitychange", clock);
-
-/** Puts a backdrop behind the page. Only another coast is another scene. One is built
-    at a time, the old one stays until the new one is ready, and the last choice wins. */
-export async function setBackdrop(look) {
-  // another coast is no reason to hurry a dynamic change that is on its way
-  const same = look.auto && wanted?.auto;
-  wanted = look;
-  if (!same) scene?.set?.(airOf(look));
-  clock();
-  if (building) return;
-  building = true;
-  while (shown !== wanted.coast) {
-    const asked = wanted, air = airOf(asked);
-    // a destroyed scene takes the context of its canvas with it, so each gets its own
-    const fresh = canvas.cloneNode();
-    canvas.after(fresh);
-    const made = await ornament(async () => (await sceneOf(asked.coast))
-      .createScene(fresh, { seed: data.token, reduced, ...air }));
-    const keep = asked.coast === wanted.coast;
-    const [old, unused] = keep ? [scene, canvas] : [made, fresh];
-    if (keep) [scene, canvas, shown] = [made, fresh, asked.coast];
-    old?.destroy();
-    unused.remove();
-    // what was set while it was being built
-    const now = airOf(wanted);
-    if (keep && Object.keys(now).some(name => now[name] !== air[name])) scene?.set?.(now);
-    clock();
-    root.classList.toggle("wish-flat", !scene);
-  }
-  building = false;
+let canvas = $("wish-scene");
+/** A destroyed scene takes the context of its canvas with it, so each gets its own. */
+function clean() {
+  const fresh = canvas.cloneNode();
+  canvas.replaceWith(fresh);
+  return canvas = fresh;
 }
+
+const stage = createStage({
+  cycle: createCycle(),
+  awake: () => !reduced && !document.hidden,
+  load: coast => ornament(() => sceneOf(coast)),
+  async build(coast, air) {
+    const made = await ornament(async () => (await sceneOf(coast))
+      .createScene(clean(), { seed: data.token, reduced, ...air }));
+    // no scene: a still picture of the coast, on a canvas that nothing has failed on
+    if (!made) clean();
+    root.style.setProperty("--still", `url(/static/wish/scenes/${coast}.jpg)`);
+    root.classList.toggle("wish-flat", !made);
+    return made;
+  },
+});
+export const setBackdrop = stage.set;
+document.addEventListener("visibilitychange", stage.clock);
 setBackdrop(data.backdrop);
 
 watch();

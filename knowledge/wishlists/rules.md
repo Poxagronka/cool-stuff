@@ -78,5 +78,7 @@ off the panel. The coast is also a folder, `static/wish/scenes/<coast>/`, with
 its small picture `<coast>.jpg` beside it. Only another coast builds another
 scene, the rest goes into the living one through `set()`. A destroyed scene
 takes the WebGL context of its canvas with it, so every scene gets a new canvas.
-Scenes are built one at a time and so are the saves, or a quick second click
-leaves two scenes, or an older choice in the database.
+One scene lives at a time (`stage.js`): the old one is released and destroyed
+before the next is built, because two at once may cost the page its browser
+process. The saves go one at a time too, or a quick second click leaves an older
+choice in the database.
