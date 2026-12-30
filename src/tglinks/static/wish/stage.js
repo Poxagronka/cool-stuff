@@ -3,7 +3,7 @@
 
 /** `load(coast)` may fetch the code ahead, `build(coast, air)` gives a scene or null,
     and `awake()` says whether anybody is there to see the dynamic backdrop change. */
-export function createStage({ load, build, awake, cycle }) {
+export function createStage({ load, build, awake, cycle, patience = 1500 }) {
   let wanted, shown, scene = null, busy = false;
   const airOf = ({ auto, light, weather, fog }) => auto ? cycle.air() : { light, weather, fog };
   const clock = () => cycle.run(!!wanted?.auto && awake() && !!scene?.set, air => scene.set(air));
@@ -14,7 +14,12 @@ export function createStage({ load, build, awake, cycle }) {
     scene = null;
     shown = undefined;
     clock();
-    try { await old?.release?.(); } catch (err) { console.warn("wishlist:", err); }
+    try {
+      // a hidden tab draws no frames, so the dust there would never settle
+      if (old?.release) {
+        await Promise.race([old.release(), new Promise(go => setTimeout(go, patience))]);
+      }
+    } catch (err) { console.warn("wishlist:", err); }
     old?.destroy();
   }
 

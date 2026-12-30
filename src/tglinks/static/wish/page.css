@@ -32,7 +32,7 @@ body::before {
 }
 
 /* ---------- hero ---------- */
-.mark { position: absolute; top: 0; left: 0; margin: 0; }
+.mark { position: absolute; left: 0; margin: 0; }
 .wish-hero {
   display: flex; flex-direction: column; justify-content: flex-end;
   /* the shell's own 32px of padding is part of the hero */
@@ -322,10 +322,12 @@ button.ghost.wish-danger:hover { color: #e29b9b; }
 }
 
 /* small text, a finger's worth of target around it */
-/* it stands on the open sky, and a sunny one is nearly white */
-.board-back {
+/* they stand on the open sky, and a sunny one is nearly white */
+.board-back, .mark {
   top: -12px; padding: 12px 14px; border-radius: 999px; background: rgb(11 11 12 / .82);
   color: #ceced4;
 }
+/* a long name stops short of the logo on a narrow phone */
+.board-back { max-width: min(55%, 100% - 152px); }
 .wish-card .pin-link { position: relative; overflow: visible; }
 .wish-card .pin-link::after { content: ""; position: absolute; inset: -8px 0; }

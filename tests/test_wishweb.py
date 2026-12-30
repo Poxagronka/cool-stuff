@@ -180,12 +180,12 @@ import { createStage } from "./stage.mjs";
 const turns = async n => { while (n--) await null; };
 const look = (coast, more) =>
   ({ coast, auto: false, light: "day", weather: "calm", fog: 20, ...more });
-async function play(first, at, { release = true, broken = "" } = {}) {
+async function play(first, at, { release = () => turns(5), broken = "" } = {}) {
   const log = [];
   let alive = 0, most = 0, running = false;
   const say = what => { log.push(what); for (const next of at[what] ?? []) stage.set(next); };
   const stage = createStage({
-    load() {}, awake: () => true,
+    load() {}, awake: () => true, patience: 20,
     cycle: {
       air: () => ({ light: "moon", weather: "storm", fog: 40 }), run(on) { running = on; },
     },
@@ -197,20 +197,22 @@ async function play(first, at, { release = true, broken = "" } = {}) {
       return {
         set: air => log.push(`set ${coast} ${air.light}`),
         destroy() { alive--; log.push(`destroy ${coast}`); },
-        ...(release && { async release() { say(`release ${coast}`); await turns(5); } }),
+        ...(release && { release() { say(`release ${coast}`); return release(); } }),
       };
     },
   });
   await stage.set(first);
   say("ready");
-  await new Promise(go => setTimeout(go, 5));
+  await new Promise(go => setTimeout(go, 60));
   return { log, alive, most, running, scene: !!stage.scene };
 }
 const cove = look("cove"), head = look("headland"), auto = look("headland", { auto: true });
 const night = look("headland", { light: "night" });
 console.log(JSON.stringify({
   one: await play(cove, { ready: [head] }),
-  plain: await play(cove, { ready: [head] }, { release: false }),
+  plain: await play(cove, { ready: [head] }, { release: null }),
+  stuck: await play(cove, { ready: [head] }, { release: () => new Promise(() => {}) }),
+  refused: await play(cove, { ready: [head] }, { release: () => Promise.reject(1) }),
   quick: await play(cove, { ready: [head, cove, head, cove] }),
   leaving: await play(cove, { ready: [head], "release cove": [cove] }),
   building: await play(cove, { ready: [head], "build headland day": [cove] }),
@@ -231,7 +233,9 @@ def test_one_scene_lives_at_a_time_and_the_last_coast_wins(tmp_path):
     after = {name: [step for step in case["log"][case["log"].index("ready") + 1:]
                     if not step.startswith("set cove")] for name, case in out.items()}
     assert all(case["most"] == 1 for case in out.values())
-    assert after["one"] == ["release cove", "destroy cove", "build headland day"]
+    # a release that never ends or fails costs a moment and not the change
+    assert after["one"] == after["stuck"] == after["refused"] == [
+        "release cove", "destroy cove", "build headland day"]
     assert after["plain"] == ["destroy cove", "build headland day"]
     # pressed back before the old one is gone, and while the new one is built
     back = ["release cove", "destroy cove", "build cove day"]
