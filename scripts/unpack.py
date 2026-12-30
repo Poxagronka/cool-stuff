@@ -91,7 +91,7 @@ def add_tags(conn: sqlite3.Connection, root: Path, cluster_id: int, tags: list[s
 # a page handed to this script by name never came through telegram, so it is
 # filed under a chat that does not exist. numbering it inside a real chat would
 # put a synthetic id in the way of the saved-messages watermark
-BY_HAND = 0
+BY_HAND = pipeline.BY_HAND
 
 
 def bring_in(conn: sqlite3.Connection, url: str, author: str) -> int:
