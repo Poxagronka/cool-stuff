@@ -52,8 +52,12 @@ again, the first time after ten minutes and then about twice as late each time.
 A gift on its way back into the vault stays on its way after a refusal, and there
 the wait is a day at most. It once switched itself off again without a word.
 
-**R9.** The page polls only while a card is loading, and stops 90 seconds after
-the last progress. Any endless poll keeps the machine awake (deployment R5).
+**R9.** The page polls only while a card is loading (`poll.js`): every 1.5
+seconds at first, after 90 seconds up to 30 seconds apart, and never after 15
+minutes without progress. Any endless poll keeps the machine awake (deployment
+R5). A gift can wait for the lock of the pipeline longer than its own time limit,
+so 90 seconds is not the end. A gift that waits for `retry_at` is `ready` and is
+not polled.
 Reservations of other people arrive when the tab becomes visible.
 
 **R10.** Uploaded pictures and covers are rows in the database, 1 MB each and
@@ -85,3 +89,25 @@ also the cluster id. So `store_link` replaces an entry that has the id already: 
 belongs to a link that is gone, and with `INSERT OR IGNORE` the next link anybody
 posted would have been published as that one. A leftover about the same page hands
 its `note_path` on, or the page gets a second note.
+
+**R15.** The owner sets the backdrop: the coast, the time of day, the weather
+and the fog, kept as one json in `wishlist.backdrop`. By default it is dynamic
+(`auto`): `cycle.js` takes the light round the day in one order from a random
+hour, and picks the weather with its fog at random after a first storm. The wind
+changes inside the range of the weather, and a storm keeps all of it. Custom
+sends `wind: null`, the wind that belongs to the weather. The stored ones wait for Custom. Settings without `auto` are older than it and are
+read as Custom. `wishes.SCENE` is the only list of the choices: the panel is
+drawn from it, the route refuses what is not in it, and the script reads them
+off the panel. The coast is also a folder, `static/wish/scenes/<coast>/`, with
+its small picture `<coast>.jpg` beside it. The folder holds only the land. The
+browser asks for the whole scene there, and `app.coast_files` answers with the
+file of the coast or else with the one from `scenes/engine/`. So the imports of
+the engine and its worker stay relative, and one engine serves all the coasts.
+A folder without `scene-coast.js` is not a coast, and a new one needs a restart.
+Only another coast builds another scene, the rest goes into the living one
+through `set()`. A destroyed scene takes the WebGL context of its canvas with
+it, so every scene gets a new canvas. One scene lives at a time (`stage.js`):
+the old one is released and destroyed before the next is built, because two at
+once may cost the page its browser process. `release()` gives the last frame and
+the dust, and the next scene starts from them. The saves go one at a time too, or
+a quick second click leaves an older choice in the database.

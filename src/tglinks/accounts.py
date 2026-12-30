@@ -18,6 +18,8 @@ import sqlite3
 from datetime import datetime, timedelta
 from hashlib import scrypt
 
+from . import db
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS account (
   id         INTEGER PRIMARY KEY,
@@ -82,10 +84,7 @@ def now() -> str:
 
 def setup(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
-    for table, column, decl in LATER:
-        have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
-        if column not in have:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+    db.add_columns(conn, LATER)
     conn.commit()
 
 

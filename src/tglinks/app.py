@@ -100,7 +100,18 @@ class Fresh(StaticFiles):
         return response
 
 
-app.mount("/static", Fresh(directory=Path(__file__).parent / "static"))
+def coast_files(folder: Path) -> Fresh:
+    """A coast is its own land. The rest of the scene, and the worker, is asked for
+    beside it and comes from the engine that all the coasts share."""
+    files = Fresh(directory=folder)
+    files.all_directories.append(folder.parent / "engine")
+    return files
+
+
+STATIC = Path(__file__).parent / "static"
+for land in (STATIC / "wish" / "scenes").glob("*/scene-coast.js"):
+    app.mount(f"/static/wish/scenes/{land.parent.name}", coast_files(land.parent))
+app.mount("/static", Fresh(directory=STATIC))
 app.include_router(wishroutes.router)
 app.include_router(coverroutes.router)
 

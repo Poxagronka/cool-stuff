@@ -109,11 +109,15 @@ def rekey(conn: sqlite3.Connection) -> None:
     conn.execute(f"PRAGMA user_version = {KEYS_VERSION}")
 
 
-def migrate(conn: sqlite3.Connection) -> None:
-    for table, column, decl in LATER:
+def add_columns(conn: sqlite3.Connection, later: list[tuple[str, str, str]]) -> None:
+    for table, column, decl in later:
         have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
         if column not in have:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    add_columns(conn, LATER)
     for sql in BACKFILL:
         conn.execute(sql)
     rekey(conn)

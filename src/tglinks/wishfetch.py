@@ -21,7 +21,7 @@ from . import canon, categorize, enrich, gitvault, pipeline, wishes
 
 log = logging.getLogger("tglinks")
 
-# the page stops asking after ninety seconds, so the answer has to be in by then
+# the page asks only rarely after ninety seconds, so the answer has to be in by then
 PATIENCE = 75
 
 # the loop holds a bare task only weakly, so the reference is kept here

@@ -12,6 +12,7 @@ from tglinks import (
 )
 
 URL = "https://shop.example/red-shoes"
+LOOK = {"coast": "headland", "auto": False, "light": "moon", "weather": "snow", "fog": 0}
 
 
 @pytest.fixture
@@ -45,6 +46,58 @@ def test_a_name_is_one_list_whatever_its_case(conn, mine):
     assert not wishes.rename(conn, 1, other["id"], "BIRTHDAY")
     # an open one keeps the scripts on the machine out of the database
     assert not conn.in_transaction
+
+
+def test_an_old_database_gets_the_default_backdrop(tmp_path):
+    old = db.connect(tmp_path / "old.db")
+    old.executescript(wishes.SCHEMA)
+    assert "backdrop" not in {r["name"] for r in old.execute("PRAGMA table_info(wishlist)")}
+    old.execute("INSERT INTO wishlist(owner, name, token, created_at) VALUES(1, 'Old', 't', '')")
+    old.commit()
+    old.close()
+    conn = db.connect(tmp_path / "old.db")
+    wishes.setup(conn)
+    row = wishes.list_by_id(conn, 1)
+    assert (row["name"], json.loads(row["backdrop"])) == ("Old", wishes.BACKDROP)
+    wishes.set_backdrop(conn, 1, 1, LOOK)
+    # the next start finds the column and leaves the choice alone
+    wishes.setup(conn)
+    assert json.loads(wishes.list_by_id(conn, 1)["backdrop"]) == LOOK
+
+
+def test_only_the_owner_sets_the_backdrop(conn, mine):
+    def stored():
+        return json.loads(wishes.list_by_id(conn, mine["id"])["backdrop"])
+    assert wishes.BACKDROP["auto"] is True
+    assert stored() == wishes.BACKDROP == wishes.clean_backdrop(wishes.BACKDROP)
+    assert not wishes.set_backdrop(conn, 2, mine["id"], LOOK)
+    assert stored() == wishes.BACKDROP
+    assert wishes.set_backdrop(conn, 1, mine["id"], LOOK)
+    assert stored() == LOOK
+
+
+def test_settings_from_before_the_dynamic_ones_are_custom(conn, mine):
+    old = {name: value for name, value in LOOK.items() if name != "auto"}
+    wishes.set_backdrop(conn, 1, mine["id"], old)
+    assert wishes.backdrop_of(wishes.list_by_id(conn, mine["id"])) == LOOK
+
+
+@pytest.mark.parametrize("raw", [
+    "", "{", "null", "[]", "{}", json.dumps(LOOK | {"coast": "gone"}),
+    json.dumps({"coast": "cove"})])
+def test_a_broken_backdrop_in_the_database_gives_way_to_the_default(conn, mine, raw):
+    conn.execute("UPDATE wishlist SET backdrop = ?", (raw,))
+    assert wishes.backdrop_of(wishes.list_by_id(conn, mine["id"])) == wishes.BACKDROP
+
+
+@pytest.mark.parametrize("bad", [
+    {"coast": "bay"}, {"coast": "../x"}, {"light": "storm"}, {"light": None}, {"weather": ["rain"]},
+    {"weather": {}}, {"fog": -1}, {"fog": 101}, {"fog": "40"}, {"fog": 4.5}, {"fog": True},
+    {"fog": None}, {"auto": 1}, {"auto": "true"}, {"auto": None}])
+def test_a_backdrop_is_known_values_only(bad):
+    assert wishes.clean_backdrop(LOOK | {"extra": 1}) == LOOK
+    assert wishes.clean_backdrop(LOOK | bad) is None
+    assert wishes.clean_backdrop({k: v for k, v in LOOK.items() if k not in bad}) is None
 
 
 @pytest.mark.parametrize("raw", [

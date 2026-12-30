@@ -15,7 +15,7 @@ export class Motes {
     for (let i = 0; i < count; i++) {
       const depth = rnd() ** 2.2; // few near ones, many far ones
       this.home.set([rnd(), rnd()], i * 2);
-      this.look.set([depth, rnd() * 6.28, 1.8 + 8 * depth], i * 3);
+      this.look.set([depth, rnd() * 6.28, 1.6 + 6.4 * depth], i * 3);
     }
   }
 

@@ -2,6 +2,9 @@
 // reserves without a reload, keeps the cards current and adds the weather.
 
 import { send, why } from "/static/upload.js";
+import { createCycle } from "./cycle.js";
+import { createPoll } from "./poll.js";
+import { createStage } from "./stage.js";
 
 const root = document.documentElement;
 const $ = id => document.getElementById(id);
@@ -10,7 +13,7 @@ const grid = $("wish-grid"), blank = $("wish-blank");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const items = new Map(data.items.map(item => [item.id, item]));
-let scene = null, burst = null;
+let burst = null;
 
 const cardOf = id => $(`wish-${id}`);
 const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -181,24 +184,9 @@ async function refresh() {
   tally();
 }
 
-// polls only while links are being read, and gives up 90 seconds after the last
-// one that came through: traffic is what keeps the server's machine awake
-const PATIENCE = 90000;
-let polling = 0, until = 0;
-const loading = () => [...items.values()].filter(item => item.status === "loading").length;
-
-function watch() {
-  if (!loading()) return;
-  until = Date.now() + PATIENCE;
-  if (!polling) polling = setTimeout(poll, 1500);
-}
-
-async function poll() {
-  const before = loading();
-  await refresh();
-  if (loading() < before) until = Date.now() + PATIENCE;
-  polling = loading() && Date.now() < until ? setTimeout(poll, 1500) : 0;
-}
+const watch = createPoll({
+  refresh, loading: () => [...items.values()].filter(item => item.status === "loading").length,
+});
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") refresh().then(watch);
@@ -226,8 +214,8 @@ grid.addEventListener("submit", async event => {
     say(undo ? "Your reservation is gone. The gift is free again."
       : "Reserved. Only this browser can undo it.");
     burst?.(card.querySelector(".board-frame"),
-      { to: scene?.landing() ?? null, reverse: undo, reduced })?.catch?.(() => {});
-    scene?.gust(!undo);
+      { to: stage.scene?.landing() ?? null, reverse: undo, reduced })?.catch?.(() => {});
+    stage.scene?.gust(!undo);
   } else if (answer.status === 409) say("Someone was faster.");
   else if (answer.status === 403) say("This reservation is no longer yours.");
   else if (answer.status === 404) say("This gift is no longer on the list.");
@@ -246,13 +234,40 @@ ornament(async () => {
   root.style.setProperty("--fog", `url("${fogUrl()}")`);
 });
 ornament(async () => { ({ burst } = await import("./burst.js")); });
-ornament(async () => {
-  const { createScene } = await import("./scene.js");
-  return createScene($("wish-scene"), { seed: data.token, reduced });
-}).then(made => {
-  scene = made;
-  root.classList.toggle("wish-flat", !scene);
+let canvas = $("wish-scene"), still = null;
+/** A destroyed scene takes the context of its canvas with it, so each gets its own. */
+function clean() {
+  const fresh = canvas.cloneNode();
+  canvas.replaceWith(...[still, fresh].filter(Boolean));
+  return canvas = fresh;
+}
+
+const stage = createStage({
+  cycle: createCycle(),
+  awake: () => !reduced && !document.hidden,
+  // each coast is a folder of its own to the browser, the server adds the shared engine
+  load: coast => ornament(() => import(`./scenes/${coast}/scene.js`)),
+  build({ createScene }, options) {
+    // the last frame of the old scene. the new one takes it away with its first
+    still = options.from?.still;
+    // a scene measures its canvas at the start, and the still one's is a low strip
+    root.classList.remove("wish-flat");
+    return createScene(clean(), { seed: data.token, reduced, ...options });
+  },
+  settle(coast, scene) {
+    // no scene: a small picture of the coast, on a canvas that nothing has failed on
+    if (!scene) {
+      still?.remove();
+      still = null;
+      clean();
+    }
+    root.style.setProperty("--still", `url(/static/wish/scenes/${coast}.jpg)`);
+    root.classList.toggle("wish-flat", !scene);
+  },
 });
+export const setBackdrop = stage.set;
+document.addEventListener("visibilitychange", stage.clock);
+setBackdrop(data.backdrop);
 
 watch();
 if (data.mine) import("./edit.js").then(edit => edit.start(data, items));

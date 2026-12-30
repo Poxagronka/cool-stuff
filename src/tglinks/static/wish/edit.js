@@ -3,6 +3,7 @@
 
 import { start as inPlace } from "/static/inplace.js";
 import { send, shrink, why } from "/static/upload.js";
+import { start as backdrop } from "./backdrop.js";
 import { forget, picture, renew, safe, say, update } from "./page.js";
 
 const root = document.documentElement;
@@ -34,6 +35,7 @@ export function start(data, items) {
     renew(page);
     say(text);
   });
+  backdrop(data);
 
   copy?.addEventListener("click", async () => {
     try {

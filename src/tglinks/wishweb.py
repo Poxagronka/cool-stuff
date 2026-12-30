@@ -12,7 +12,7 @@ import json
 
 from . import authweb, boards, boardstyle, wishes
 from .boardweb import (
-    CROSS, LINK, LOCK, OUT, PENCIL, TRASH, WIDTH, _badge, _count, _e, _editor, _frame, _grid,
+    COAST, CROSS, LINK, LOCK, OUT, PENCIL, TRASH, WIDTH, _badge, _count, _e, _editor, _frame, _grid,
     _heading, _href, _src, bare_cover, cover_box, masthead, section_heading, tile,
 )
 
@@ -135,7 +135,53 @@ def _dock(row, share: str) -> str:
         f'<button name="on" value="{int(not public)}" title="{flip}" aria-label="{state}. {flip}">'
         # a public list hides the lock in css, so the script has it at hand
         f'{LOCK}<span>{state}</span>'
-        f'<i class="wish-switch{" wish-on" if public else ""}"></i></button></form>{copy}</div>'
+        f'<i class="wish-switch{" wish-on" if public else ""}"></i></button></form>'
+        '<button type="button" class="wish-look" popovertarget="wish-backdrop" '
+        f'aria-label="Backdrop" title="Backdrop">{COAST}<span>Backdrop</span></button>{copy}</div>'
+    )
+
+
+def _auto(on: bool) -> str:
+    def choice(value: str, label: str, more: str) -> str:
+        return (f'<label><input type="radio" name="auto" value="{value}" autocomplete="off"{more}>'
+                f"<span>{label}</span></label>")
+    return (
+        '<fieldset class="wish-pick wish-pick-auto" aria-label="Weather and time of day"><div>'
+        + choice("true", "Dynamic",
+                 ' aria-describedby="wish-auto-note"' + (" checked" if on else ""))
+        + choice("false", "Custom", "" if on else " checked")
+        + '</div></fieldset><p class="wish-auto-note" id="wish-auto-note">'
+        "<span>Day turns to night, the weather and the wind are a surprise.</span>"
+        '<span class="wish-calm">Each visit has its own hour. Nothing moves, because this device '
+        "asks for less motion.</span></p>"
+    )
+
+
+def _backdrop(look: dict) -> str:
+    """The settings. The browser opens and closes the panel by itself.
+
+    page.css hides the light, the weather and the fog while the backdrop is dynamic.
+    """
+    groups = ""
+    for name, (title, options) in wishes.SCENE.items():
+        choices = "".join(
+            f'<label><input type="radio" name="{name}" value="{value}" autocomplete="off"'
+            f'{" checked" if value == look[name] else ""}>'
+            # a background and not an <img>: a picture that is not there leaves a plain tile
+            + (f'<i style="background-image:url(/static/wish/scenes/{value}.jpg)"></i>'
+               if name == "coast" else "")
+            + f"<span>{label}</span></label>" for value, label in options.items())
+        groups += (f'<fieldset class="wish-pick wish-pick-{name}"><legend>{title}</legend>'
+                   f"<div>{choices}</div></fieldset>")
+        if name == "coast":
+            groups += _auto(look["auto"])
+    fog = f'{look["fog"]}%' if look["fog"] else "Off"
+    return (
+        '<div class="wish-panel" id="wish-backdrop" popover role="dialog" aria-label="Backdrop">'
+        f'<form>{groups}<label class="wish-haze">Fog<input type="range" name="fog" min="0" '
+        f'max="100" value="{look["fog"]}" aria-valuetext="{fog}" autocomplete="off">'
+        f'<b aria-hidden="true">{fog}</b></label>'
+        '<p class="wish-bad" role="alert"></p></form></div>'
     )
 
 
@@ -173,12 +219,13 @@ DIALOG = f"""<dialog class="wish-dialog" id="wish-dialog" aria-labelledby="wish-
 def list_page(row, owner_name: str, items: list[dict], mine: bool, share: str,
               taken: bool = False, member: bool = False, cover: str = "") -> str:
     """`member` is any signed-in viewer: only they get a link into the site."""
-    token = row["token"]
+    token, look = row["token"], wishes.backdrop_of(row)
     back = (f'<a class="board-back" href="{authweb.user_href(owner_name)}">&larr; '
             f'{_e(owner_name)}</a>') if mine or member else ""
     cards = "".join(_card(token, wish, mine) for wish in items)
     island = {"id": row["id"] if mine else None, "token": token, "public": bool(row["public"]),
-              "mine": mine, "taken": taken, "cover": cover, "items": items}
+              "mine": mine, "taken": taken, "cover": cover, "items": items,
+              "backdrop": look}
     box = cover_box([cover] if cover else [i["image"] for i in items],
                     f'/wishlists/{row["id"]}/cover' if mine else "")
     under = (
@@ -199,7 +246,7 @@ def list_page(row, owner_name: str, items: list[dict], mine: bool, share: str,
     # fixed elements are placed in
     after = (
         '<canvas class="wish-scene" id="wish-scene" aria-hidden="true"></canvas>'
-        + (_dock(row, share) + DIALOG if mine else "")
+        + (_dock(row, share) + _backdrop(look) + DIALOG if mine else "")
         + '<div class="wish-toast" id="wish-toast" role="status"></div>'
         # a title holding "</script>" would end the block, so no "<" survives in it
         '<script type="application/json" id="wish-data">'

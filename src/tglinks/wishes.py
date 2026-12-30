@@ -17,7 +17,7 @@ import unicodedata
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
-from . import canon, covers, triage
+from . import canon, covers, db, triage
 from .boards import _now, clean_name
 from .categorize import listed
 from .hidden import clean_url
@@ -65,6 +65,23 @@ CREATE TABLE IF NOT EXISTS wish_image (
 CREATE INDEX IF NOT EXISTS ix_link_cluster ON link(cluster_id);
 """
 
+# what the owner sets behind a wishlist, and this is the only list of it. the coast is
+# also the name of its folder in static/wish/scenes. beside it go the fog, a whole
+# number from 0 to 100, and `auto`: static/wish/cycle.js changes the light, the
+# weather and the fog by itself, and the ones kept here wait for the owner's return
+SCENE = {
+    "coast": ("Coast", {"cove": "Cove", "headland": "Headland"}),
+    "light": ("Time of day", {
+        "dawn": "Dawn", "day": "Sunny day", "overcast": "Overcast", "sunset": "Sunset",
+        "night": "Night", "moon": "Moonlit night"}),
+    "weather": ("Weather", {
+        "calm": "Calm", "windy": "Windy", "rain": "Rain", "storm": "Storm", "snow": "Snow"}),
+}
+BACKDROP = {"coast": "cove", "auto": True, "light": "overcast", "weather": "storm", "fog": 40}
+
+# added after the first wishlists existed. a new database gets it here as well
+LATER = [("wishlist", "backdrop", f"TEXT NOT NULL DEFAULT '{json.dumps(BACKDROP)}'")]
+
 LISTS_MAX = 50
 WISHES_MAX = 200
 LIMITS = {"title": 200, "description": 1000, "price": 40}
@@ -90,6 +107,7 @@ OWNED = "list_id = (SELECT id FROM wishlist WHERE id = ? AND owner = ?)"
 def setup(conn: sqlite3.Connection) -> None:
     covers.setup(conn)
     conn.executescript(SCHEMA)
+    db.add_columns(conn, LATER)
     if "retry_at" not in {r["name"] for r in conn.execute("PRAGMA table_info(wish)")}:
         conn.execute("ALTER TABLE wish ADD COLUMN retry_at TEXT NOT NULL DEFAULT ''")
         # the gifts a refusal left empty before anybody took note of refusals
@@ -189,6 +207,36 @@ def set_public(conn: sqlite3.Connection, owner: int, list_id: int, on: bool) -> 
     done = conn.execute(
         "UPDATE wishlist SET public = ? WHERE id = ? AND owner = ?", (int(on), list_id, owner)
     ).rowcount
+    conn.commit()
+    return bool(done)
+
+
+def clean_backdrop(raw: dict) -> dict | None:
+    """All the settings out of a request, or None when one is missing or unknown."""
+    fog = raw.get("fog")
+    # a bool is an int too, and `list` because a json value may have no hash
+    if type(raw.get("auto")) is not bool or type(fog) is not int or not 0 <= fog <= 100 or any(
+            raw.get(name) not in list(options) for name, (_, options) in SCENE.items()):
+        return None
+    return {name: raw[name] for name in BACKDROP}
+
+
+def backdrop_of(row: sqlite3.Row) -> dict:
+    """The settings of a list. Ones saved before there was `auto` were the owner's own.
+
+    What is broken or no longer known gives way to the default: the page must open.
+    """
+    try:
+        saved = json.loads(row["backdrop"])
+    except ValueError:
+        return BACKDROP
+    known = clean_backdrop({"auto": False} | saved) if isinstance(saved, dict) else None
+    return known or BACKDROP
+
+
+def set_backdrop(conn: sqlite3.Connection, owner: int, list_id: int, look: dict) -> bool:
+    done = conn.execute("UPDATE wishlist SET backdrop = ? WHERE id = ? AND owner = ?",
+                        (json.dumps(look), list_id, owner)).rowcount
     conn.commit()
     return bool(done)
 

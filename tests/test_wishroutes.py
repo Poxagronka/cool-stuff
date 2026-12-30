@@ -1,6 +1,7 @@
 """The wishlist routes over real http: the door, the guests, the owner."""
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -85,7 +86,7 @@ def scenario(test):
 async def test_the_door_stays_shut_for_the_owner_routes(conn):
     guest = browser()
     assert (await guest.get("/api/wishlists")).status_code == 401
-    for path in ("new", "1/add", "1/rename", "1/public", "1/delete", "1/wish/1",
+    for path in ("new", "1/add", "1/rename", "1/public", "1/backdrop", "1/delete", "1/wish/1",
                  "1/wish/1/picture", "1/wish/1/remove"):
         assert (await guest.post(f"/wishlists/{path}")).status_code == 403
 
@@ -172,6 +173,29 @@ async def test_a_private_list_is_not_there(conn):
 
 
 @scenario
+async def test_the_owner_chooses_the_backdrop_and_a_guest_sees_it(conn):
+    owner, guest = browser(conn, "Darina"), browser()
+    token, list_id = await new_list(owner)
+    path = f"/wishlists/{list_id}/backdrop"
+    look = {"coast": "headland", "auto": False, "light": "moon", "weather": "snow", "fog": 0}
+
+    async def seen():
+        text = (await guest.get(f"/w/{token}")).text
+        return json.loads(text.split('id="wish-data">')[1].split("</script>")[0])["backdrop"]
+
+    assert await seen() == wishes.BACKDROP
+    assert (await owner.post(path, json=look)).status_code == 200
+    for bad in ({}, [], look | {"fog": 101}, look | {"light": ["moon"]},
+                look | {"auto": "false"}):
+        refused = await owner.post(path, json=bad)
+        assert refused.status_code == 400 and refused.json()["detail"]
+    assert (await guest.post(path, json=wishes.BACKDROP)).status_code == 403
+    other = await browser(conn, "Oleg").post(path, json=wishes.BACKDROP)
+    assert other.status_code == 404
+    assert await seen() == look
+
+
+@scenario
 async def test_an_edit_does_not_forget_who_reserved(conn):
     owner = browser(conn, "Darina")
     token, list_id = await new_list(owner)
@@ -186,7 +210,7 @@ async def test_another_member_changes_nothing(conn):
     owner, other = browser(conn, "Darina"), browser(conn, "Sasha")
     token, list_id = await new_list(owner)
     wish = await new_wish(owner, list_id)
-    for path in ("add", "rename", "public", "delete", f"wish/{wish['id']}",
+    for path in ("add", "rename", "public", "backdrop", "delete", f"wish/{wish['id']}",
                  f"wish/{wish['id']}/picture", f"wish/{wish['id']}/remove"):
         refused = await other.post(f"/wishlists/{list_id}/{path}", json={"url": URL})
         assert refused.status_code == 404, path
@@ -356,6 +380,34 @@ async def test_static_files_are_open_and_asked_about_every_time(conn):
     again = await browser().get(f"/static/wish/{name}",
                                 headers={"if-none-match": got.headers["etag"]})
     assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
+
+
+@scenario
+async def test_a_coast_is_its_own_land_and_the_shared_engine(conn):
+    scenes = app_module.STATIC / "wish" / "scenes"
+    base, guest = "/static/wish/scenes/cove", browser()
+    for name, folder in (("scene-coast.js", "cove"), ("scene.js", "engine"),
+                         ("scene-worker.js", "engine")):
+        got = await guest.get(f"{base}/{name}")
+        assert got.status_code == 200 and got.content == (scenes / folder / name).read_bytes()
+        assert "javascript" in got.headers["content-type"]
+        assert got.headers["cache-control"] == "no-cache"
+    assert (await guest.get("/static/wish/scenes/cove.jpg")).status_code == 200
+    for path in (f"{base}/%2e%2e/cove.jpg", f"{base}/..%2f..%2fpage.js", f"{base}/no.js",
+                 "/static/wish/scenes/nowhere/scene.js"):
+        assert (await guest.get(path)).status_code == 404
+
+
+def test_the_land_of_a_coast_wins_over_the_engine(tmp_path):
+    for folder in ("cove", "engine"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "scene-land.js").write_text(folder)
+    (tmp_path / "engine" / "scene.js").write_text("engine")
+    (tmp_path / "secret.js").write_text("no")
+    files = app_module.coast_files(tmp_path / "cove")
+    assert files.lookup_path("scene-land.js")[0] == str(tmp_path / "cove" / "scene-land.js")
+    assert files.lookup_path("scene.js")[0] == str(tmp_path / "engine" / "scene.js")
+    assert files.lookup_path("../secret.js") == ("", None)
 
 
 @scenario
