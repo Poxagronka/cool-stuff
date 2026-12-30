@@ -75,7 +75,9 @@ working list. The loop stops in a hidden tab. Two traps in it: WebKit compiles
 shaders in parallel only when `KHR_parallel_shader_compile` is asked for before
 the first compile (1.7 s in one block became 86 ms), and a fixed canvas sized by
 `100%` rescales the picture each time a phone's address bar moves, so it is
-`100lvh`.
+`100lvh`. WebGL without a gpu counts as none, because one frame takes seconds and
+the page stops: `scene.js` asks with `failIfMajorPerformanceCaveat` and reads the
+name of the renderer too, for a browser that ignores the wish.
 
 **R13.** A gift is filed as a link of the chat `SITE_CHAT`, and no other source may
 use that chat. Until 2026-12-30 it was 0, the chat `scripts/unpack.py` files lists
@@ -104,7 +106,7 @@ belongs to the weather. The stored settings wait for Custom. Settings without
 drawn from it, the route refuses what is not in it, and the script reads them
 off the panel. The coast is also a folder, `static/wish/scenes/<coast>/`, with
 its small picture `<coast>.jpg` beside it. The folder holds only the land. The
-browser asks for the whole scene there, and `app.coast_files` answers with the
+browser asks for the whole scene there, and `assets.coast_files` answers with the
 file of the coast or else with the one from `scenes/engine/`. So the imports of
 the engine and its worker stay relative, and one engine serves all the coasts.
 A folder without `scene-coast.js` is not a coast, and a new one needs a restart.
@@ -115,3 +117,26 @@ the old one is released and destroyed before the next is built, because two at
 once may cost the page its browser process. `release()` gives the last frame and
 the dust, and the next scene starts from them. The saves go one at a time too, or
 a quick second click leaves an older choice in the database.
+
+**R16.** The first visit of every guest has a cold shader cache, and there the
+opening of the scene pays twice (measured 2026-12-30 in WebKit on an M3 Pro).
+Pipelines: Metal builds one inside the first draw that brings a program together
+with a target, a blending, a mask and a layout of vertices, and the page stands
+still for 10 to 150 ms. So `scene-rehearsal.js` draws each of these looks once
+while the grains whirl. A new pass needs a row there, and
+`tests/test_wishscene.py` plays the opening to find a missing one. Programs: a
+shader stage takes about 120 ms of processor time for each type of texture in it
+(2D, 3D), whatever it does with it, and a few ms without one. So a small variant
+of a shader that still reads a texture costs more than it saves. Metal reads only
+so many shaders at once (`maximumConcurrentCompilationTaskCount`, 10 on 11 cores).
+A pipeline that is asked for when all these places are taken waits for the whole
+queue, and the whirl froze for 300 to 700 ms. So `programs()` in `scene-gl.js`
+sends a few long shaders at a time, never all of them.
+
+**R17.** Every static file has the address `/static/<hash>/`, with one hash over
+all the files (`assets.py`), and the browser keeps it for good. A page therefore
+never mixes two releases, and the address of another release is a 404. A page
+takes the address from `assets.ROOT`, and a script imports by a relative path. The
+hash is made at the start, so a local server needs a restart after a change of a
+script. The head of `/w/<token>` names all the scripts of its coast
+(`modulepreload`): found one through the other they took nine rounds.

@@ -32,7 +32,8 @@ background, `wishroutes` holds the routes, `wishweb` draws `/w/<token>`, and
 `static/wish/` is its script and the WebGL landscape behind it, which the
 owner sets (`wishes.SCENE`, a folder for each coast in `static/wish/scenes/`
 over the shared `engine` there) or leaves to `cycle.js`, which changes the weather and the time of day by itself.
-`covers` keeps the uploaded covers of boards and wishlists.
+`covers` keeps the uploaded covers of boards and wishlists. `assets` serves the
+static files, under an address with a hash of them all.
 You arrive on an invite link and pick a name and a password; you
 come back through `/signin`. `brand` holds the favicon and the header glyph.
 `saved` is the scheduled pull of the owner's Saved Messages: the Telethon
