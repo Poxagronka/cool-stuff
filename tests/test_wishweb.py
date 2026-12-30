@@ -203,11 +203,11 @@ const turns = async n => { while (n--) await null; };
 const look = (coast, more) =>
   ({ coast, auto: false, light: "day", weather: "calm", fog: 20, ...more });
 async function play(first, at, {
-  release = () => turns(5), broken = "", lost = "", awake = true, fails = false,
+  release = () => turns(5), broken = "", lost = "", awake = true, fails = false, taken = false,
 } = {}) {
   const log = [], settled = [], winds = [];
-  let alive = 0, most = 0, running = false;
-  const clocks = [];
+  let alive = 0, most = 0, running = false, place = .7;
+  const clocks = [], take = [];
   const say = what => {
     log.push(what);
     clocks.push([what, running]);
@@ -219,11 +219,12 @@ async function play(first, at, {
     async load(coast) { say(`load ${coast}`); await turns(5); return coast === lost ? null : coast; },
     awake: () => awake, patience: 20,
     cycle: {
-      air: () => ({ light: .7, day: 240, weather: "storm", fog: 40, wind: 1 }), run(on) { running = on; },
+      air: () => ({ light: place, day: 240, weather: "storm", fog: 40, wind: 1 }), run(on) { running = on; },
+      turn(at) { place = at; },
     },
     settle: (coast, scene) => settled.push([coast, !!scene]),
     // like the engine: the promise can be released and destroyed too, and then gives null
-    build(coast, { from, light, wind }) {
+    build(coast, { from, light, wind, failed }) {
       winds.push(wind);
       let gone = false;
       most = Math.max(most, ++alive);
@@ -232,7 +233,7 @@ async function play(first, at, {
           say(`release ${coast}`);
           await release();
           ends.destroy();
-          return `dust of ${coast}`;
+          return Object.assign(new String(`dust of ${coast}`), { place: .3 });
         },
         destroy() {
           if (gone) return;
@@ -242,6 +243,7 @@ async function play(first, at, {
           if (fails) throw new Error("no");
         },
       };
+      if (taken) take.push(() => { ends.destroy(); failed(); });
       const made = turns(5).then(() => {
         if (coast === broken) ends.destroy();
         return gone ? null :
@@ -257,6 +259,7 @@ async function play(first, at, {
   });
   await stage.set(first);
   say("ready");
+  take.forEach(away => away());
   await new Promise(go => setTimeout(go, 60));
   return { log, settled, winds, clocks, alive, most, running, scene: !!stage.scene };
 }
@@ -282,6 +285,7 @@ console.log(JSON.stringify({
   asleep: await play(wild, {}, { awake: false }),
   moving: await play(wild, { ready: [auto] }),
   fails: await play(cove, { ready: [head], "building headland": [cove] }, { fails: true }),
+  taken: await play(wild, {}, { taken: true }),
 }));
 """
 
@@ -315,15 +319,20 @@ def test_one_scene_lives_at_a_time_and_the_last_coast_wins(tmp_path):
     # only what stays is told to the page
     assert out["building"]["settled"] == [["cove", True]] * 2
     assert after["late"][-1] == "set headland night calm"
-    bare = ("broken", "missing")
+    bare = ("broken", "missing", "taken")
     assert all(out[name]["alive"] == 1 and out[name]["scene"] for name in out if name not in bare)
     for name in bare:
         assert out[name]["alive"] == 0 and not out[name]["scene"]
-        assert out[name]["settled"][-1] == ["headland", False]
+        assert out[name]["settled"][-1] == ["cove" if name == "taken" else "headland", False]
     # custom leaves the wind to the weather, and dynamic brings its own
     assert out["one"]["winds"] == [None, None] and out["dynamic"]["winds"] == [None, 1]
     # the clock of the dynamic backdrop needs a living scene
     assert out["dynamic"]["running"] and not out["broken"]["running"]
+    # and so it stops when the browser takes the canvas away for good
+    assert out["taken"]["settled"] == [["cove", True], ["cove", False]]
+    assert not out["taken"]["running"]
+    # the next scene goes on from the place where the last one really stood
+    assert after["moving"][-1] == "build headland 0.3 from dust of cove"
     # on the same coast the living scene is told, and custom stops the clock
     assert out["air"]["log"][-2:] == ["ready", "set cove night snow"]
     # between the standing light and the running day the scene gets its time

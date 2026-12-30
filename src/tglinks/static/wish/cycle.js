@@ -1,6 +1,6 @@
 // the dynamic backdrop of either coast. the day goes round without a stop, and the
-// weather over it is a surprise. the scene moves the light by itself. here is only the
-// place on the circle, for the next scene to go on from.
+// weather over it is a surprise. the scene moves the light by itself. here is only about
+// the same place on the circle, and a scene that leaves tells the true one.
 
 const DAY = 240; // seconds for the whole circle, which is 0 to 1 and starts at dawn
 // each weather with the least and the most fog that suits it
@@ -18,7 +18,7 @@ export function createCycle({
     weather, fog: Math.round(between(FOG[weather])), wind: between(WIND[weather]),
   });
 
-  let place = random(), since = 0; // where the day stood, and when it went on from there
+  let place = Math.floor(random() * 6) / 6, since = 0; // where the day stood, and when it went on from there
   let over = sky("storm"); // the lightning is worth the first seconds
   let timers = null;
   const light = () => timers ? (place + (now() - since) / 1000 / DAY) % 1 : place;
@@ -55,6 +55,8 @@ export function createCycle({
   return {
     /** The light, the weather, the fog and the wind of this moment. */
     air: () => ({ light: light(), day: DAY, ...over }),
+    /** Where the last scene really stood: it loses time in long frames, this clock does not. */
+    turn(at) { place = at; },
     /** Starts or stops all the clocks. Running ones are left alone, stopped ones keep the
         air. The scene stands still in a hidden tab, so the day has to stand here too. */
     run(on, set) {

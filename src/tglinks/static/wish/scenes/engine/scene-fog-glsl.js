@@ -6,12 +6,12 @@ import { FLY } from "./scene-scatter.js";
 import { SHALLOWS, SHALLOW_SAMPLE, shallowRay } from "./scene-shallows-glsl.js";
 import { FLOOR, SHAPE } from "./scene-coast.js";
 import { SHADOW } from "./scene-rays-glsl.js";
+import { BEAMS } from "./scene-sky-glsl.js";
 
 // select at assembly time so the higher camera keeps its original shader
 const slope = SHAPE.mistSlope;
 
-export const FOG_FS = `${HEAD}${FLY}${AIR}${FLOOR}${SHADOW}${DRAIN}${slope ? SHALLOWS : SPILL}
-uniform sampler2D uDepth;
+export const FOG_FS = `${HEAD}${FLY}${AIR}${FLOOR}${SHADOW}${DRAIN}${slope ? SHALLOWS : SPILL}${BEAMS}
 uniform mat4 uInv;
 uniform vec2 uRes;
 uniform vec3 uEye;
@@ -173,6 +173,8 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
       T *= 1.0 - al;
     }
   }
+  // a beam ends as a glow in the vapour it falls into
+  L += max(0.0, 1.0 - T - L) * beams(stage(ndc * 0.5 + 0.5)).x;
   o = vec4(vec3(min(L, 1.0 - T)), 1.0 - T) * (0.94 + 0.06 * uLayer.y) * uVeil
     * smoothstep(uPtr.w, uPtr.w + 0.14 * uRes.y, gl_FragCoord.y);
 }`;

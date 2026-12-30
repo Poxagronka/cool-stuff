@@ -73,9 +73,43 @@ void main() {
   o += (1.0 - v) * vec4(vec3(0.86), 1.0) * max(a, 0.0);
 }`;
 
+// three breaks drift with the bank under the disc. each opens and closes in its own
+// time, with a width and a strength of its own. returns the light and the shadow beside it.
+export const BEAMS = `${SKY}
+vec2 beams(vec2 p) {
+  // nothing to shine through in a clear sky, no gap in a closed lid
+  float broken = smoothstep(0.09, 0.40, uCloud.x) * (1.0 - smoothstep(0.70, 0.88, uCloud.x));
+  float power = (0.95 * uLight.x + 1.25 * uLight.y + 0.50 * uSky.w) * broken;
+  if (power <= 0.0) return vec2(0.0);
+  // the rays meet above the disc, so they pass it almost side by side
+  vec3 body = uSky.w > 0.0 ? uMoon : uBody;
+  vec2 disc = stage(body.xy), top = disc + vec2(-0.16, 0.34);
+  float fall = top.y - p.y, size = body.z / uStage.z;
+  if (fall <= 0.08) return vec2(0.0);
+  // and leave its face alone
+  power *= smoothstep(size, 4.0 * size, distance(p, disc)) * smoothstep(0.08, 0.34, fall);
+  float lean = atan(p.x - top.x, fall), t = 0.042 * mix(uTime, uCloud.y, 0.5);
+  float dust = nz(vec3(1.5 * lean, 0.37 + 0.13 * fall, 0.2 * t)).r;
+  vec2 sum = vec2(0.0);
+  for (float i = 0.0; i < 3.0; i++) {
+    float life = fract(t + 0.37 * i), turn = floor(t + 0.37 * i);
+    vec2 own = vec2(grain(vec2(turn, 3.0 * i)), grain(vec2(turn + 9.0, 5.0 * i)));
+    float on = smoothstep(0.0, 0.36, life) * (1.0 - smoothstep(0.64, 1.0, life)) * mix(0.6, 1.0, own.x);
+    float x = lean - 0.12 - 0.35 * i - 0.28 * uLight.y - 0.14 * own.y - 0.2 * (life - 0.5);
+    x /= mix(0.10, 0.22, own.y) * (1.0 - 0.45 * uSky.w);
+    // the edge of the bank is not level
+    on *= smoothstep(0.30, 0.72, fall + 0.13 * uLight.y + 0.3 * (own.x - 0.5) + 0.2 * (dust - 0.5));
+    sum += on * exp(-x * x * vec2(1.0, 0.16));
+  }
+  sum.x *= 0.6 + 0.8 * dust;
+  float light = min(1.0, sum.x), shade = min(1.0, sum.y) * (1.0 - light);
+  return power * smoothstep(-0.10, 0.25, p.y) * vec2(0.72 * light, 0.55 * shade);
+}
+`;
+
 // projected onto the range in two winds. the higher bank casts a broken
 // shadow on the fast low streaks, leaving apertures for the disc.
-export const CLOUD_FS = `${HEAD}${AIR}${FBM}${SKY}${SHADOW}
+export const CLOUD_FS = `${HEAD}${AIR}${FBM}${BEAMS}${SHADOW}
 uniform mat4 uVP;
 ${RANGE}
 uniform vec2 uRes;
@@ -100,19 +134,7 @@ ${BANKS}
     v += halo * (1.0 - 0.78 * a) * (0.63 * sun + 0.26 * uSky.w);
     v += 0.21 * sun * exp(-0.47 * dot(d, d)) * (1.0 - veil);
   }
-  if (uLight.y > 0.0) {
-    vec2 d = p - stage(uBody.xy);
-    float travel = max(0.0, -d.y);
-    vec3 width = vec3(0.13, 0.22, 0.33) * travel + 0.022;
-    vec3 slit = (d.x - travel * vec3(0.11, 0.65, 1.51)) / width;
-    float shaft = dot(exp(-slit * slit), vec3(0.17, 0.29, 0.14)) * uLight.y;
-    shaft *= smoothstep(0.0, 0.09, travel) * (1.0 - smoothstep(0.12, 0.59, length(d)));
-    shaft *= (1.0 - 0.91 * a) * (0.54 + 0.65 * wind.g);
-    v += uLight.y * (0.12 + 0.24 * lit) * (1.0 - bank);
-    float cloud = a * (1.0 - shaft);
-    a = cloud + shaft;
-    v = (v * cloud + shaft) / max(0.001, a);
-  }
+  v += uLight.y * (0.12 + 0.24 * lit) * (1.0 - bank);
   if (uSquall.x > 0.0) {
     vec2 d = p - project(uCell);
     a = mix(a, 0.98, uSquall.x * exp(-dot(d, d) * 6.7));
@@ -134,5 +156,7 @@ ${BANKS}
     a += (1.0 - a) * glow;
   }
   a *= mask * clear * layers.y * uVeil * (1.0 - 0.76 * uSquall.z);
-  o = vec4(vec3(min(1.0, v)), 1.0) * a;
+  vec2 beam = beams(p) * sqrt(mask) * layers.y * uVeil * (1.0 - 0.76 * uSquall.z);
+  o = vec4(vec3(min(1.0, v) * a * (1.0 - beam.y)), a + (1.0 - a) * beam.y);
+  o += (1.0 - o) * beam.x * (0.72 + 0.56 * wind.g);
 }`;

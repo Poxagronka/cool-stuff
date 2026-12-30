@@ -25,6 +25,7 @@ export function createStage({ load, build, settle, awake, cycle, patience = 1500
     const from = await attempt(() =>
       Promise.race([old.release(), new Promise(go => setTimeout(go, patience))]));
     await attempt(() => old.destroy());
+    if (wanted.auto && from?.place >= 0) cycle.turn(from.place);
     return from;
   }
 
@@ -52,7 +53,15 @@ export function createStage({ load, build, settle, awake, cycle, patience = 1500
         if (coast !== wanted.coast) continue;
       }
       const air = airOf(wanted);
-      const made = code && await attempt(() => making = build(code, { from, ...air }));
+      let made = null;
+      // the browser took the canvas of a living scene away and kept it
+      const failed = () => {
+        if (!made || scene !== made) return;
+        scene = null;
+        clock();
+        settle(shown, null);
+      };
+      made = code && await attempt(() => making = build(code, { from, failed, ...air }));
       making = null;
       from = await leaving;
       if (leaving) {

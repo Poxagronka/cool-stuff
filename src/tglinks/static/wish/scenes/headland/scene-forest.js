@@ -82,7 +82,7 @@ export async function forest({ seed, shore, wood, grit, W, H, cell, box }, look,
   }
   await rest();
   leaders(sites, look, shore);
-  const stand = sites.slice(0, fine ? 1900 : 900).filter(([x, y, z, h]) => !gone(x, z, fine) && !hid(x, y + h, z)), count = stand.length, roots = new Float32Array(count * 4), forms = new Float32Array(count * 4);
+  const stand = sites.slice(0, fine ? 1900 : 900).filter(([x, y, z, h]) => !gone(x, z) && !hid(x, y + h, z)), count = stand.length, roots = new Float32Array(count * 4), forms = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
     roots.set(stand[i].slice(0, 4), i * 4);
     forms.set(stand[i].slice(4), i * 4);

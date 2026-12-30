@@ -12,7 +12,8 @@
 // uBeach, uCell, uShelter, uDownhill and uHeights (minimum y, terrain span, canopy ceiling).
 // sky(cam,land,light) returns uBody (sun), uMoon, uStage as uv and radius
 // in viewport heights, plus uGlow (horizon uv). hour runs -1 to 1 from
-// dawn to sunset. dark and moon are the night and lunar weights.
+// dawn to sunset and a little past both, lunar from the rise to the set of the moon. moon is
+// its strength, dusk goes 0 to 1 through the night.
 // the grid BOX has x0, z0, w, d. land.grit is sand coverage in bytes.
 // the VAULT chunk supplies vault(worldPoint) signed clearance and crossing(point,dir)
 // in world units. RAINFIELD places precipitation and clips splashes.
@@ -40,6 +41,7 @@
 // drawn the ground is for it, the seconds between two breakers, a place at the
 // waterline and the second at which a crest is there, in step with beat.
 import { BOX, buildLand } from "./scene-land.js";
+import { FIRST } from "./scene-day.js";
 import { buildMesh } from "./scene-mesh.js";
 import { FIELD } from "./scene-strand.js";
 import { strand } from "./scene-shore.js";
@@ -103,24 +105,20 @@ export const tide = ({ shore }) => ({
   at: [shore.beach.x, strand(shore, shore.beach.x)], start: -5.6 * (0.14 + 0.036 * Math.sin(shore.beach.phase)),
 });
 
-export function sky(cam, { shore: { arch } }, { hour, dark, moon, high, low }) {
+export function sky(cam, { shore: { arch } }, { hour, lunar, dusk, moon }) {
   const at = (point, scale) => {
     const { x, y } = cam.project(...point);
-    return [x / cam.vw, 1 - y / cam.vh, scale * cam.unit / cam.vh];
+    return [Math.max(0.115, x / cam.vw), 1 - y / cam.vh, scale * cam.unit / cam.vh];
   };
-  // recover the solar hour while fading into night so the setting sun
-  // sinks at the western shoulder instead of retracing the daytime arc.
-  const h = hour / Math.max(0.5, 1 - dark);
-  const x = -0.22 - h * (0.255 + 0.355 * h);
-  const y = 0.793 - 0.248 * h * h - 0.37 * smooth(0, 0.5, dark);
-  const sun = at([x, y, -0.83 + 0.23 * Math.max(0, h) ** 2], 0.056);
-  const lunar = at([arch.x - 0.165, 0.791 - 0.49 * (1 - smooth(0.5, 1, moon)), -0.65], 0.082);
-  sun[0] = Math.max(0.115, sun[0]);
-  lunar[0] = Math.max(0.115, lunar[0]);
-  const glow = at([-0.32 - 0.51 * low + 0.10 * high, 0.545 + 0.248 * high, -0.83 + 0.23 * low], 1);
-  glow[0] = Math.max(0.115, glow[0]);
-  const uGlow = [0, 1].map(i => glow[i] + (lunar[i] - glow[i]) * moon);
-  return { uBody: sun, uMoon: lunar, uGlow, uStage: at([0.13, 0, 0], 1) };
+  // both bodies climb from behind the range and go down behind it without a stop. under the
+  // horizon the hour stands, and the glow walks back from the place of the sunset to that of the dawn
+  const sun = (h) => at([-0.22 - h * (0.255 + 0.355 * h), 0.793 - 0.248 * h * h, -0.83 + 0.23 * Math.max(0, h) ** 2], 0.056);
+  const uBody = sun(hour), uMoon = at([arch.x - 0.2 - 0.2 * lunar, 0.805 - 0.5 * lunar * lunar, -0.65], 0.082);
+  const rise = dusk ? sun(FIRST) : uBody;
+  return {
+    uBody, uMoon, uGlow: [0, 1].map((i) => { const v = uBody[i] + (rise[i] - uBody[i]) * dusk; return v + (uMoon[i] - v) * moon; }),
+    uStage: at([0.13, 0, 0], 1),
+  };
 }
 
 export const RAINFIELD = `

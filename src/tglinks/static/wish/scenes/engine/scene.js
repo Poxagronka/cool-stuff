@@ -18,7 +18,9 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-// set({ light, weather, fog, wind, seconds }) retimes only the supplied tracks.
+// set({ light, day, weather, fog, wind, seconds }) retimes only the supplied tracks.
+// light is a name or a place from 0 to 1 on the circle of the day, and `day` the seconds of
+// one whole round. a name without it stops the clock. reduced motion has no clock at all.
 // omitting seconds keeps the fog slider immediate and gives the others 1.5 s.
 // wind goes from 0 to 1, null leaves it to the weather. a storm blows as it likes.
 // release() turns the land back into dust, destroys the scene and resolves to what the
@@ -55,7 +57,7 @@ class Scene {
     // without a gpu a frame takes seconds, and firefox gives the context all the same
     const card = gl?.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl?.RENDERER;
     if (!gl || SOFTWARE.test(gl.getParameter(card))) throw new Error("no webgl2 on a gpu");
-    Object.assign(this, { canvas, gl, seed, reduced: !!reduced });
+    Object.assign(this, { canvas, gl, seed, reduced: !!reduced, failed: options.failed });
     const rnd = rngOf(`${seed}/air`);
     this.crew = options.crew ?? hire(options);
     this.small = this.crew.request.small;
@@ -102,6 +104,18 @@ class Scene {
     this.frame = this.last = 0;
     this.dead = true;
     this.paint = null;
+    this.doubt();
+  }
+
+  // the browser may give the context back, and to a hidden page only when it is seen again.
+  // if it does not, the guest gets the still picture
+  doubt() {
+    clearTimeout(this.doubts);
+    this.doubts = setTimeout(() => {
+      if (this.gone || document.hidden || !this.gl.isContextLost()) return;
+      this.destroy();
+      this.failed?.();
+    }, 5000);
   }
 
   listen() {
@@ -113,6 +127,7 @@ class Scene {
         if (document.hidden) this.gather?.resume();
         else this.settle();
         this.last = 0;
+        if (this.gl.isContextLost()) this.doubt();
         this.wake();
       }],
       // without preventDefault the browser never gives the context back
