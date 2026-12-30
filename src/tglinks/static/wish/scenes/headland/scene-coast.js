@@ -27,8 +27,8 @@ export const MOVE = { scale: 0.9, hand: 2, hover: 0.12, drag: 0.17 };
 export const EDDY = [0.07, 0.205, -0.08, 0.54];
 
 export const SHAPE = {
+  hem: 0.42, piece: 0.03, strip: 0.1, swell: 0.25, night: 2.7,
   mistSlope: BEACH_SLOPE, // the eye sees the side of the layer across sloping sand
-  hem: 0.42, piece: 0.03, strip: 0.1, swell: 0.25,
   /** `fade` of the shaders without its noise */
   seen(x, z) {
     const d = [x - EYE[0], z - EYE[2]], side = (d[1] * ahead[0] - d[0] * ahead[1]) / Math.max(0.05, d[0] * ahead[0] + d[1] * ahead[1]);

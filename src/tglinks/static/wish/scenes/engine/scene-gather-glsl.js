@@ -108,7 +108,7 @@ void main() {
 
   float near = smoothstep(0.15, 0.85, p.z);
   // a smaller eddy hangs nearer to the eye: its grains are as large on the screen
-  float lens = clamp(uLens.x / 550.0, 0.50, 1.35) * 3.6 * eddy.w / gl_Position.w;
+  float lens = clamp(uLens.x / 550.0, 0.50, 1.35) * 3.6 * eddy.w * sqrt(eddy.w) / gl_Position.w;
   float flash = b.w * b.w;
   float size = 1.0;
   float alpha = 0.076 + 0.273 * flash * flash;

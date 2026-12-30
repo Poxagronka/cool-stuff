@@ -1,3 +1,5 @@
+import { SHAPE } from "./scene-coast.js";
+
 // daylight runs from -1 at first light through noon to 1 at sunset.
 function rows(columns, data) {
   const keys = columns.split(" ");
@@ -152,7 +154,9 @@ export class Moods {
 
   frame(scroll, width = 760) {
     const l = this.light.value, w = this.air, f = this.fog;
-    const power = l.power * w.dim, direct = w.dim * (1 - 0.67 * w.lowCloud);
+    // a coast that is only a silhouette may ask for a paler sky in a night without a moon
+    const pale = 1 + ((SHAPE.night ?? 1) - 1) * ramp(2 * l.dark - 1) * (1 - l.moon);
+    const power = l.power * w.dim * pale, direct = w.dim * (1 - 0.67 * w.lowCloud);
     // keep the diffuse sky through twilight. only one source can cast
     // a shadow or leave a path on the sea at a time.
     const sun = ramp(1 - 2 * l.dark), night = ramp(2 * l.dark - 1);
@@ -167,7 +171,7 @@ export class Moods {
       uLift: lift,
       uExposure: power,
       uKey: [...direction(l), power * (sun + night)],
-      uSky: [l.sky * w.dim, l.horizon * w.dim, l.stars, moon],
+      uSky: [l.sky * w.dim * pale, l.horizon * w.dim * pale, l.stars, moon],
       uLight: [l.high * direct * sun, l.low * direct * sun, path * direct, (l.rim + lift) * w.dim],
       uCloud: [cover, this.flow, w.tear, w.lowCloud],
       uSea: [w.swell, w.wash, w.spray, w.wind],

@@ -1,7 +1,7 @@
 // turns the height map into what is drawn: a dark solid for the land and one
 // for the sea, the points on both, and the places where waves hit the rock.
 import { BOX } from "./scene-land.js";
-import { AIM, EYE } from "./scene-camera.js";
+import { AIM, EYE, gone, hiddenBy } from "./scene-camera.js";
 import { bridge, roughness, sandy } from "./scene-shore.js";
 import { boulders } from "./scene-strand.js";
 import { forest } from "./scene-forest.js";
@@ -167,8 +167,8 @@ const ROWS = 4;
 
 /** `budget` is the number of points on land and on the sea */
 export async function buildMesh(land, budget, fine, rest = pause) {
-  const { W, H, cell, weight, grit, map, rnd, shore } = land, look = sampler(land);
-  const solid = await sheet(rest, 210, 160, (x, z) => look(x, z, 0), (x, z) => look(x, z, 0) > -0.09 && look(x, z, 1) < 0.2);
+  const { W, H, cell, weight, grit, map, rnd, shore } = land, look = sampler(land), hid = hiddenBy(look);
+  const solid = await sheet(rest, 210, 160, (x, z) => look(x, z, 0), (x, z) => look(x, z, 0) > -0.09 && look(x, z, 1) < 0.2 && !gone(x, z, fine) && !hid(x, look(x, z, 0), z));
   const grainOf = grainAt(fine);
   await rest();
   const walls = await cliffs(solid, land, look, rest);
@@ -199,7 +199,7 @@ export async function buildMesh(land, budget, fine, rest = pause) {
   await rest();
   // the sea reaches as far up the beach as a wave can
   const wet = (x, z) => look(x, z, 1) > (sandy(shore, x, z) > 0 ? -0.66 : 0);
-  const water = await sheet(rest, 130, 96, () => 0, (x, z) => look(x, z, 1) > -0.05 || wet(x, z));
+  const water = await sheet(rest, 130, 96, () => 0, (x, z) => (look(x, z, 1) > -0.05 || wet(x, z)) && !gone(x, z, fine));
   await rest();
 
   // the slab is smaller than the map, so the budgets are never reached
@@ -218,7 +218,7 @@ export async function buildMesh(land, budget, fine, rest = pause) {
       if (!weight[i]) continue;
       for (let n = Math.floor(weight[i] * k + rnd()); n > 0; n--) {
         const x = BOX.x0 + (c + rnd() - 0.5) * cell, z = BOX.z0 + (j + rnd() - 0.5) * cell;
-        if (!inside(x, z)) continue;
+        if (!inside(x, z) || gone(x, z, fine) || hid(x, look(x, z, 0), z)) continue;
         const tone = map[i * 4 + 3];
         // sand is fine and even
         if (grit[i] > 128) { rock.add(x, look(x, z, 0), z, tone * (0.12 + 0.22 * rnd()), 0.8 * grainOf(x, z)); continue; }
@@ -234,18 +234,18 @@ export async function buildMesh(land, budget, fine, rest = pause) {
   for (const { at: [a, b, c, d], area, lip, tone, normal, tag } of own.flatMap((o) => o.quads)) {
     for (let m = Math.floor((area / cell ** 2) * k * close(a[0], a[2]) * (0.25 + 1.5 * tone + lip) + rnd()); m > 0; m--) {
       const u = rnd(), v = rnd(), p = (q) => (a[q] + (c[q] - a[q]) * u) * (1 - v) + (b[q] + (d[q] - b[q]) * u) * v;
-      if (p(1) > 0) rock.add(p(0), p(1), p(2), tone * (0.62 + 0.5 * rnd()), (0.8 + 0.45 * tone) * grainOf(p(0), p(2)), tag, normal);
+      if (p(1) > 0 && !gone(p(0), p(2), fine)) rock.add(p(0), p(1), p(2), tone * (0.62 + 0.5 * rnd()), (0.8 + 0.45 * tone) * grainOf(p(0), p(2)), tag, normal);
     }
   }
   await rest();
-  const trees = await forest(land, look, fine, rest);
+  const trees = await forest(land, look, hid, fine, rest);
   await rest();
   const side = Math.round(Math.sqrt(budget.sea * 1.8)), deep = Math.round(side / 1.4);
   for (let j = 0; j < deep; j++) {
     if (j % ROWS === 0) await rest();
     for (let i = 0; i < side; i++) {
       const [x, z] = place(((i + rnd()) / side) * 2 - 1, ((j + rnd()) / deep) * 2 - 1);
-      if (wet(x, z)) sea.add(x, 0, z, 0.5 + 0.5 * rnd(), 1);
+      if (wet(x, z) && !gone(x, z, fine)) sea.add(x, 0, z, 0.5 + 0.5 * rnd(), 1);
     }
   }
   await rest();

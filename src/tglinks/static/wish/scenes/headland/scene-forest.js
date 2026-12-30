@@ -1,7 +1,7 @@
 // the trees of this coast: one tree of tiers, and the places and shapes of all.
 import { clamp, rngOf, smooth } from "./scene-random.js";
 import { sandy } from "./scene-shore.js";
-import { aside } from "./scene-camera.js";
+import { aside, gone } from "./scene-camera.js";
 
 // the outer needles bend down past the next tier. alternating the whorls
 // breaks the silhouette even on the smallest trees.
@@ -66,7 +66,7 @@ function leaders(sites, look, { perch }) {
 }
 
 /** in a random order, so that a part of them is a thinner forest */
-export async function forest({ seed, shore, wood, grit, W, H, cell, box }, look, fine, rest) {
+export async function forest({ seed, shore, wood, grit, W, H, cell, box }, look, hid, fine, rest) {
   const rnd = rngOf(`${seed}/firs`), sites = [], step = fine ? 0.0185 : 0.025;
   for (let z = box.z0 + step; z < box.z0 + box.d - step; z += step) {
     await rest();
@@ -82,10 +82,10 @@ export async function forest({ seed, shore, wood, grit, W, H, cell, box }, look,
   }
   await rest();
   leaders(sites, look, shore);
-  const count = Math.min(fine ? 1900 : 900, sites.length), roots = new Float32Array(count * 4), forms = new Float32Array(count * 4);
+  const stand = sites.slice(0, fine ? 1900 : 900).filter(([x, y, z, h]) => !gone(x, z, fine) && !hid(x, y + h, z)), count = stand.length, roots = new Float32Array(count * 4), forms = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
-    roots.set(sites[i].slice(0, 4), i * 4);
-    forms.set(sites[i].slice(4), i * 4);
+    roots.set(stand[i].slice(0, 4), i * 4);
+    forms.set(stand[i].slice(4), i * 4);
   }
   return { ...fir(fine), count, roots, forms };
 }
