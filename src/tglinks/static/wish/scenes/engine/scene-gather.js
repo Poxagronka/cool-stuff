@@ -223,7 +223,11 @@ export async function raise(scene) {
     scene.activate(paint);
   } catch (err) {
     worker?.terminate();
-    if (gl.isContextLost()) return;
+    if (gl.isContextLost()) {
+      // the browser may give it back and start anew. if not, the guest gets the still picture
+      setTimeout(() => { if (gl.isContextLost()) scene.destroy(); }, 5000);
+      return;
+    }
     if (paint && scene.paint !== paint) paint.dispose();
     else if (!paint) for (const { prog } of Object.values(linked || {})) gl.deleteProgram(prog);
     if (signal.aborted) return;
