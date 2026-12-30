@@ -21,6 +21,7 @@ from urllib.parse import urljoin
 
 import yaml
 
+from .canon import fitted
 from .textsearch import GLUE, Terms, query_tokens, tokens
 
 FRONT = re.compile(r"^---\n(.*?)\n---", re.S)
@@ -109,7 +110,7 @@ class Item:
             "domain": self.domain,
             "category": self.category,
             "tags": self.tags,
-            "image": self.image,
+            "image": fitted(self.image),
             "by": self.shared_by,
             "saved": self.source == "saved",
             "date": self.shared_at[:10],

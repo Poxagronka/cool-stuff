@@ -98,10 +98,10 @@ SHELL = """<!doctype html>
 %(head)s
 </head>
 <body>
-<div class="sheet">
+<main class="sheet">
   <div class="mark">{glyph}cool stuff</div>
   %(body)s
-</div>
+</main>
 %(script)s
 </body>
 </html>

@@ -129,8 +129,8 @@ async def test_the_owner_sees_and_clears_a_reservation(conn):
     item, = state.json()["items"]
     assert item["reserved"] and not item["mine"]
     # whoever reserved it, nothing says who: neither the hash nor an account
-    assert set(item) == {"id", "url", "domain", "title", "description", "image", "price",
-                         "tags", "status", "reserved", "mine", "vault"}
+    assert set(item) == {"id", "url", "domain", "title", "description", "image", "shot",
+                         "price", "tags", "status", "reserved", "mine", "vault"}
     # what the vault holds is the owner's business, on every answer a guest gets
     for answer in (await guest.get(f"/w/{token}/state"),
                    await guest.post(f"/w/{token}/release/{wish['id']}", headers=JSON),

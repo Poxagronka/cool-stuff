@@ -61,6 +61,25 @@ def test_a_stored_picture_is_shown():
     assert 'src="/w/tok-1/img/7?v=ab12"' in page(wish(image="/w/tok-1/img/7?v=ab12"))
 
 
+def test_the_cards_and_the_cover_ask_for_a_small_picture():
+    text = page(wish(image="https://shop.test/cdn/shop/a.jpg?v=1"))
+    assert text.count('src="https://shop.test/cdn/shop/a.jpg?v=1&amp;width=800"') == 2
+    # the script draws the same address, or the picture loads twice
+    script = (Path(wishweb.__file__).parent / "static/wish/page.js").read_text()
+    assert "picture(item.shot)" in script and "?.shot)" in script
+
+
+def test_the_page_has_one_main_landmark():
+    text = page(wish(), mine=True)
+    assert text.count("<main") == text.count("</main>") == 1
+    assert text.index("</main>") < text.index('id="wish-scene"')
+
+
+def test_the_hero_keeps_its_height_without_webgl():
+    css = (Path(wishweb.__file__).parent / "static/wish/page.css").read_text()
+    assert css.count("--hero:") == 1
+
+
 def test_a_guest_is_sent_no_edit_controls():
     text = page(wish())
     assert not [part for part in OWNER_ONLY if part in text]

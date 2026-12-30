@@ -331,12 +331,15 @@ def brought_back(conn: sqlite3.Connection, wish_id: int, done: bool) -> None:
 def public(row: sqlite3.Row, guest: str = "", mine: bool = False) -> dict:
     """The wish as a browser may see it: whether it is taken, never by whom.
 
+    `image` is the address the owner edits, `shot` is the same picture at card size.
+
     Only the owner of the list hears about the vault. It would tell a stranger
     what the collection holds.
     """
     out = {
         "id": row["id"], "url": row["url"], "domain": row["domain"], "title": row["title"],
-        "description": row["description"], "image": row["shown"], "price": row["price"],
+        "description": row["description"], "image": row["shown"], "shot": canon.fitted(row["shown"]),
+        "price": row["price"],
         "tags": json.loads(row["tags"]), "status": row["status"],
         "reserved": bool(row["guest_hash"]),
         "mine": bool(guest) and row["guest_hash"] == guest,

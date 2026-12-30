@@ -32,6 +32,8 @@ TRACKING_PARAMS = AD_CLICKS | {
 # params carrying the real destination inside a wrapper url
 REDIRECT_PARAMS = ("url", "u", "target", "dest", "destination", "redirect", "q", "to")
 
+CARD_WIDTH = 800  # a card is about 330 px wide, and a dense screen draws two pixels or more for each
+
 DEFAULT_PORTS = {"http": "80", "https": "443"}
 
 _AMAZON_ASIN = re.compile(r"/(?:dp|gp/product|gp/aw/d)/([A-Z0-9]{10})", re.I)
@@ -118,6 +120,22 @@ def absolute(src: str | None, base: str) -> str:
     except ValueError:
         return ""
     return full if parts.scheme in ("http", "https") and parts.hostname else ""
+
+
+def fitted(src: str) -> str:
+    """The picture at the size of a card. Shopify makes a smaller one when it is asked to."""
+    try:
+        parts = urlsplit(src)
+    except ValueError:
+        return src
+    if parts.hostname != "cdn.shopify.com" and "/cdn/shop/" not in parts.path:
+        return src
+    pairs = parse_qsl(parts.query, keep_blank_values=True)
+    width = dict(pairs).get("width", "")
+    if re.fullmatch(r"[0-9]{1,3}", width) and 0 < int(width) <= CARD_WIDTH:
+        return src
+    pairs = [(k, v) for k, v in pairs if k != "width"] + [("width", str(CARD_WIDTH))]
+    return parts._replace(query=urlencode(pairs)).geturl()
 
 
 def normalise(raw: str) -> str:
