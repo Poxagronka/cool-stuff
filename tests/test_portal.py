@@ -399,3 +399,21 @@ def test_a_question_s_glue_words_do_not_match(tmp_path):
 def test_a_decomposed_accent_finds_the_composed_note(tmp_path):
     index = shelf(tmp_path, ("P\u00e1ramo Jacket", "A jacket.", ["jacket"]))
     assert index.search("Pa\u0301ramo")[1] == 1
+
+
+def test_a_picture_named_from_the_root_of_the_shop_is_looked_for_there(tmp_path):
+    """Left as it is, the browser asks this site for it."""
+    links = tmp_path / "links"
+    links.mkdir()
+    for name, url, image in (
+        ("a", "https://shop.example/p/1", "/a.jpg"),
+        ("b", "https://shop.example/p/2", "https://cdn.example/b.jpg"),
+        ("c", "https://shop.example/p/3", ""),
+        # not an address at all, and one such note must not take the site down
+        ("d", "http://[shop.example/p", "/d.jpg"),
+    ):
+        (links / f"{name}.md").write_text(f"---\nurl: {url}\nimage: '{image}'\n---\n")
+    index = portal.Index(tmp_path)
+    index.load()
+    assert {i.url[-1]: i.image for i in index.items} == {
+        "1": "https://shop.example/a.jpg", "2": "https://cdn.example/b.jpg", "3": "", "p": ""}

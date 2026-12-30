@@ -173,6 +173,28 @@ def waiting(conn: sqlite3.Connection) -> list[int]:
     return [r["cluster_id"] for r in rows]
 
 
+def unfinished(conn: sqlite3.Connection) -> list[int]:
+    """Clusters the chat posted whose processing failed or was cut short.
+
+    Telegram does not send the message again, so nothing else comes back for
+    them. A gift is not here: its wishlist retries it, and its owner may have
+    taken it out of the vault. Nor is an entry whose link is gone.
+
+    A page that refused us is asked again once as much time has passed since
+    the last reading as had passed before it, so the waits double by themselves.
+    """
+    rows = conn.execute(
+        "SELECT DISTINCT e.cluster_id FROM entry e JOIN link l ON l.cluster_id = e.cluster_id"
+        " WHERE l.private = 0 AND l.chat_id <> ? AND (e.status = 'new' OR e.status = 'dead'"
+        "  AND (e.http_status IN (403, 429) OR e.http_status >= 500)"
+        "  AND julianday('now') - julianday(e.updated_at)"
+        "   >= julianday(e.updated_at) - julianday(l.first_seen_at))"
+        " ORDER BY e.cluster_id",
+        (pipeline.SITE_CHAT,),
+    ).fetchall()
+    return [r["cluster_id"] for r in rows]
+
+
 async def collect(client, conn: sqlite3.Connection, since: int, writes) -> int:
     """Store every saved message newer than the watermark, oldest first.
 
@@ -190,7 +212,8 @@ async def collect(client, conn: sqlite3.Connection, since: int, writes) -> int:
     author = (getattr(me, "first_name", "") or getattr(me, "username", "") or "").strip()
     seen = 0
     async for msg in client.iter_messages(PEER, min_id=since, reverse=True):
-        found = urls_of(msg)
+        # before the lock: opening a list is several fetches
+        found = await pipeline.widen(urls_of(msg))
         record = {
             "chat_id": msg.chat_id,
             "msg_id": msg.id,
@@ -228,6 +251,11 @@ async def write_notes(
     written: list[Path] = []
     for cluster_id in clusters:
         async with writes:
+            row = conn.execute(
+                "SELECT status FROM entry WHERE cluster_id = ?", (cluster_id,)).fetchone()
+            if row is None or row["status"] in ("ok", "skipped"):
+                # somebody else got to it while this run waited for the lock
+                continue
             try:
                 path = await pipeline.process_entry(conn, cluster_id, vault_root)
             except Exception:

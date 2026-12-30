@@ -9,16 +9,24 @@ it would be worse than the card nobody wanted to see.
 That is why the hidden set lives here, in the database, keyed by the url a note
 carries, rather than in the note's front matter: writing it into the vault would
 put a portal decision into the collection and hand it to git.
+
+The url of a note moves, though: a page read again may name another address, or
+turn out to be the same page as another card. So the row also remembers a link
+as it was posted, which never changes, and `follow` moves the row after it.
 """
 
 import sqlite3
 from datetime import datetime
 
+from . import canon
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS hidden_url (
   url       TEXT PRIMARY KEY,
   hidden_at TEXT NOT NULL,
-  hidden_by INTEGER
+  hidden_by INTEGER,
+  -- one of the links behind the card, letter for letter as it was posted
+  raw_url   TEXT
 );
 """
 
@@ -29,6 +37,8 @@ URL_MAX = 2000
 
 def setup(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    if "raw_url" not in {r["name"] for r in conn.execute("PRAGMA table_info(hidden_url)")}:
+        conn.execute("ALTER TABLE hidden_url ADD COLUMN raw_url TEXT")
     conn.commit()
 
 
@@ -64,8 +74,29 @@ def unhide(conn: sqlite3.Connection, url: str) -> bool:
     return True
 
 
+def follow(conn: sqlite3.Connection) -> None:
+    """Bring every row to the url its card has now.
+
+    The remembered link leads. Without one, or when that link is gone, the card
+    is looked up by its url, and then by the link that url itself would be.
+    Two hidden cards that became one become one row.
+    """
+    for row in conn.execute("SELECT url, raw_url FROM hidden_url").fetchall():
+        now = conn.execute(
+            "SELECT l.raw_url, e.url FROM link l JOIN entry e ON e.cluster_id = l.cluster_id"
+            " WHERE l.raw_url = :raw OR e.url = :url OR l.norm_key = :key"
+            " ORDER BY l.raw_url IS :raw DESC, e.url = :url DESC, l.id LIMIT 1",
+            {"raw": row["raw_url"], "url": row["url"], "key": canon.key(row["url"])},
+        ).fetchone()
+        if now and tuple(now) != (row["raw_url"], row["url"]):
+            conn.execute("UPDATE OR REPLACE hidden_url SET raw_url = ?, url = ? WHERE url = ?",
+                         (now["raw_url"], now["url"], row["url"]))
+            conn.commit()
+
+
 def all_urls(conn: sqlite3.Connection) -> set[str]:
-    """Every hidden url at once: the index is handed this and holds on to it."""
+    """Every hidden url at once, as of now: the index holds on to it until the next load."""
+    follow(conn)
     return {r["url"] for r in conn.execute("SELECT url FROM hidden_url")}
 
 

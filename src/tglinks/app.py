@@ -71,7 +71,7 @@ async def startup() -> None:
         log.info("vault clone: %s", "ok" if ok else "failed")
     vault.scaffold(root)
     app.state.vault = root
-    # the hidden set is read once and lives on the index, which filters at parse
+    # the hidden set is read with the vault and lives on the index, which filters at parse
     # time: the results, the counts and the tag web are all built from what the
     # index kept, so none of them can forget to leave a hidden card out
     app.state.index = portal.Index(root, hidden.all_urls(app.state.conn))
@@ -446,7 +446,8 @@ def live_index() -> portal.Index:
     """The index, re-read first if the vault moved under the process."""
     index = app.state.index
     if index.stale():
-        log.info("the vault moved on disk: %s notes", index.load())
+        reread_hidden()
+        log.info("the vault moved on disk: %s notes", len(index.items))
     return index
 
 
@@ -587,13 +588,23 @@ async def run_saved(why: str) -> dict:
         return out
     notes = out["notes"]
     if notes:
-        await gitvault.publish(app.state, "saved", [p.stem for p in notes])
+        async with _lock:
+            await gitvault.publish(app.state, "saved", [p.stem for p in notes])
     log.info("saved messages: %s read, %s notes", out["seen"], len(notes))
     return out
 
 
+async def catch_up() -> None:
+    """The chat links an earlier run left without a note."""
+    left = saved.unfinished(app.state.conn)
+    notes = await saved.write_notes(app.state.conn, app.state.vault, left, _lock)
+    if notes:
+        async with _lock:
+            await gitvault.publish(app.state, "link", [p.stem for p in notes])
+
+
 async def sweep() -> None:
-    """A saved-messages pull, but only if one is due and the machine is up.
+    """What an earlier run left undone, and a saved-messages pull if one is due.
 
     There is no timer anywhere in this process on purpose. The machine suspends
     when nothing is talking to it and carries no health checks precisely so it
@@ -604,10 +615,18 @@ async def sweep() -> None:
     chat — and the interval is enforced by a timestamp in the database rather
     than by a loop. Something has to do the waking on a quiet day; that is a
     cron on the fly side pinging /health, see SETUP.md.
+
+    Notes that were written and never reached the repo go out on every wake,
+    which costs one look at the clone. A failed chat link waits until the pull
+    is due, or a link that always fails would be fetched on every message.
     """
     try:
+        if VAULT_REPO:
+            async with _lock:
+                await gitvault.commit_push(app.state.vault, "link: left over from an earlier run")
         if not saved.due(app.state.conn):
             return
+        await catch_up()
         await run_saved("the machine is awake anyway")
     except saved.SessionTrouble as trouble:
         # loudly: the pull reads nothing at all in this state, and reading
