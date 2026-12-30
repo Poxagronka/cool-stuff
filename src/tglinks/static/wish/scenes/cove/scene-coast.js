@@ -1,0 +1,226 @@
+// a coast supplies these exports. x runs right, z towards the eye, sea level is y = 0.
+// buildCoast(seed, small) resolves {land, mesh}. land has W, H, cell, map (rgba
+// height, signed shore distance positive offshore, basin, tone) and shore.
+// mesh has indexed solid and water (xyzw, w tags skirt/arch/stone/wood, solid
+// relief in rgba8), rock and sea (xyz, rgba8 meta, count, rock normals),
+// trees (vec4 mesh, tips, roots, forms, count), rgba8 field and 48 xz spray sites
+// with outward normals. FIELD.pixels is the square field width.
+// the Camera exposes update(width,height,scroll,time), project(x,y,z) -> {x,y},
+// ground(px,py) -> [x,z] or null, tilt, eye, vp, inv, unit, bottom, vw, vh.
+// heroHeight(vh) and CELL locate the hero and the landing in world space.
+// geography(land) returns uBox, uFieldBox, uArch (x,z,radius,clearance), uBend,
+// uBeach, uCell and uHeights (minimum y, terrain span, canopy ceiling).
+// sky(cam,land,light) returns uBody (sun), uMoon, uStage as uv and radius
+// in viewport heights, plus uGlow (horizon uv). hour runs -1 to 1 from
+// dawn to sunset. dark and moon are the night and lunar weights.
+// the grid BOX has x0, z0, w, d. land.grit is sand coverage in bytes.
+// the VAULT chunk supplies vault(worldPoint) signed clearance and crossing(point,dir)
+// in world units. RAINFIELD places precipitation and clips splashes.
+// the windward fir is trees.roots[0..3]. tag the right half of each crown
+// with +2 on twig.w and put the tip first in tips. keep leaders at the front.
+// strikeSites(mesh,land,lower,sea) returns {lists, exposed}. index lists by
+// the exported FIR, PEAK, ARCH, SEA (stack), SAND constants in that order.
+// each site is {kind,i,p}. exposed(kind,xyz,cam,time,squallAge) tests the
+// frame and wash. canStrike(cam) checks whether enough of the scene is visible.
+// i is a float offset in roots or solid.pos. lower marks non-summit vertices.
+// p is xyz, omitted on moving firs. origin(kind,hit,rnd) and retry(source,
+// hit,attempt,rnd) return xyz above the site. sea?.height(x,z,time) is in world units.
+// glsl exports are COAST (land, fade, acrossArch, moonLane), SHORE (sandy,
+// beach, reef, shoreDistance, beat, wash), SKY (stage, disc, skyMask, ceiling)
+// and FLOOR (LO, HI, BOX_MIN, BOX_MAX, outsideBasin, inlet, floorAt, bankRadius).
+// weather uses rngOf(seed) and sampler(land)(x,z,channel).
+// disc(uv) returns disc-relative coordinates. floorAt(xz, roll, flood)
+// returns surface height, density and swell lighting.
+// the MOVE settings give Stir its scale, hand and hover/drag radii. SHAPE
+// supplies loosen with skirt drop, piece and strip limits and smoke opacity
+// seen(x,z). land.shore.arch gives the x,z,crown of the gate, if present.
+import { BOX, buildLand } from "./scene-land.js";
+import { buildMesh } from "./scene-mesh.js";
+import { FIELD } from "./scene-strand.js";
+import { pause } from "./scene-gl.js";
+
+export { BOX, FIELD };
+export { canStrike, strikeSites, origin, retry, FIR, PEAK, ARCH, SEA, SAND } from "./scene-sites.js";
+export { Camera, heroHeight } from "./scene-camera.js";
+export { rngOf } from "./scene-land.js";
+export { sampler } from "./scene-mesh.js";
+export { SHORE } from "./scene-shore-glsl.js";
+
+export const CELL = [0.05, 0.88, -0.5];
+
+export const MOVE = { scale: 2, hand: 2, hover: 0.12, drag: 0.17 };
+const smooth = (a, b, x) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+export const SHAPE = {
+  hem: 0.42, piece: 0.05, strip: 0.16,
+  seen(x, z) {
+    const near = 0.35 * Math.max(z, 0) + 0.16 * Math.max(-z, 0) ** 2;
+    return smooth(-1.23, -0.6, x - near) * (1 - smooth(1.1, 1.55, x + near))
+      * (1 - smooth(0.71, 1.075, z + 0.132 * (x - 0.15) ** 2));
+  },
+};
+
+export async function buildCoast(seed, small, rest = pause) {
+  const land = await buildLand(seed, small ? 0.0085 : 0.0055, rest);
+  await pause();
+  const budget = small ? { land: 60000, sea: 30000, side: 6000 } : { land: 145000, sea: 84000, side: 14000 };
+  return { land, mesh: await buildMesh(land, budget, !small, rest) };
+}
+
+export function geography({ cell, W, H, shore: { arch, beach } }) {
+  return {
+    uBox: [BOX.x0 - cell * 0.5, BOX.z0 - cell * 0.5, 1 / (W * cell), 1 / (H * cell)],
+    uFieldBox: [FIELD.x, FIELD.z, 1 / FIELD.size],
+    uArch: [arch.x, arch.z, arch.a, arch.crown],
+    uBend: arch.bend,
+    uBeach: [beach.x, beach.half, 5.6, beach.phase],
+    uCell: CELL,
+    uHeights: [-0.36, 255 / 195, 255 / 420],
+  };
+}
+
+export function sky(cam, { shore: { arch } }, { hour, dark, moon, high, low }) {
+  const at = (point, scale) => {
+    const { x, y } = cam.project(...point);
+    return [x / cam.vw, 1 - y / cam.vh, scale * cam.unit / cam.vh];
+  };
+  // recover the solar hour while fading into night so the setting sun
+  // sinks at the western shoulder instead of retracing the daytime arc.
+  const h = hour / Math.max(0.5, 1 - dark);
+  const x = -0.22 - h * (0.255 + 0.355 * h);
+  const y = 0.793 - 0.248 * h * h - 0.37 * smooth(0, 0.5, dark);
+  const sun = at([x, y, -0.83 + 0.23 * Math.max(0, h) ** 2], 0.056);
+  const lunar = at([arch.x - 0.165, 0.791 - 0.49 * (1 - smooth(0.5, 1, moon)), -0.65], 0.082);
+  sun[0] = Math.max(0.115, sun[0]);
+  lunar[0] = Math.max(0.115, lunar[0]);
+  const glow = at([-0.32 - 0.51 * low + 0.10 * high, 0.545 + 0.248 * high, -0.83 + 0.23 * low], 1);
+  glow[0] = Math.max(0.115, glow[0]);
+  const uGlow = [0, 1].map(i => glow[i] + (lunar[i] - glow[i]) * moon);
+  return { uBody: sun, uMoon: lunar, uGlow, uStage: at([0.13, 0, 0], 1) };
+}
+
+export const RAINFIELD = `
+const float SKEW = 0.23;
+float fallHeight(float layer) { return 1.08 + 0.69 * layer; }
+vec3 drop(float x, float layer, float h, float drift, float fall) {
+  x = fract(x + fall * drift / 3.78) * 3.78 - 1.71;
+  return vec3(x, fallHeight(layer) * (1.0 - h) - 0.12, layer * 2.67 - 0.89 - h * SKEW);
+}
+vec3 flake(float x, float t, float nearEye) {
+  return vec3(3.6 * x - 1.65, 1.48 - 1.71 * fract(t), 2.45 * nearEye - 0.93);
+}
+vec2 splashAt(vec2 uv) {
+  float center = uHero.x >= 760.0 ? min(uHero.x * 0.71, 0.5 * uHero.x + 400.0) : 0.45 * uHero.x;
+  uv.x = center / uHero.x + (uv.x - 0.5) * (uHero.x >= 760.0 ? 0.64 : 1.0);
+  uv.y = 1.0 - (uHero.z * (0.24 + 0.67 * uv.y) - uHero.w) / uHero.y;
+  return uv;
+}
+float splashMask(vec3 p) {
+  return p.y > -0.17 && p.z > -0.11 ? fade(p.xz) : 0.0;
+}
+float rainMask(float x) { return 1.0 - smoothstep(0.82, 1.75, abs(x - 0.19)); }
+`;
+
+export const VAULT = `
+// signed clearance at the crossing of the bridge. the piers join
+// the height field, but the space under the crown must stay open.
+float vault(vec3 p) {
+  float z = p.z - uArch.y;
+  float x = (p.x - uArch.x + uBend * z) / uArch.z;
+  float lean = 0.082 + (uBend - 0.14) * 0.47;
+  float above = uArch.w + 0.078 - 0.076 * (x - lean) * (x - lean);
+  float under = uArch.w * (1.0 + lean * x) * sqrt(max(0.0, 1.0 - x * x));
+  return max(max(abs(z + 0.062) - 0.055, abs(x) * uArch.z - uArch.z - 0.055),
+             max(p.y - above, under - p.y));
+}
+float crossing(vec3 p, vec3 d) {
+  float dz = uArch.y - 0.062 - p.z;
+  if (abs(d.z) > 0.001 && dz / d.z > 0.0) return dz / d.z;
+  return (uArch.w + 0.03 - p.y) / (abs(d.y) < 0.001 ? 0.001 : d.y);
+}
+`;
+
+export const COAST = `
+uniform vec4 uArch;
+uniform vec3 uHeights;
+float moonLane(vec2 p) { return p.x - uArch.x - 0.19 * (p.y - uArch.y); }
+uniform float uBend;
+uniform sampler2D uMap;
+uniform vec4 uBox;
+vec4 land(vec2 p) { return textureLod(uMap, (p - uBox.xy) * uBox.zw, 0.0); }
+float fade(vec2 p) {
+  // the last possible reflection falls inside the curved front row of the mesh
+  float near = 0.35 * max(p.y, 0.0) + 0.16 * min(p.y, 0.0) * min(p.y, 0.0);
+  float x = p.x - 0.15;
+  float z = p.y + 0.132 * x * x;
+  if (z >= 1.075 || p.x - near <= -1.23 || p.x + near >= 1.55) return 0.0;
+  if (z <= 0.59 && p.x - near >= -0.375 && p.x + near <= 0.92) return 1.0;
+  vec2 rag = nz(vec3(p * 0.8, 0.6)) - 0.5;
+  float front = 1.0 - smoothstep(0.71 + rag.g * 0.24, 1.075, z);
+  return front * smoothstep(-1.23, -0.6 + rag.r * 0.45, p.x - near)
+    * (1.0 - smoothstep(1.1 + rag.r * 0.36, 1.55, p.x + near));
+}
+float acrossArch(vec2 q) { return (q.x + q.y * uBend) / uArch.z; }
+`;
+
+export const SKY = `
+uniform vec3 uBody, uMoon, uStage;
+uniform vec2 uGlow;
+uniform float uAspect;
+in vec2 vUv;
+vec2 stage(vec2 uv) { return (uv - uStage.xy) * vec2(uAspect, 1.0) / uStage.z; }
+vec2 disc(vec2 uv) {
+  vec3 body = uSky.w > 0.0 ? uMoon : uBody;
+  return (uv - body.xy) * vec2(uAspect, 1.0) / body.z;
+}
+float skyMask(vec2 p) {
+  vec2 q = (p - vec2(0.06, 0.91)) / vec2(1.91, 0.86);
+  return 1.0 - smoothstep(0.43, 1.0, dot(q, q));
+}
+float ceiling(vec2 p) { return p.y - 0.037 * p.x + 0.19 * uCloud.w; }
+`;
+
+export const FLOOR = `
+const vec2 LO = vec2(-0.026, -0.80), HI = vec2(0.264, -0.18);
+const vec2 BOX_MIN = vec2(-2.18, -1.55), BOX_MAX = vec2(2.4, 1.6);
+bool outsideBasin(vec2 p) { return p.x < -1.78 || p.x > 1.62 || p.y > 0.91; }
+float inlet(vec2 q) {
+  vec2 d = vec2(acrossArch(q) / 1.12, (q.y + 0.192) / 0.235);
+  return exp(-dot(d, d));
+}
+// one water table. the leading edge falls away over the bar, with a longer
+// tongue in the channel between the feet of the arch.
+vec3 floorAt(vec2 xz, vec2 roll, float flood) {
+  float band = 0.0;
+  float depth = land(xz).b;
+  float surface = 0.067 + 0.137 * depth + (roll.r - 0.57) * 0.114;
+  float spill = (1.0 - smoothstep(-0.83, -0.39, xz.x)) * smoothstep(-0.86, -0.34, xz.y - 0.72 * (xz.x + 0.82));
+  surface = mix(surface, 0.021 + depth * 0.078 + (roll.r - 0.5) * 0.051, spill);
+  depth *= 1.0 - 0.58 * spill;
+  if (flood > 0.0) {
+    vec2 q = xz - uArch.xy;
+    float channel = 1.0 - smoothstep(0.47, 1.49, abs(acrossArch(q) + 0.26 * (roll.g - 0.5)));
+    float pour = smoothstep(-0.49, -0.02, q.y) * channel;
+    float sea = q.y - 0.094 * pour - 0.089 * (roll.g - 0.5) + 0.19 * spill;
+    float field = smoothstep(-1.14, -0.79, xz.y) * (1.0 - smoothstep(0.23, 0.50, sea));
+    float high = mix(uArch.w + 0.021, 0.047, smoothstep(-0.17, 0.17, sea));
+    // long folds arrive at the lip together, then stretch down the spillway
+    float flow = smoothstep(0.24, 0.91, flood);
+    if (flow > 0.0) {
+      float lane = sea + 0.168 * q.x + 0.121 * spill - 0.025 * uTime;
+      float crest = sin(15.7 * lane + 2.6 * roll.r);
+      float echo = sin(25.0 * (lane - 0.31 * q.x) + 3.1 * roll.g);
+      band = flow * mix(echo, crest, 0.21 + 0.69 * roll.g);
+      high += 0.026 * band + 0.025 * (roll.g - 0.5);
+    }
+    surface = mix(surface, high + (roll.r - 0.5) * 0.029, flood);
+    depth = mix(depth, max(field, depth), flood);
+  }
+  depth *= smoothstep(-1.57, -0.94, xz.x + (roll.g - 0.5) * 0.42) * (1.0 - smoothstep(1.18, 1.62, xz.x));
+  return vec3(surface, depth, band);
+}
+float bankRadius(vec2 p) { return length((p - vec2(0.15, 0.0)) * vec2(0.72, 0.9)); }
+`;

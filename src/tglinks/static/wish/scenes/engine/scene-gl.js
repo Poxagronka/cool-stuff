@@ -8,60 +8,128 @@ void main() {
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-/** gives the main thread back to the page */
-export const pause = (ms = 0) => new Promise((go) => setTimeout(go, ms));
+/** gives the main thread back to the page. a timer without a delay would wait a
+ *  second in a hidden tab, and a list is often opened in one */
+export const pause = (ms) => new Promise((go) => {
+  if (ms) return void setTimeout(go, ms);
+  if (typeof window === "undefined") return void go();
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => { port1.close(); port2.close(); go(); };
+  port2.postMessage(0);
+});
 
 /**
  * linked programs from `{name: [vertex, fragment]}`, with every active uniform
  * looked up by its bare name. they compile side by side, and none is asked for
  * its result before the driver is done, because the question blocks the page.
+ * `check` throws when nobody waits for them any more. `each` hears of every program
+ * as it is ready, `first` is in a hurry, `background` waits for an idle page.
  */
-export async function programs(gl, sources) {
-  // asked for first: until this is on, webkit compiles one after another and any
-  // question waits for the whole queue, 1.5 s in one piece on a cold cache
+export async function programs(gl, sources, check, { each, first, background } = {}) {
   const later = gl.getExtension("KHR_parallel_shader_compile");
-  const started = Object.entries(sources).map(([name, pair]) => {
-    const prog = gl.createProgram();
-    const shaders = pair.map((src, i) => {
-      const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      gl.attachShader(prog, s);
-      return s;
-    });
-    gl.linkProgram(prog);
-    return [name, prog, shaders];
-  });
-  const busy = ([, prog]) => gl.getProgramParameter(prog, later.COMPLETION_STATUS_KHR) === false;
-  do await pause(8); while (later && started.some(busy));
-  return Object.fromEntries(started.map(([name, prog, shaders]) => {
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-      const log = [gl.getProgramInfoLog(prog), ...shaders.map((s) => gl.getShaderInfoLog(s))];
-      throw new Error(`${name}: ${log.filter(Boolean).join(" ")}`);
+  const started = [], compiled = new Map(), linked = {};
+  const rest = async () => { await (background ? idle() : pause()); check(); };
+  try {
+    // submit the entire queue before asking the driver a single question
+    for (const [name, pair] of Object.entries(sources)) {
+      if (background) await rest();
+      const prog = gl.createProgram();
+      started.push({ name, prog, pair });
+      pair.forEach((source, i) => {
+        if (!compiled.has(source)) {
+          const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
+          compiled.set(source, s);
+          gl.shaderSource(s, source);
+          gl.compileShader(s);
+        }
+        gl.attachShader(prog, compiled.get(source));
+      });
+      gl.linkProgram(prog);
     }
-    for (const s of shaders) gl.deleteShader(s);
-    const u = {};
-    for (let i = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
-      const { name: key } = gl.getActiveUniform(prog, i);
-      u[key.replace("[0]", "")] = gl.getUniformLocation(prog, key);
+    gl.flush();
+    if (!first && !later) await rest();
+    for (const { name, prog, pair } of started) {
+      while (later && !gl.getProgramParameter(prog, later.COMPLETION_STATUS_KHR)) {
+        await pause(first ? 1 : 5);
+        check();
+      }
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        const log = [gl.getProgramInfoLog(prog), ...pair.map(src => gl.getShaderInfoLog(compiled.get(src)))];
+        throw new Error(`${name}: ${log.filter(Boolean).join(" ")}`);
+      }
+      const u = {};
+      for (let i = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
+        const { name: key } = gl.getActiveUniform(prog, i);
+        u[key.replace("[0]", "")] = gl.getUniformLocation(prog, key);
+      }
+      linked[name] = { prog, u };
+      each?.([name, linked[name]]);
+      if (!first) await rest();
     }
-    return [name, { prog, u }];
-  }));
+    return linked;
+  } catch (error) {
+    for (const { prog } of started) gl.deleteProgram(prog);
+    throw error;
+  } finally {
+    for (const shader of compiled.values()) gl.deleteShader(shader);
+  }
+}
+
+export function idle() {
+  return typeof requestIdleCallback === "function"
+    ? new Promise(go => requestIdleCallback(go, { timeout: 90 })) : pause(16);
+}
+
+// sample one complete frame in eight. only collect a result once available,
+// so the cpu never waits for the gpu. the fallback is the refresh ladder.
+export class FrameCost {
+  constructor(gl, baked) {
+    this.gl = gl;
+    this.ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+    if (this.ext?.TIME_ELAPSED_EXT) this.query = gl.createQuery();
+    this.reserve = baked ? 0 : 0.5;
+    this.frame = 0;
+  }
+
+  begin(strike) {
+    if (!this.query || this.pending || this.frame++ % 8) return false;
+    this.limit = (strike ? 9 : 6) - this.reserve;
+    this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, this.query);
+    return true;
+  }
+
+  end() {
+    this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
+    this.pending = true;
+  }
+
+  read() {
+    const { gl, query, ext } = this;
+    if (!this.pending || !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return 0;
+    this.pending = false;
+    if (gl.getParameter(ext.GPU_DISJOINT_EXT)) return 0;
+    return gl.getQueryParameter(query, gl.QUERY_RESULT) / (this.limit * 1e6);
+  }
+
+  dispose() {
+    if (this.query) this.gl.deleteQuery(this.query);
+  }
 }
 
 /** a vertex array out of `[location, typed array, size, options]` rows */
 export function vertexArray(gl, rows) {
-  const vao = gl.createVertexArray();
+  const vao = gl.createVertexArray(), buffers = [];
   gl.bindVertexArray(vao);
-  const buffers = rows.map(([loc, data, size, { dynamic = false } = {}]) => {
+  for (const [loc, data, size, { dynamic = false, divisor = 0 } = {}] of rows) {
     const b = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.bufferData(gl.ARRAY_BUFFER, data, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     gl.enableVertexAttribArray(loc);
     const bytes = data instanceof Uint8Array;
     gl.vertexAttribPointer(loc, size, bytes ? gl.UNSIGNED_BYTE : gl.FLOAT, bytes, 0, 0);
-    return b;
-  });
+    if (divisor) gl.vertexAttribDivisor(loc, divisor);
+    buffers.push(b);
+  }
   gl.bindVertexArray(null);
   return { vao, buffers };
 }
@@ -91,7 +159,7 @@ const N = 64;
 const CELLS = 8;
 
 /** two tileable value-noise channels in a 3d texture: density and warp */
-export function noiseTexture(gl) {
+export async function noiseData() {
   const lat = new Float32Array(CELLS ** 3 * 2);
   let s = 1234567;
   for (let i = 0; i < lat.length; i++) {
@@ -109,6 +177,7 @@ export function noiseTexture(gl) {
   const out = new Uint16Array(N ** 3 * 2);
   let o = 0;
   for (let z = 0; z < N; z++) {
+    if (z % 2 === 0) await pause();
     for (let y = 0; y < N; y++) {
       const a = (lo[z] * CELLS + lo[y]) * CELLS, b = (lo[z] * CELLS + hi[y]) * CELLS;
       const c = (hi[z] * CELLS + lo[y]) * CELLS, d = (hi[z] * CELLS + hi[y]) * CELLS;
@@ -124,6 +193,10 @@ export function noiseTexture(gl) {
       }
     }
   }
+  return out;
+}
+
+export function noiseTexture(gl, out) {
   const t = texture(gl, gl.TEXTURE_3D, { wrap: gl.REPEAT });
   gl.texImage3D(gl.TEXTURE_3D, 0, gl.RG16F, N, N, N, 0, gl.RG, gl.HALF_FLOAT, out);
   return t;

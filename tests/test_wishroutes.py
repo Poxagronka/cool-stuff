@@ -379,6 +379,34 @@ async def test_static_files_are_open_and_asked_about_every_time(conn):
 
 
 @scenario
+async def test_a_coast_is_its_own_land_and_the_shared_engine(conn):
+    scenes = app_module.STATIC / "wish" / "scenes"
+    base, guest = "/static/wish/scenes/cove", browser()
+    for name, folder in (("scene-coast.js", "cove"), ("scene.js", "engine"),
+                         ("scene-worker.js", "engine")):
+        got = await guest.get(f"{base}/{name}")
+        assert got.status_code == 200 and got.content == (scenes / folder / name).read_bytes()
+        assert "javascript" in got.headers["content-type"]
+        assert got.headers["cache-control"] == "no-cache"
+    assert (await guest.get("/static/wish/scenes/cove.jpg")).status_code == 200
+    for path in (f"{base}/%2e%2e/cove.jpg", f"{base}/..%2f..%2fpage.js", f"{base}/no.js",
+                 "/static/wish/scenes/nowhere/scene.js"):
+        assert (await guest.get(path)).status_code == 404
+
+
+def test_the_land_of_a_coast_wins_over_the_engine(tmp_path):
+    for folder in ("cove", "engine"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "scene-land.js").write_text(folder)
+    (tmp_path / "engine" / "scene.js").write_text("engine")
+    (tmp_path / "secret.js").write_text("no")
+    files = app_module.coast_files(tmp_path / "cove")
+    assert files.lookup_path("scene-land.js")[0] == str(tmp_path / "cove" / "scene-land.js")
+    assert files.lookup_path("scene.js")[0] == str(tmp_path / "engine" / "scene.js")
+    assert files.lookup_path("../secret.js") == ("", None)
+
+
+@scenario
 async def test_only_a_member_is_led_to_the_owners_page(conn):
     owner, other = browser(conn, "Darina"), browser(conn, "Sasha")
     token, _ = await new_list(owner)

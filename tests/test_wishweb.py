@@ -181,60 +181,81 @@ const turns = async n => { while (n--) await null; };
 const look = (coast, more) =>
   ({ coast, auto: false, light: "day", weather: "calm", fog: 20, ...more });
 async function play(first, at, {
-  release = () => turns(5), broken = "", awake = true, fails = false,
+  release = () => turns(5), broken = "", lost = "", awake = true, fails = false,
 } = {}) {
-  const log = [];
+  const log = [], settled = [];
   let alive = 0, most = 0, running = false;
   const clocks = [];
   const say = what => {
     log.push(what);
     clocks.push([what, running]);
-    for (const next of at[what] ?? []) stage.set(next);
+    const presses = at[what] ?? [];
+    delete at[what];
+    for (const next of presses) stage.set(next);
   };
   const stage = createStage({
-    load() {}, awake: () => awake, patience: 20,
+    async load(coast) { say(`load ${coast}`); await turns(5); return coast === lost ? null : coast; },
+    awake: () => awake, patience: 20,
     cycle: {
       air: () => ({ light: "moon", weather: "storm", fog: 40 }), run(on) { running = on; },
     },
-    async build(coast, air) {
-      say(`build ${coast} ${air.light}`);
-      await turns(5);
-      if (coast === broken) return null;
+    settle: (coast, scene) => settled.push([coast, !!scene]),
+    // like the engine: the promise can be released and destroyed too, and then gives null
+    build(coast, { from, light }) {
+      let gone = false;
       most = Math.max(most, ++alive);
-      return {
-        set: air => log.push(`set ${coast} ${air.light} ${air.weather}`),
+      const ends = {
+        async release() {
+          say(`release ${coast}`);
+          await release();
+          ends.destroy();
+          return `dust of ${coast}`;
+        },
         destroy() {
-          alive--; log.push(`destroy ${coast}`);
+          if (gone) return;
+          gone = true;
+          alive--;
+          log.push(`destroy ${coast}`);
           if (fails) throw new Error("no");
         },
-        ...(release && { release() { say(`release ${coast}`); return release(); } }),
       };
+      const made = turns(5).then(() => {
+        if (coast === broken) ends.destroy();
+        return gone ? null :
+          { ...ends, set: air => log.push(`set ${coast} ${air.light} ${air.weather}`) };
+      });
+      say(`build ${coast} ${light}${from ? ` from ${from}` : ""}`);
+      // pressed when the promise is already in the hands of the stage
+      queueMicrotask(() => say(`building ${coast}`));
+      return Object.assign(made, ends);
     },
   });
   await stage.set(first);
   say("ready");
   await new Promise(go => setTimeout(go, 60));
-  return { log, clocks, alive, most, running, scene: !!stage.scene };
+  return { log, settled, clocks, alive, most, running, scene: !!stage.scene };
 }
 const cove = look("cove"), head = look("headland"), auto = look("headland", { auto: true });
 const night = look("headland", { light: "night" }), wild = look("cove", { auto: true });
 const snow = look("cove", { light: "night", weather: "snow" });
 console.log(JSON.stringify({
   one: await play(cove, { ready: [head] }),
-  plain: await play(cove, { ready: [head] }, { release: null }),
+  missing: await play(cove, { ready: [head] }, { lost: "headland" }),
   stuck: await play(cove, { ready: [head] }, { release: () => new Promise(() => {}) }),
   refused: await play(cove, { ready: [head] }, { release: () => Promise.reject(1) }),
   quick: await play(cove, { ready: [head, cove, head, cove] }),
+  loading: await play(cove, { ready: [head], "load headland": [cove] }),
   leaving: await play(cove, { ready: [head], "release cove": [cove] }),
-  building: await play(cove, { ready: [head], "build headland day": [cove] }),
-  late: await play(cove, { ready: [head], "build headland day": [night] }),
+  building: await play(cove, { ready: [head], "building headland": [cove] }),
+  hasty: await play(cove, { ready: [head], "building headland": [cove, head] }),
+  late: await play(cove, { ready: [head], "building headland": [night] }),
   broken: await play(cove, { ready: [auto] }, { broken: "headland" }),
   dynamic: await play(cove, { ready: [auto] }),
   air: await play(cove, { ready: [snow] }),
   custom: await play(wild, { ready: [snow] }),
   asleep: await play(wild, {}, { awake: false }),
   moving: await play(wild, { ready: [auto] }),
-  fails: await play(cove, { ready: [head], "build headland day": [cove] }, { fails: true }),
+  fails: await play(cove, { ready: [head], "building headland": [cove] }, { fails: true }),
 }));
 """
 
@@ -247,19 +268,32 @@ def test_one_scene_lives_at_a_time_and_the_last_coast_wins(tmp_path):
     assert done.returncode == 0, done.stderr
     out = json.loads(done.stdout)
     after = {name: [step for step in case["log"][case["log"].index("ready") + 1:]
-                    if not step.startswith("set cove")] for name, case in out.items()}
+                    if not step.startswith(("set cove", "building"))]
+             for name, case in out.items()}
     assert all(case["most"] == 1 for case in out.values())
+    # the code is loaded while the old scene lives, and its dust goes into the next one
+    away = ["load headland", "release cove", "destroy cove"]
+    assert after["one"] == [*away, "build headland day from dust of cove"]
     # a release that never ends or fails costs a moment and not the change
-    assert after["one"] == after["stuck"] == after["refused"] == [
-        "release cove", "destroy cove", "build headland day"]
-    assert after["plain"] == ["destroy cove", "build headland day"]
-    # pressed back before the old one is gone, and while the new one is built
-    back = ["release cove", "destroy cove", "build cove day"]
-    assert after["quick"] == after["leaving"] == back
-    assert after["building"] == [*back[:2], "build headland day", "destroy headland", back[2]]
+    assert after["stuck"] == after["refused"] == [*away, "build headland day"]
+    # pressed back before the old one has begun to leave: it stays
+    assert after["quick"] == after["loading"] == ["load headland"]
+    # while it leaves, and while the new one is built
+    assert after["leaving"] == [*away, "load cove", "build cove day from dust of cove"]
+    assert after["building"] == [
+        *after["one"], "release headland", "destroy headland",
+        "load cove", "build cove day from dust of headland"]
+    assert after["hasty"] == [
+        *after["one"], "release headland", "destroy headland",
+        "load headland", "build headland day from dust of headland"]
+    # only what stays is told to the page
+    assert out["building"]["settled"] == [["cove", True]] * 2
     assert after["late"][-1] == "set headland night calm"
-    assert all(out[name]["alive"] == 1 and out[name]["scene"] for name in out if name != "broken")
-    assert out["broken"]["alive"] == 0 and not out["broken"]["scene"]
+    bare = ("broken", "missing")
+    assert all(out[name]["alive"] == 1 and out[name]["scene"] for name in out if name not in bare)
+    for name in bare:
+        assert out[name]["alive"] == 0 and not out[name]["scene"]
+        assert out[name]["settled"][-1] == ["headland", False]
     # the clock of the dynamic backdrop needs a living scene
     assert out["dynamic"]["running"] and not out["broken"]["running"]
     # on the same coast the living scene is told, and custom stops the clock
@@ -269,7 +303,71 @@ def test_one_scene_lives_at_a_time_and_the_last_coast_wins(tmp_path):
     # a leaving scene has no clock, and a change of coast does not hurry the weather
     assert ["release cove", False] in out["moving"]["clocks"] and out["moving"]["running"]
     assert not [step for step in out["moving"]["log"] if step.startswith("set")]
-    assert after["fails"] == after["building"]
+    assert after["fails"][-1] == "build cove day"
+
+
+POLL = """
+import { createPoll } from "./poll.mjs";
+async function play(readAt, { add = 0 } = {}) {
+  let clock = 0, step = null, timers = 0, left = 1;
+  const asked = [];
+  const watch = createPoll({
+    loading: () => left, now: () => clock,
+    later(f, ms) { timers++; step = [f, clock + ms]; return 1; },
+    cancel() { if (step) timers--; step = null; },
+    async refresh() { asked.push(clock); if (clock >= readAt) left = 0; },
+  });
+  watch();
+  while (step && clock < 1e8) {
+    if (add && step[1] > add) { clock = add; add = 0; left++; watch(); continue; }
+    const [f, at] = step;
+    step = null; timers--; clock = at;
+    await f();
+    if (timers > 1) throw new Error("two questions at once");
+  }
+  return asked;
+}
+console.log(JSON.stringify({
+  soon: await play(4000), queued: await play(200000), never: await play(Infinity),
+  added: await play(Infinity, { add: 600100 }),
+}));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node here")
+def test_a_gift_that_waited_in_a_queue_still_reaches_the_open_page(tmp_path):
+    shutil.copy(STATIC / "poll.js", tmp_path / "poll.mjs")
+    (tmp_path / "run.mjs").write_text(POLL)
+    done = subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout)
+    assert out["soon"] == [1500, 3000, 4500]
+    # the page used to give up after ninety seconds
+    assert 200_000 <= out["queued"][-1] <= 230_000
+    # rarely after that, and not for ever: a question keeps the machine awake
+    assert 870_000 < out["never"][-1] < 930_000 and len(out["never"]) < 100
+    assert max(b - a for a, b in pairwise(out["never"])) == 30_000
+    # a new gift does not wait for the rare question
+    assert 601_600 in out["added"]
+
+
+def test_a_gift_to_be_asked_for_again_later_is_not_polled():
+    text = (STATIC / "page.js").read_text()
+    assert 'item.status === "loading"' in text and "retry" not in text
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node here")
+def test_every_coast_fits_the_engine(tmp_path):
+    lands = list((STATIC / "scenes").glob("*/scene-coast.js"))
+    assert lands
+    for land in lands:
+        both = tmp_path / land.parent.name
+        shutil.copytree(STATIC / "scenes" / "engine", both)
+        shutil.copytree(land.parent, both, dirs_exist_ok=True)
+        (both / "package.json").write_text('{"type": "module"}')
+        run = "import('./scene.js').then(m => { if (!m.createScene) process.exit(1); })"
+        done = subprocess.run(["node", "-e", run], cwd=both, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
 
 
 def test_only_a_public_list_has_a_link_preview():
@@ -354,7 +452,8 @@ def test_the_scripts_parse(tmp_path):
     inline = tmp_path / "boards.js"
     inline.write_text(re.search(r"<script>(.*)</script>", boardstyle.SCRIPT, re.S)[1])
     for path in (STATIC / "page.js", STATIC / "edit.js", STATIC / "backdrop.js",
-                 STATIC / "cycle.js", STATIC / "stage.js",
+                 STATIC / "cycle.js", STATIC / "stage.js", STATIC / "poll.js",
+                 *(STATIC / "scenes").glob("*/*.js"),
                  STATIC.parent / "upload.js", inline):
         done = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
         assert done.returncode == 0, done.stderr

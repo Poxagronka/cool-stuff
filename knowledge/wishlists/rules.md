@@ -87,10 +87,22 @@ stored ones wait for Custom. Settings without `auto` are older than it and are
 read as Custom. `wishes.SCENE` is the only list of the choices: the panel is
 drawn from it, the route refuses what is not in it, and the script reads them
 off the panel. The coast is also a folder, `static/wish/scenes/<coast>/`, with
-its small picture `<coast>.jpg` beside it. Only another coast builds another
-scene, the rest goes into the living one through `set()`. A destroyed scene
-takes the WebGL context of its canvas with it, so every scene gets a new canvas.
-One scene lives at a time (`stage.js`): the old one is released and destroyed
-before the next is built, because two at once may cost the page its browser
-process. The saves go one at a time too, or a quick second click leaves an older
+its small picture `<coast>.jpg` beside it. The folder holds only the land. The
+browser asks for the whole scene there, and `app.coast_files` answers with the
+file of the coast or else with the one from `scenes/engine/`. So the imports of
+the engine and its worker stay relative, and one engine serves all the coasts.
+A folder without `scene-coast.js` is not a coast, and a new one needs a restart.
+Only another coast builds another scene, the rest goes into the living one
+through `set()`. A destroyed scene takes the WebGL context of its canvas with
+it, so every scene gets a new canvas. One scene lives at a time (`stage.js`):
+the old one is released and destroyed before the next is built, because two at
+once may cost the page its browser process. `release()` gives the last frame and
+the dust, and the next scene starts from them. The saves go one at a time too, or a quick second click leaves an older
 choice in the database.
+
+**R16.** An open page asks for `/state` only while a gift is `loading`
+(`poll.js`): every 1.5 seconds at first, after 90 seconds up to 30 seconds
+apart, and never after 15 minutes without news. A gift may wait longer than its
+own time limit for the lock of the pipeline, so 90 seconds is not the end. A
+gift that waits for another try later must not be `loading`, or the page keeps
+the machine awake.

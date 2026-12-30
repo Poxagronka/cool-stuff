@@ -16,12 +16,13 @@ export class Camera {
     const hero = heroHeight(vh), wide = vw >= 760;
     // css px of one world unit, and where the origin of the world stands.
     // the cover and the title keep the bottom left, on a phone the bottom.
-    this.unit = wide ? Math.min(hero * 0.60, vw * 0.26) : Math.min(vw * 0.5, hero * 0.42);
-    const cx = wide ? Math.min(vw * 0.74, vw / 2 + 400) : vw * 0.47;
-    const cy = hero * (wide ? 0.66 : 0.50) - scroll;
+    this.unit = wide ? Math.min(hero * 0.58, vw * 0.265) : Math.min(vw * 0.51, hero * 0.42);
+    const cx = wide ? Math.min(vw * 0.71, vw / 2 + 400) : vw * 0.45;
+    const cy = hero * (wide ? 0.645 : 0.485) - scroll;
     const at = [0.12, 0, 0];
-    const el = 0.40 - 0.05 * this.tilt[1] + 0.25 * Math.min(1, scroll / hero);
-    const az = -0.12 + 0.09 * Math.sin(time * 0.05) + 0.1 * this.tilt[0];
+    // a slightly higher eye keeps the far edge of the swash above the breakers
+    const el = 0.465 - 0.035 * this.tilt[1] + 0.22 * Math.min(1, scroll / hero);
+    const az = -0.095 + 0.05 * Math.sin(time * 0.05) + 0.065 * this.tilt[0];
     this.eye = [at[0] + DIST * Math.cos(el) * Math.sin(az), DIST * Math.sin(el), DIST * Math.cos(el) * Math.cos(az)];
     this.view = lookAt(this.eye, at);
     const proj = perspective(2 * Math.atan(vh / (2 * DIST * this.unit)), vw / vh, 1, 8);
