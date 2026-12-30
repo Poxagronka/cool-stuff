@@ -11,7 +11,7 @@ import { BACK_FS, CLOUD_FS } from "./scene-sky-glsl.js";
 import { Lighting, lightSources } from "./scene-light.js";
 import { PARTICLES } from "./scene-moods.js";
 import { FIELD, geography, heroHeight, TITLE } from "./scene-coast.js";
-import { QUAD_VS, texture, vertexArray } from "./scene-gl.js";
+import { crowd, QUAD_VS, texture, vertexArray } from "./scene-gl.js";
 
 export const UNITS = {
   uMap: 0, uDepth: 1, uFog: 2, uNoise: 3, uField: 4, uCache: 5, uWorld: 6,
@@ -62,6 +62,7 @@ export class Painter {
       ...vertexArray(gl, [[0, branches, 4], [1, roots, 4, { divisor: 1 }], [2, forms, 4, { divisor: 1 }]]),
       count: fir.length / 4, tips: tips.length / 4,
     };
+    this.grove = mesh.trees.count;
     this.waves = sea.upload(gl);
     this.weather = new WeatherPass();
     this.queue = [];
@@ -210,20 +211,21 @@ export class Painter {
       }
     }
     if (depth === 2 || g?.flight < 1.2) return;
-    gl.uniform1i(this.use("fir", f).uDepthOnly, depth);
+    const u = this.use("fir", f), trees = Math.max(f.trees, crowd(gl, u.uGrove, this.grove, f.extra));
+    gl.uniform1i(u.uDepthOnly, depth);
     gl.bindVertexArray(this.fir.vao);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, this.fir.count, f.trees);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, this.fir.count, trees);
     if (depth) return;
     gl.depthMask(false);
-    gl.drawArraysInstanced(gl.POINTS, this.fir.count, Math.ceil(this.fir.tips * f.extra), f.trees);
+    gl.drawArraysInstanced(gl.POINTS, this.fir.count, crowd(gl, u.uCrowd, this.fir.tips, f.extra), trees);
     gl.depthMask(true);
   }
 
   points(name, cloud, f, share) {
     const { gl } = this;
-    this.use(name, f);
+    const u = this.use(name, f);
     gl.bindVertexArray(cloud.vao);
-    gl.drawArrays(gl.POINTS, 0, Math.floor(cloud.count * share));
+    gl.drawArrays(gl.POINTS, 0, crowd(gl, u.uCrowd, cloud.count, share));
   }
 
   /** the vapour that stops at the ground */
@@ -267,8 +269,8 @@ export class Painter {
       const sheets = [this.solid.pieces, this.water.pieces];
       scatter.on = f.near && !!f.push && drift(sheets, f.dt, f.push, scatter.scale);
       if (scatter.on) scatter.step(f.dt, f.push, {
-        rock: Math.floor(this.rock.count * f.share), sea: Math.floor(this.sea.count * f.share),
-        fir: f.trees * (this.fir.count / 3 + this.fir.tips),
+        rock: Math.ceil(this.rock.count * f.share * 1.07), sea: Math.ceil(this.sea.count * f.share * 1.07),
+        fir: Math.ceil(f.trees * 1.07 + 1) * (this.fir.count / 3 + this.fir.tips),
       });
       if (scatter.on) for (const s of sheets) s.parts = runs(s.tiles);
       if (f.near) scatter.prepareSmoke(f.dt, f.cam.vp);
@@ -348,7 +350,7 @@ export class Painter {
     const u = this.use("spray", f);
     gl.uniform1f(u.uMist, mist ? 1 : 0);
     gl.bindVertexArray(this.empty);
-    gl.drawArrays(gl.POINTS, 0, Math.ceil((mist ? PARTICLES.mist : PARTICLES.spray) * f.extra * weight));
+    gl.drawArrays(gl.POINTS, 0, crowd(gl, u.uCrowd, mist ? PARTICLES.mist : PARTICLES.spray, f.extra * weight));
   }
 
   vapour(f, fog) {

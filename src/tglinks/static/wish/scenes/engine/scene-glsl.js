@@ -69,6 +69,8 @@ float edgeWeight(vec2 p) { return smoothstep(0.0, 1.0, 1.9 - length(p - vec2(0.2
 `;
 export const SPRITE = `
 uniform float uUnit, uCoarse;
+uniform vec2 uCrowd; // where the crowd ends, and how many before that are on their way
+float part(int id) { return clamp((uCrowd.x - float(id)) / uCrowd.y, 0.0, 1.0); }
 void sprite(float size, inout float a) {
   float s = size * uCoarse * uUnit * 0.0035 * 3.6 / gl_Position.w;
   // below one pixel of the screen a point loses light and not size, or it would shimmer
@@ -232,6 +234,7 @@ void main() {
   sprite(aMeta.z * 2.55 * 0.89 * (1.0 - 0.2 * gas), a);
   vA = min(1.0, a) * smoothstep(0.0, 0.25, g);
   if (left > 0.0) landPoint(aPos, aMeta.y, left, lead, vA);
+  vA *= part(gl_VertexID);
 }`;
 
 export const POINT_FS = `${HEAD}
@@ -275,11 +278,11 @@ void main() {
   float a = (0.65 + 0.42 * uKey.w) * power * (1.0 - smoothstep(0.55, 1.0, age / life)) * step(0.5, abs(s.z) + abs(s.w)) * fade(s.xy);
   if (uMist > 0.5) {
     gl_PointSize = (0.05 + 0.11 * age) * uUnit * (0.7 + 0.6 * b.x) * 3.6 / gl_Position.w;
-    vA = min(0.125, a * 0.1) * uVeil;
+    vA = min(0.125, a * 0.1) * uVeil * part(gl_VertexID);
   } else {
     a *= 0.42 + 0.54 * electric(p);
     sprite(0.61 + 0.73 * b.x, a);
-    vA = min(1.0, a) * uVeil;
+    vA = min(1.0, a) * uVeil * part(gl_VertexID);
   }
 }`;
 

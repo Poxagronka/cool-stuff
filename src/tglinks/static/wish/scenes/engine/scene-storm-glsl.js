@@ -67,7 +67,7 @@ void smoulder() {
   } else p += vec3((a - 0.5) * 0.09 + 0.05 * uWind.x, 0.11 + 0.07 * c, 0.02) * t - vec3(0.0, 0.12 * t * t, 0.0);
   gl_Position = uVP * vec4(p, 1.0);
   gl_Position.z -= 0.0018 * gl_Position.w;
-  alpha *= room(gl_Position) * (smoke ? 0.15 : 0.8);
+  alpha *= part(gl_VertexID) * room(gl_Position) * (smoke ? 0.15 : 0.8);
   if (smoke) gl_PointSize = (0.026 + 0.05 * t) * uUnit * 3.6 / gl_Position.w;
   else sprite(0.62 + 0.5 * c, alpha);
   vChip = vec4(smoke ? 0.72 : 1.0, min(1.0, alpha), smoke ? 2.0 : 0.0, 0.0);
@@ -184,7 +184,7 @@ void main() {
   }
   gl_Position = uVP * vec4(p, 1.0);
   gl_Position.z -= 0.0018 * gl_Position.w;
-  alpha *= rise * (1.0 - smoothstep(0.36, 1.0, t / life)) * uStrength[slot] * room(gl_Position);
+  alpha *= part(gl_VertexID) * rise * (1.0 - smoothstep(0.36, 1.0, t / life)) * uStrength[slot] * room(gl_Position);
   if (shape == 1.0 || shape == 2.0) gl_PointSize = size * uUnit * 3.6 / gl_Position.w;
   else sprite(size, alpha);
   vChip = vec4(tone, min(1.0, alpha), shape, angle + 7.3 * t);

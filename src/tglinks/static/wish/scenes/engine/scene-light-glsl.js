@@ -62,7 +62,9 @@ uniform vec4 uHero;
 vec3 incoming() {
   ivec2 size = textureSize(uLit, 0);
   vec2 uv = gl_FragCoord.xy / (uHero.xy * uDpr);
-  if (uQuality < 0.5) return texture(uLit, uv).rgb;
+  float fine = smoothstep(0.47, 0.64, uQuality);
+  vec3 plain = fine < 1.0 ? texture(uLit, uv).rgb : vec3(0.0);
+  if (fine <= 0.0) return plain;
   vec2 q = uv * vec2(size) - 0.5;
   float z = clamp((gl_FragCoord.z - 0.49) * 2.0, 0.0, 1.0);
   vec3 light = vec3(0.0045, 0.0, 0.0);
@@ -77,7 +79,7 @@ vec3 incoming() {
     light += r.rgb * weight;
     sum += weight;
   }
-  return light / sum;
+  return mix(plain, light / sum, fine);
 }
 `;
 

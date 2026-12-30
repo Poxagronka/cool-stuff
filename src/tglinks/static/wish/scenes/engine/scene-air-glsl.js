@@ -79,10 +79,11 @@ export const BANKS = `
   vec2 tuft = nz(turned(vec3(apron.x * 0.53 - 1.72 * t,
     1.91 * ceiling(apron) + 0.08, 0.31 + t * 0.24)));
   vec2 vein = billow.gr;
-  if (uQuality >= 0.5) {
+  float fine = smoothstep(0.47, 0.64, uQuality);
+  if (fine > 0.0) {
     vec2 crosswind = mix(p, path, 0.32);
-    vein = nz(turned(vec3(1.63 * crosswind.x - 3.65 * t,
-      2.98 * ceiling(crosswind) + 0.24, 0.76 + 0.58 * t - 0.68 * crosswind.y)));
+    vein = mix(vein, nz(turned(vec3(1.63 * crosswind.x - 3.65 * t,
+      2.98 * ceiling(crosswind) + 0.24, 0.76 + 0.58 * t - 0.68 * crosswind.y))), fine);
   }
   float grit = grain(gl_FragCoord.xy) - 0.5;
   float n = 0.58 * billow.r + 0.19 * vein.r + 0.23 * tuft.g;

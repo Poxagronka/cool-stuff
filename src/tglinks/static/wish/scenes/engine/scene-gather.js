@@ -6,7 +6,7 @@ import { SOURCES } from "./scene-draw.js";
 import { createWeather, weatherPrograms } from "./scene-weather.js";
 import { Sea } from "./scene-ocean.js";
 import { SCATTER } from "./scene-scatter.js";
-import { FrameCost, noiseData, pause, programs } from "./scene-gl.js";
+import { noiseData, pause, programs } from "./scene-gl.js";
 import { upload, warm } from "./scene-upload.js";
 
 export const STRIKE = 1.94; // the last grains land, the first lightning strikes
@@ -220,7 +220,6 @@ export async function raise(scene) {
     [paint] = await Promise.all([uploading, !reduced && scene.storm.prime(scene.cam, scene.time)]);
     check();
     gather?.aim(scene.mesh);
-    if (!reduced) scene.cost = new FrameCost(gl, true);
     scene.activate(paint);
   } catch (err) {
     worker?.terminate();
