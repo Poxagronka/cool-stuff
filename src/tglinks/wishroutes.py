@@ -213,6 +213,8 @@ async def publish_list(list_id: Id, request: Request) -> Response:
     if on not in ("0", "1"):
         raise HTTPException(status_code=400, detail="Say whether to open or close the list.")
     wishes.set_public(request.app.state.conn, row["owner"], list_id, on == "1")
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"public": on == "1"})
     return RedirectResponse(f"/w/{row['token']}", status_code=303)
 
 
