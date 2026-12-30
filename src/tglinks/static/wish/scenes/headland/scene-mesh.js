@@ -7,14 +7,15 @@ import { boulders } from "./scene-strand.js";
 import { forest } from "./scene-forest.js";
 import { pause } from "./scene-gl.js";
 
-const [EX, , EZ] = EYE, HEAD = Math.atan2(EX, EZ - 0.14), WIDTH = 0.88, NEXT = 0.2, Q = -0.5;
+const [EX, , EZ] = EYE, HEAD = Math.atan2(EX, EZ - 0.14), WIDTH = 0.8, SIDE = 0.2, NEXT = 0.2, Q = -0.5;
 
 /** how far the land goes in a direction, counted from straight ahead to the right */
 const reach = (a) => Math.min((EZ + 1.27) / Math.cos(a), a > 0 ? (1.8 - EX) / Math.sin(a) : a < 0 ? (EX + 1.5) / Math.sin(-a) : 9);
 
-/** the slab is a fan before the viewer: s is the direction, t goes from the far end to the near one. it is fine where it is close */
+/** the slab is a fan before the viewer: s is the direction, t goes from the far end to the near one. it is fine where it is close,
+    and turned to the side where a wide page shows more */
 function place(s, t) {
-  const a = s * WIDTH - HEAD, u = (1 - t) / 2, d = (NEXT ** Q + (reach(a) ** Q - NEXT ** Q) * u) ** (1 / Q);
+  const a = s * WIDTH + SIDE - HEAD, u = (1 - t) / 2, d = (NEXT ** Q + (reach(a) ** Q - NEXT ** Q) * u) ** (1 / Q);
   return [EX + d * Math.sin(a), EZ - d * Math.cos(a)];
 }
 
@@ -158,7 +159,7 @@ class Points {
 
 const inside = (x, z) => {
   const a = Math.atan2(x - EX, EZ - z), d = Math.hypot(x - EX, z - EZ);
-  return Math.abs(a + HEAD) < WIDTH && d > NEXT && d < reach(a);
+  return Math.abs(a + HEAD - SIDE) < WIDTH && d > NEXT && d < reach(a);
 };
 // a place far away needs fewer points for the same tone
 const close = (x, z) => 1 / (0.1 + (x - EX) ** 2 + (z - EZ) ** 2) ** 0.8;
