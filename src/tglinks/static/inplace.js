@@ -104,6 +104,13 @@ export function start(say = alert, tell = aloud()) {
     run(form, () => ask(form.action, { method: "POST", body }));
   });
 
+  // the focus moves on to the next card, and a held enter would take that one too
+  document.addEventListener("keydown", event => {
+    if (event.repeat && event.key === "Enter" && event.target.closest("[data-swap]")) {
+      event.preventDefault();
+    }
+  });
+
   const input = document.createElement("input");
   input.type = "file";
   input.accept = "image/*";
