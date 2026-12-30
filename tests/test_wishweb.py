@@ -135,6 +135,7 @@ cycle.run(true, set); pass(3600);
 console.log(JSON.stringify({ start, sets, waiting, end: cycle.air() }));
 """
 FOG = {"calm": (20, 85), "windy": (10, 40), "rain": (30, 65), "storm": (30, 50), "snow": (25, 60)}
+WIND = {"calm": (0, .4), "windy": (.5, 1), "rain": (.15, .9), "storm": (1, 1), "snow": (0, .7)}
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="no node here")
@@ -150,14 +151,17 @@ def test_the_day_goes_round_in_order_and_the_weather_is_random(tmp_path):
         start, sets = out["start"], out["sets"]
         starts.add(start["light"])
         assert start["weather"] == "storm" and out["waiting"] == 0
-        assert not [at for at, _ in sets if 1500 < at < 2118]
+        assert not [at for at, _ in sets if 1500 < at < 2107]
 
         # each line sets its own and nothing else, and says how long the change takes
         lights = [(at, look) for at, look in sets if "light" in look]
-        skies = [(at, look) for at, look in sets if "light" not in look]
+        skies = [(at, look) for at, look in sets if "weather" in look]
+        gusts = [(at, look) for at, look in sets if "light" not in look and "weather" not in look]
         assert all(set(look) == {"light", "seconds"} for _, look in lights)
-        assert all(set(look) == {"weather", "fog", "seconds"} for _, look in skies)
-        assert all(look["seconds"] == 8 for _, look in sets)
+        assert all(set(look) == {"weather", "fog", "wind", "seconds"} for _, look in skies)
+        assert all(set(look) == {"wind", "seconds"} for _, look in gusts)
+        assert all(look["seconds"] == (5 if set(look) == {"wind", "seconds"} else 8)
+                   for _, look in sets)
 
         seen = [start["light"], *(look["light"] for _, look in lights)]
         first = day.index(start["light"])
@@ -170,7 +174,24 @@ def test_the_day_goes_round_in_order_and_the_weather_is_random(tmp_path):
             assert low <= look["fog"] <= high and isinstance(look["fog"], int)
         early = [at for at, _ in skies if at <= 1500]
         assert all(17.9 < b - a < 32.1 for a, b in pairwise([0, *early]))
-        assert out["end"] == {"light": seen[-1], "weather": names[-1], "fog": weathers[-1]["fog"]}
+
+        # the wind stays in the range of its weather and moves by a quarter of it or more
+        now, last, pauses = start, 0, []
+        for at, look in sets:
+            if "light" in look:
+                continue
+            fresh = {**now, **look}
+            low, high = WIND[fresh["weather"]]
+            assert low - 1e-9 <= fresh["wind"] <= high + 1e-9
+            if "weather" not in look:
+                assert now["weather"] != "storm"
+                assert abs(fresh["wind"] - now["wind"]) >= (high - low) / 4 - 1e-9
+                pauses += [at - last] if at <= 1500 else []
+            now, last = fresh, at
+        assert len(gusts) > 100 and all(6.9 < pause < 13.1 for pause in pauses)
+        assert start["wind"] == 1
+        assert out["end"] == {"light": seen[-1], "weather": names[-1],
+                              "fog": weathers[-1]["fog"], "wind": now["wind"]}
     assert len(starts) > 2
 
 
@@ -184,7 +205,7 @@ const look = (coast, more) =>
 async function play(first, at, {
   release = () => turns(5), broken = "", lost = "", awake = true, fails = false,
 } = {}) {
-  const log = [], settled = [];
+  const log = [], settled = [], winds = [];
   let alive = 0, most = 0, running = false;
   const clocks = [];
   const say = what => {
@@ -198,11 +219,12 @@ async function play(first, at, {
     async load(coast) { say(`load ${coast}`); await turns(5); return coast === lost ? null : coast; },
     awake: () => awake, patience: 20,
     cycle: {
-      air: () => ({ light: "moon", weather: "storm", fog: 40 }), run(on) { running = on; },
+      air: () => ({ light: "moon", weather: "storm", fog: 40, wind: 1 }), run(on) { running = on; },
     },
     settle: (coast, scene) => settled.push([coast, !!scene]),
     // like the engine: the promise can be released and destroyed too, and then gives null
-    build(coast, { from, light }) {
+    build(coast, { from, light, wind }) {
+      winds.push(wind);
       let gone = false;
       most = Math.max(most, ++alive);
       const ends = {
@@ -223,7 +245,8 @@ async function play(first, at, {
       const made = turns(5).then(() => {
         if (coast === broken) ends.destroy();
         return gone ? null :
-          { ...ends, set: air => log.push(`set ${coast} ${air.light} ${air.weather}`) };
+          { ...ends, set: air => log.push(
+            `set ${coast} ${air.light} ${air.weather}${air.wind === null ? "" : " wind"}`) };
       });
       say(`build ${coast} ${light}${from ? ` from ${from}` : ""}`);
       // pressed when the promise is already in the hands of the stage
@@ -234,7 +257,7 @@ async function play(first, at, {
   await stage.set(first);
   say("ready");
   await new Promise(go => setTimeout(go, 60));
-  return { log, settled, clocks, alive, most, running, scene: !!stage.scene };
+  return { log, settled, winds, clocks, alive, most, running, scene: !!stage.scene };
 }
 const cove = look("cove"), head = look("headland"), auto = look("headland", { auto: true });
 const night = look("headland", { light: "night" }), wild = look("cove", { auto: true });
@@ -295,6 +318,8 @@ def test_one_scene_lives_at_a_time_and_the_last_coast_wins(tmp_path):
     for name in bare:
         assert out[name]["alive"] == 0 and not out[name]["scene"]
         assert out[name]["settled"][-1] == ["headland", False]
+    # custom leaves the wind to the weather, and dynamic brings its own
+    assert out["one"]["winds"] == [None, None] and out["dynamic"]["winds"] == [None, 1]
     # the clock of the dynamic backdrop needs a living scene
     assert out["dynamic"]["running"] and not out["broken"]["running"]
     # on the same coast the living scene is told, and custom stops the clock

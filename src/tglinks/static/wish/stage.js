@@ -13,7 +13,9 @@ async function attempt(step) {
 export function createStage({ load, build, settle, awake, cycle, patience = 1500 }) {
   let wanted, shown, scene = null, busy = false;
   let coast, making = null, leaving = null; // the coast on its way, and its end if it got one
-  const airOf = ({ auto, light, weather, fog }) => auto ? cycle.air() : { light, weather, fog };
+  // no wind of its own means the one that belongs to the weather
+  const airOf = ({ auto, light, weather, fog }) =>
+    auto ? cycle.air() : { light, weather, fog, wind: null };
   const clock = () => cycle.run(!!wanted?.auto && awake() && !!scene, air => scene.set(air));
 
   /** It falls to dust and is destroyed. What the next scene starts from comes back. */

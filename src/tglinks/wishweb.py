@@ -151,7 +151,7 @@ def _auto(on: bool) -> str:
                  ' aria-describedby="wish-auto-note"' + (" checked" if on else ""))
         + choice("false", "Custom", "" if on else " checked")
         + '</div></fieldset><p class="wish-auto-note" id="wish-auto-note">'
-        "<span>Day turns to night, the weather is a surprise.</span>"
+        "<span>Day turns to night, the weather and the wind are a surprise.</span>"
         '<span class="wish-calm">Each visit has its own hour. Nothing moves, because this device '
         "asks for less motion.</span></p>"
     )

@@ -93,8 +93,9 @@ its `note_path` on, or the page gets a second note.
 **R15.** The owner sets the backdrop: the coast, the time of day, the weather
 and the fog, kept as one json in `wishlist.backdrop`. By default it is dynamic
 (`auto`): `cycle.js` takes the light round the day in one order from a random
-hour, and picks the weather with its fog at random after a first storm. The
-stored ones wait for Custom. Settings without `auto` are older than it and are
+hour, and picks the weather with its fog at random after a first storm. The wind
+changes inside the range of the weather, and a storm keeps all of it. Custom
+sends `wind: null`, the wind that belongs to the weather. The stored ones wait for Custom. Settings without `auto` are older than it and are
 read as Custom. `wishes.SCENE` is the only list of the choices: the panel is
 drawn from it, the route refuses what is not in it, and the script reads them
 off the panel. The coast is also a folder, `static/wish/scenes/<coast>/`, with
