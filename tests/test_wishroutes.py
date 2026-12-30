@@ -206,6 +206,33 @@ async def test_a_card_is_copied_and_a_hidden_one_is_not(conn):
 
 
 @scenario
+async def test_a_new_list_from_the_save_menu_holds_the_card(conn):
+    owner, guest = browser(conn, "Darina"), browser()
+    body = {"name": "Birthday", "url": CARD}
+    assert (await guest.post("/api/wishlists", json=body)).status_code == 401
+    made = await owner.post("/api/wishlists", json=body)
+    assert made.status_code == 200
+    one = made.json()
+    assert (one["name"], one["public"], one["count"], one["has"]) == ("Birthday", False, 1, True)
+    assert (await owner.get("/api/wishlists", params={"url": CARD})).json() == [one]
+    item, = (await owner.get(f"/w/{one['token']}/state")).json()["items"]
+    assert (item["status"], item["title"]) == ("ready", "Beta Jacket")
+    assert started == []
+    assert (await guest.get(f"/w/{one['token']}")).status_code == 404
+
+
+@scenario
+async def test_a_refused_list_from_the_save_menu_leaves_nothing(conn):
+    owner = browser(conn, "Darina")
+    await new_list(owner)
+    for body in ({"name": "birthday", "url": CARD}, {"name": " ", "url": CARD},
+                 {"name": "Shoes", "url": "javascript:alert(1)"}, {"name": "Shoes"}):
+        assert (await owner.post("/api/wishlists", json=body)).status_code == 400
+    listed, = (await owner.get("/api/wishlists")).json()
+    assert (listed["name"], listed["count"]) == ("Birthday", 0)
+
+
+@scenario
 async def test_looking_at_a_list_starts_what_a_restart_dropped(conn):
     owner = browser(conn, "Darina")
     token, list_id = await new_list(owner)

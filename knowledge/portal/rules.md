@@ -351,4 +351,6 @@ shared board or a cover. The pin row stays, so unhiding brings the card back.
 A url that has no visible card cannot be pinned at all. Every board mutation
 names the owner inside the sql (`WHERE id = ? AND owner = ?`): the board id is
 whatever the browser sent, and the menu that draws only your own boards is not
-the check.
+the check. The save menu always shows two sections, Boards and Wishlists, and
+creates a new list in both. The wishlists section was once hidden from a member
+without a wishlist, and nobody found the feature.

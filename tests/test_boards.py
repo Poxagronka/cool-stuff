@@ -255,7 +255,14 @@ def test_the_page_links_to_the_viewers_boards():
     assert 'href="/u/Darina%20K"' in page
     assert 'data-save="${esc(it.url)}"' in page
     # a wishlist holding the link is a way to it, never a toggle that takes it off
-    assert '"/api/wishlists?"' in page and "/remove" not in page
+    assert '"/api/wishlists"' in page and "/remove" not in page
+    # both sections of the save menu are always there, each with its own input
+    menu = page[page.index('id="pop"'):page.index('id="psay"')]
+    boards_part, wishes_part = menu.split('<div class="plists">')[1:]
+    assert ">Boards<" in boards_part and 'id="pnew"' in boards_part
+    assert ">Wishlists<" in wishes_part and 'id="wnew"' in wishes_part
+    assert "hidden" not in boards_part + wishes_part.split('<div class="psay"')[0]
+    assert menu.count(f'maxlength="{boards.NAME_MAX}"') == 2
 
 
 def test_publishing_again_mints_a_new_link(conn):
