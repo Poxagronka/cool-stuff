@@ -30,14 +30,14 @@ function imprint(field, x, z, rx, rz, c, s, wood) {
   }
 }
 
-export async function strandline({ seed, shore, sun }, look, solid, rock, fine, rest) {
+export async function strandline({ seed, shore, sun }, look, solid, rock, roots, fine, rest) {
   const field = new Uint8Array(FIELD.pixels ** 2 * 4);
   const rnd = rngOf(seed + "/scree"), offset = (v) => (rnd() * 2 - 1) * v;
   const { pos, index } = solid, { beach } = shore;
   const shade = [], start = pos.length, chips = rngOf(seed + "/quartz");
-  function stone(x, reach, r, timber = false) {
-    const z = strand(shore, x) - reach, y = look(x, z, 0);
-    if (y < -0.034 || y > 0.145 || y > 0.28 * reach + r) return;
+  function stone(x, reach, r, timber = false, up) {
+    const z = up ?? strand(shore, x) - reach, y = look(x, z, 0) - (up == null ? 0 : 0.2 * r);
+    if (up == null && (y < -0.034 || y > 0.145 || y > 0.28 * reach + r)) return;
     const a = timber ? Math.atan(2.86 * (x - beach.x) - beach.slope) + offset(0.33) : offset(1.6);
     const c = Math.cos(a), s = Math.sin(a);
     const rx = r, rz = timber ? 0.075 * r : (0.78 + offset(0.23)) * r;
@@ -113,6 +113,11 @@ export async function strandline({ seed, shore, sun }, look, solid, rock, fine, 
     stone(x, 0.321 + offset(0.014), 0.043 + offset(0.012), true);
     for (let i = 0; i < 6; i++) stone(x + offset(0.065), 0.32 + offset(0.026), 0.004 + rnd() * 0.005);
   }
+  // rocks lie against the stem of the windward fir
+  await rest();
+  const [x, , z, h] = roots;
+  for (const [dx, dz, r] of [[-0.11, 0.07, 0.085], [0.04, 0.12, 0.105], [0.16, 0.06, 0.07], [-0.19, 0.01, 0.045], [-0.04, 0.16, 0.04]])
+    stone(x + dx * h, 0, r * h, false, z + dz * h);
   solid.relief = new Uint8Array(pos.length);
   solid.relief.set(shade, start);
   return field;

@@ -4,9 +4,10 @@
 import { COAST, SHAPE, SHORE } from "./scene-coast.js";
 import { RELIEF } from "./scene-moods.js";
 import { POINT_LIGHT, RECEIVE, SKYLIGHT } from "./scene-light-glsl.js";
-import { LIGHT, SCARS, TRACES } from "./scene-weather-glsl.js";
+import { LIGHT, SCARS } from "./scene-weather-glsl.js";
 import { GRAINS, SHARDS } from "./scene-landing-glsl.js";
 import { DUST, FLY } from "./scene-scatter.js";
+import { TRAVEL } from "./scene-ocean-glsl.js";
 
 // the start of every shader, with plain white noise per pixel: an ordered
 // pattern shows as ripples once the fog buffer is scaled up.
@@ -172,7 +173,7 @@ void main() {
     v = mix(v, 0.12 + 0.66 * uLift + 0.62 * light + 0.19 * facing * uKey.w, uFall.z * cap);
   }
   float heat;
-  v = weathering(v, vPos, n, vHem == 0.0 ? b : 0.0, vHem < -0.5 && vHem > -1.5 ? 1.0 : 0.0, heat);
+  v = weathering(v, vPos, n, vHem == 0.0 ? b : 0.0, vHem < -0.5 && (vHem > -1.5 || abs(vHem + 2.25) < 0.1) ? 1.0 : 0.0, heat);
   float reflection = ray.b * (0.31 + 0.54 * b) * (0.42 + 0.58 * light);
   v = expose(v + reflection, heat + ray.g * (0.79 + 0.52 * v));
   v = mix(v, 0.03, step(0.001, vHem));
@@ -233,78 +234,6 @@ void main() {
   if (left > 0.0) landPoint(aPos, aMeta.y, left, lead, vA);
 }`;
 
-export const FIR_VS = `${HEAD}${VIEW}${SPRITE}${AIR}${TRACES}${FLY}${SHARDS}
-uniform bool uDepthOnly;
-uniform ivec2 uTwigs;
-uniform vec2 uCuts;
-layout(location = 0) in vec4 aTwig;
-layout(location = 1) in vec4 aRoot;
-layout(location = 2) in vec4 aForm;
-out vec3 vTree, vNeedle;
-void main() {
-  float h = aRoot.w, t = aTwig.y;
-  vec2 r = mat2(aForm.x, aForm.y, -aForm.y, aForm.x) * aTwig.xz;
-  float phase = 4.7 * uTime - 9.0 * aRoot.x + 3.1 * aRoot.z + 2.0 * aForm.w;
-  float bow = h * (0.046 + uWind.x * (0.129 + 0.045 * sin(phase) + 0.024 * sin(1.71 * phase)));
-  vec3 p = aRoot.xyz + vec3(r.x + t * (aForm.z + t * bow), t * h, r.y - 0.32 * t * t * bow);
-  float heat = 0.0;
-  for (int i = 0; i < 2; i++) {
-    if (float(gl_InstanceID) != uCuts[i]) continue;
-    float age = uTrace[i].w;
-    float open = smoothstep(0.12, 0.73, age) * (1.0 - smoothstep(4.0, 5.61, age));
-    float right = aTwig.w < 0.0 ? step(0.00001, aTwig.x) : step(2.0, aTwig.w);
-    float hinge = h * max(0.0, t - 0.38) * open * smoothstep(0.0, 0.42, uStrength[i]);
-    p.x += mix(-0.021, 0.62, right) * hinge;
-    p.y -= 0.34 * right * hinge;
-    p.z += 0.13 * right * hinge;
-    float scar = smoothstep(0.29, 0.8, t) * (0.36 + 0.77 * max(0.0, 1.0 - length(r) * 13.0 / h));
-    heat = scar * smoothstep(0.0, 0.142, age) * (1.0 - smoothstep(0.25, 5.56, age)) * uStrength[i];
-  }
-  float g = edgeWeight(aRoot.xz);
-  p.y = p.y * g - (1.0 - g) * 0.5;
-  float gas;
-  int tree = gl_InstanceID * uTwigs.y;
-  if (aTwig.w < 0.0) p += fly(tree + gl_VertexID - 2 * uTwigs.x, gas);
-  else p += burst(tree + gl_VertexID / 3, p, gas);
-  gl_Position = uVP * vec4(p, 1.0);
-  if (uFlight >= 0.0) {
-    float b = grain(vec2(float(gl_InstanceID), float(gl_VertexID / 3)));
-    assemble(p, aRoot.xyz + vec3(0.0, 0.53 * h, 0.0), b, 1.54 + 0.18 * aForm.w + 0.20 * b - uFlight, gas);
-  }
-  float cover = fade(aRoot.xz);
-  vNeedle = vec3(r.x * 10.0 / h, 0.44, 0.59 + r.y * 3.0 / h);
-  if (uDepthOnly) { vTree = vec3(0.0, cover, 0.0); return; }
-  float side = clamp(0.45 + 4.7 * dot(r, uKey.xz) / h, 0.0, 1.0);
-  float light = (0.42 + 0.58 * aForm.w) * (0.26 + 0.74 * t) * (0.31 + 0.69 * side);
-  light *= uKey.w;
-  float mist = uLayer.z * (1.0 - smoothstep(-0.67, -0.04, p.z));
-  float needle = mod(aTwig.w, 2.0);
-  if (aTwig.w < 0.0) {
-    gl_Position.z -= 0.00055 * gl_Position.w;
-    float a = (light * 0.61 + 0.15 * uLight.w + 0.45 * heat) * g;
-    a *= (1.0 - 0.5 * gas) * cover;
-    sprite((0.69 + 0.28 * t) * (1.0 - 0.2 * gas), a);
-    vTree = vec3(1.0, min(0.91, a), heat);
-  } else {
-    gl_PointSize = 1.0;
-    float tone = 0.013 + (0.13 + 0.18 * needle) * light + 0.12 * uKey.w * mist;
-    tone += uFall.z * smoothstep(0.09, 0.71, needle) * (0.095 + 0.53 * uLift + 0.52 * uKey.w);
-    vTree = vec3(tone + 0.1 * gas, cover, heat);
-  }
-}`;
-
-export const FIR_FS = `${HEAD}${RECEIVE}
-uniform bool uDepthOnly;
-in vec3 vTree, vNeedle;
-out vec4 o;
-void main() {
-  if (vTree.y < 0.004) discard;
-  if (uDepthOnly) { o = vec4(normalize(vNeedle) * 0.5 + 0.5, 0.1); return; }
-  vec3 ray = incoming();
-  float v = vTree.x * mix(0.49, 1.0, ray.r) + ray.g * 0.88 + ray.b + vTree.z;
-  o = vec4(vec3(min(1.0, v)), 1.0) * vTree.y;
-}`;
-
 export const POINT_FS = `${HEAD}
 in float vA;
 out vec4 o;
@@ -312,7 +241,7 @@ void main() { o = vec4(vA); }`;
 
 // water thrown up where a wave meets the rock. every drop is a real shot: a
 // speed at the start, then only gravity, and it is gone when it falls back.
-export const SPRAY_VS = `${HEAD}${VIEW}${SPRITE}${AIR}
+export const SPRAY_VS = `${HEAD}${VIEW}${SPRITE}${AIR}${TRAVEL}
 uniform vec4 uSpot[48];
 uniform float uMist;
 out float vA;
@@ -321,10 +250,9 @@ void main() {
   float i = float(gl_VertexID), kind = mod(i, 48.0);
   vec4 s = uSpot[int(kind)];
   vec3 b = vec3(h(i), h(i + 311.7), h(i + 743.1));
-  // the same beat as the surf, and every beat has its own strength
-  float along = nz(vec3(s.x * 0.6, 0.2, s.y * 0.6 + uTime * 0.01)).r;
-  float beat = (uTime * 2.1 + along * 9.0) / 6.2832 - 0.25 - b.x * 0.10;
-  float age = fract(beat) / (2.1 / 6.2832), power = h(floor(beat) * 7.3 + kind);
+  // a drop flies when the crest of the swell gets to its rock, and every crest has its own strength
+  float beat = (seaClock() - seaCoast(s.xy).x) / uSeaTide.x - b.x * 0.09;
+  float age = fract(beat) * uSeaTide.x, power = h(floor(beat) * 7.3 + kind);
   power = (0.25 + 0.75 * power * power) * (uSea.z + 0.85 * uSquall.x);
   // drops of the big wave leave when it arrives, 1.75 s after it set out
   float hit = uSquall.y - 1.75 - 0.35 * b.x;

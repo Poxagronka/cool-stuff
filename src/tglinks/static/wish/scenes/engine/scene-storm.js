@@ -22,10 +22,15 @@ export class Storm {
     this.wind = windAt(40);
     this.controls(mood);
     this.lastTravel = this.wind[1];
-    this.cuts = new Float32Array([-1, -1]);
+    // the split firs stand until the storm is over: tree, seconds, how split, strength
+    this.cuts = new Float32Array(16).fill(-1);
+    this.stumps = [];
+    this.mend = 1;
+    this.smoke = [0, 0, 0, -1]; // the wound of one of them and its age
     this.arc = null;
     if (reduced) return;
     this.targets = new Targets(mesh, land, sea);
+    this.targets.stumps = this.stumps;
     this.model = new Discharge();
     this.number = 0;
     this.previous = -1;
@@ -64,7 +69,7 @@ export class Storm {
   uniforms() {
     return {
       uFlash: this.light, uImpact: this.impact, uWind: this.wind, uRain: this.rain,
-      uMotion: this.motion, uTrace: this.traces, uKinds: this.kinds, uCuts: this.cuts, uStrength: this.strength,
+      uMotion: this.motion, uTrace: this.traces, uKinds: this.kinds, uCuts: this.cuts, uStrength: this.strength, uSmoke: this.smoke,
     };
   }
 
@@ -160,6 +165,8 @@ export class Storm {
     this.due = 3.06 + Math.random() * 3.83;
     this.strength[this.number % 2] = power;
     this.events[this.number++ % 2] = { target, age: -LEADER };
+    const tree = target.kind === FIR ? target.i / 4 : -1;
+    if (tree >= 0 && !this.stumps.some(s => s.tree === tree)) this.stumps.push({ tree, age: -LEADER, power });
   }
 
   step(dt, squall, cam, count, time, ready) {
@@ -177,14 +184,26 @@ export class Storm {
       e.age += dt;
       if (e.age > 5.65) {
         this.events[i] = null;
-        this.kinds[i] = this.cuts[i] = -1;
+        this.kinds[i] = -1;
         continue;
       }
       const point = this.targets.point(e.target, time, speed);
       this.traces.set(point, 4 * i);
       this.traces[4 * i + 3] = e.age;
       this.kinds[i] = e.age < 0 ? -1 : e.target.kind;
-      this.cuts[i] = this.kinds[i] === FIR ? e.target.i / 4 : -1;
+    }
+    // in another weather they melt into the mist and come out of it whole
+    this.mend = Math.min(1, Math.max(0, this.mend + (this.requested ? dt : -dt) / 3));
+    if (!this.mend) this.stumps.length = 0;
+    this.cuts.fill(-1);
+    this.stumps.forEach((s, i) => this.cuts.set([s.tree, s.age += dt, this.mend, s.power], 4 * i));
+    // one wound smokes at a time, to its end
+    if (this.smoke[3] >= 0 && this.mend) this.smoke[3] += dt;
+    if (this.smoke[3] > 15 || !this.mend) this.smoke[3] = -1;
+    const fresh = this.stumps.at(-1);
+    if (this.smoke[3] < 0 && fresh?.age > 0 && fresh.age < 1) {
+      const { roots, forms } = this.targets.trees, k = 4 * fresh.tree, h = roots[k + 3];
+      this.smoke = [roots[k] + 0.44 * forms[k + 2], roots[k + 1] + 0.44 * h, roots[k + 2] + 0.05 * h, fresh.age];
     }
     if (this.arc && this.age >= 1.02) {
       this.arc = null;
@@ -217,11 +236,9 @@ export class Storm {
     }
   }
 
-  // a quality change must not remove a tree while it is still glowing
+  // a quality change must not remove a split tree
   retain(count) {
-    for (const e of this.events) {
-      if (e?.target.kind === FIR) count = Math.max(count, 1 + e.target.i / 4);
-    }
+    for (const { tree } of this.stumps) count = Math.max(count, 1 + tree);
     return count;
   }
 }

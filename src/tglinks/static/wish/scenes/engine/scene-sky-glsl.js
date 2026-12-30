@@ -1,5 +1,6 @@
 import { HEAD, AIR } from "./scene-glsl.js";
 import { SHADOW } from "./scene-rays-glsl.js";
+import { BANKS, RANGE } from "./scene-air-glsl.js";
 import { SKY } from "./scene-coast.js";
 
 const FBM = `
@@ -63,7 +64,7 @@ void main() {
   vec2 d = p - vec2(uStir.x * uAspect, uStir.y);
   float push = uStir.z * exp(-dot(d, d) * 22.0);
   p -= d * push * 0.7;
-  vec3 q = vec3(p.x * 0.17 + uTime * 0.0035, p.y * 0.30 - uScroll * 0.05, uTime * 0.0045);
+  vec3 q = vec3(p.x * 0.17 + mix(uTime, uCloud.y, 0.7) * 0.0035, p.y * 0.30 - uScroll * 0.05, uTime * 0.0045);
   q = turned(q);
   float n = fbm(q + (nz(q * 0.6).g - 0.5) * 0.2);
   float h = 1.0 - smoothstep(0.0, 0.62, vUv.y);
@@ -76,6 +77,7 @@ void main() {
 // shadow on the fast low streaks, leaving apertures for the disc.
 export const CLOUD_FS = `${HEAD}${AIR}${FBM}${SKY}${SHADOW}
 uniform mat4 uVP;
+${RANGE}
 uniform vec2 uRes;
 uniform float uVeil;
 out vec4 o;
@@ -85,31 +87,8 @@ vec2 project(vec3 p) {
 }
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes, p = stage(uv);
-  float mask = skyMask(p);
-  if (mask <= 0.0) discard;
-  float t = uCloud.y * 0.019, shear = uCloud.z;
-  float h = ceiling(p), cover = uCloud.x;
-  vec2 wind = nz(turned(vec3(p.x * 0.26 - t * 0.69, h * 0.53, 0.3 + t * 0.17)));
-  float base = h + 0.17 * (wind.g - 0.5);
-  vec3 q = vec3(p.x * 0.37 - t, h * (0.88 + shear * 0.59), t * 0.13);
-  q.y += 0.19 * wind.r + 0.087 * shear * wind.g;
-  q = turned(q);
-  float grit = grain(gl_FragCoord.xy) - 0.5;
-  vec2 vein = nz(q * vec3(2.07, 2.68, 1.7) + 0.24);
-  float fleck = nz(q * vec3(6.7, 7.3, 5.2) + 0.073 * vein.g).r;
-  float n = 0.62 * nz(q).r + 0.25 * vein.r + 0.13 * fleck;
-  float edge = nz(q + turned(vec3(uKey.xy * 0.062, 0.03))).r;
-  float mass = n * 0.73 + wind.r * 0.27 + 0.21 * uSquall.x - 0.14 * uSquall.z;
-  float bank = smoothstep(0.63, 1.1, base + 0.37 * (mass - 0.5));
-  float solid = smoothstep(0.64, 0.96, mass + 0.57 * cover + 0.052 * grit - 0.25 * (1.0 - bank * mask));
-  float lid = mix(solid, 1.0, smoothstep(0.86, 0.98, cover)) * bank;
-  vec3 low = turned(vec3(p.x * 0.43 - 1.39 * t, 1.83 * h + 0.19 * wind.g, 0.31 + t * 0.24));
-  float scud = 0.68 * nz(low).r + 0.21 * nz(low * 2.31).g + 0.11 * fleck;
-  float curl = 1.0 - smoothstep(0.025, 0.19, abs(base - 0.65) + 0.094 * (0.5 - scud));
-  float streak = curl * smoothstep(0.33, 0.77, scud + 0.19 * (cover - 0.5) - 0.21 * (1.0 - curl * mask));
-  float a = lid + (1.0 - lid) * streak * (0.11 + 0.56 * cover);
-  float lit = clamp(0.53 + 1.29 * (n - edge) + 0.13 * grit + 0.27 * (wind.g - 0.5), 0.0, 1.0);
-  float v = (0.115 + 0.66 * lit) * uExposure * (0.53 + 0.55 * bank);
+${BANKS}
+  float v = (0.115 + 0.66 * lit) * uExposure * (0.53 + 0.55 * bank + 0.19 * front);
   v += uSky.y * (0.28 + 0.45 * lit) * exp(-4.2 * abs(h - 0.72));
   float sun = uLight.x + uLight.y;
   if (uSky.w + sun > 0.0) {
@@ -154,6 +133,6 @@ void main() {
     v = mix(v * (1.0 - 0.47 * shade * uFlash.w), 0.98, source * glow);
     a += (1.0 - a) * glow;
   }
-  a *= mask * uVeil * (1.0 - 0.76 * uSquall.z);
+  a *= mask * clear * layers.y * uVeil * (1.0 - 0.76 * uSquall.z);
   o = vec4(vec3(min(1.0, v)), 1.0) * a;
 }`;

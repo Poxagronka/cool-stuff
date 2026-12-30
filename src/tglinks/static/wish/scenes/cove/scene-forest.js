@@ -11,8 +11,10 @@ function fir(fine) {
     const edge = [];
     for (let k = 0; k < sides; k++) {
       const a = k * Math.PI / 3 + j * 2.67;
-      const r = (0.32 + t * 0.87) * (1 + 0.17 * Math.cos(3 * a + j));
-      const p = [Math.cos(a) * r, foot - 0.046 * Math.sin(2 * a + j), Math.sin(a) * r, 0.18 + 0.16 * t];
+      // the lowest tiers are ragged and draw in to the stem, which goes on into the ground
+      const low = Math.max(0, j - rings + 3), up = k % 2 ? 0.034 * low : -0.012 * low;
+      const r = (0.32 + t * 0.87) * (1 + 0.17 * Math.cos(3 * a + j)) * (1 - 0.23 * low) * (k % 2 ? 1 - 0.13 * low : 1);
+      const p = [Math.cos(a) * r, foot - 0.046 * Math.sin(2 * a + j) + up, Math.sin(a) * r, 0.18 + 0.16 * t];
       edge.push(p);
       if (k === j % sides || (j % 2 && k === (j + 3) % sides)) tips.push(...p.slice(0, 3), -1);
     }
@@ -23,8 +25,8 @@ function fir(fine) {
     }
   }
   for (let i = 0; i < 2; i++) {
-    const d = i * 0.093;
-    mesh.push(-d, -0.07, d - 0.093, 0, d, -0.07, 0.093 - d, 0, 0, 0.48, 0, 0.12);
+    const d = i * 0.16;
+    mesh.push(-d, -0.07, d - 0.16, 0, d, -0.07, 0.16 - d, 0, 0, 0.48, 0, 0.12);
   }
   tips.unshift(0, 1, 0, -1);
   return { mesh: new Float32Array(mesh), tips: new Float32Array(tips) };
@@ -64,7 +66,8 @@ function headland(land, look, sites, rnd) {
     if (b > z - 0.47 && Math.abs(a - x - 0.04) < 0.112) sites.splice(i, 1);
   }
   const h = Math.min(0.334, Math.max(0.292, 0.411 - y));
-  sites.unshift({ at: [x, y, z, h], form: [0.196 * h, 0.026 * h, -0.009, rnd()] });
+  // stones cover its foot, see scene-strand.js
+  sites.unshift({ at: [x, y - 0.07 * h, z, 1.07 * h], form: [0.196 * h, 0.026 * h, -0.009, rnd()] });
 }
 
 export async function forest(land, look, fine, rest) {

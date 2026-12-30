@@ -1,3 +1,4 @@
+import { EDDY } from "./scene-coast.js";
 import { FRONT } from "./scene-landing-glsl.js";
 
 const HEAD = `#version 300 es
@@ -55,6 +56,7 @@ vec3 volume(vec4 a, vec4 b, vec4 c, out float light) {
   return p;
 }
 
+const vec4 eddy = vec4(${EDDY.map((v) => v.toFixed(3)).join(", ")});
 // follow the moving body into one of several diverging currents. the
 // last bend is shared with the much smaller chips of the pointer scatter.
 vec4 stream(vec3 centre, vec3 delta, float s, float left, bool sea, out vec3 tangent) {
@@ -70,7 +72,8 @@ vec4 stream(vec3 centre, vec3 delta, float s, float left, bool sea, out vec3 tan
   }
   pier += (sea ? 0.105 : 0.24) * (aPos - pier);
   float k = s * s * (3.0 - 2.0 * s);
-  float spread = 1.0 - (sea ? 0.912 : 0.87) * smoothstep(0.0, 0.49, s);
+  // a smaller eddy is not drawn as thin, or its grains would melt into one white knot
+  float spread = 1.0 - (sea ? 0.912 : 0.87) * (0.3 + 0.7 * eddy.w) * smoothstep(0.0, 0.49, s);
   vec3 p = mix(centre, pier, k) + bend * (4.0 * k * (1.0 - k)) + delta * spread;
   tangent = pier - centre + bend * (4.0 - 8.0 * k);
   float gas = smoothstep(0.0, 0.39, left);
@@ -94,9 +97,9 @@ void main() {
   float light;
   vec3 p = volume(a, b, c, light);
   float pull = smoothstep(0.0, 1.04, flight);
-  vec3 centre = vec3(0.20 + 0.12 * pull, 0.275 + 0.135 * pull, -0.08 - 0.15 * pull);
-  vec3 delta = p * (1.0 - 0.32 * pull);
-  delta.y += p.x * 0.23 * pull;
+  vec3 centre = eddy.xyz + eddy.w * vec3(0.12, 0.135, -0.15) * pull;
+  vec3 delta = p * eddy.w * (1.0 - 0.32 * pull);
+  delta.y += p.x * eddy.w * 0.23 * pull;
   float span = min(due, (sea ? 0.47 : 0.54) + 0.49 * c.y);
   float s = max(0.0, 1.0 - (left - PASS) / (span - PASS));
   vec3 tangent = vec3(0.0);
@@ -104,7 +107,8 @@ void main() {
   else gl_Position = stir(uVP * vec4(centre + delta, 1.0), 1.0);
 
   float near = smoothstep(0.15, 0.85, p.z);
-  float lens = clamp(uLens.x / 550.0, 0.50, 1.35) * 3.6 / gl_Position.w;
+  // a smaller eddy hangs nearer to the eye: its grains are as large on the screen
+  float lens = clamp(uLens.x / 550.0, 0.50, 1.35) * 3.6 * eddy.w / gl_Position.w;
   float flash = b.w * b.w;
   float size = 1.0;
   float alpha = 0.076 + 0.273 * flash * flash;

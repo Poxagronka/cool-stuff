@@ -71,7 +71,9 @@ vec3 incoming() {
     ivec2 tap = ivec2(i % 2, i / 2);
     vec4 r = texelFetch(uLit, clamp(ivec2(floor(q)) + tap, ivec2(0), size - 1), 0);
     vec2 w = 1.0 - abs(fract(q) - vec2(tap));
-    float weight = w.x * w.y * (1.0 - smoothstep(0.005, 0.029, abs(r.a - z)));
+    // sand lies a little behind the sheet of water that the smaller buffer holds in its place
+    float gap = z - r.a;
+    float weight = w.x * w.y * (1.0 - smoothstep(0.005, 0.029, max(-gap, 0.3 * gap)));
     light += r.rgb * weight;
     sum += weight;
   }

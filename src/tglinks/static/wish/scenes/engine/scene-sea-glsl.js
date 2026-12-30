@@ -4,15 +4,18 @@ import { RIPPLES } from "./scene-rain-glsl.js";
 import { TRACES } from "./scene-weather-glsl.js";
 import { POINT_LIGHT, RECEIVE, worldPass } from "./scene-light-glsl.js";
 import { WAVES } from "./scene-waves.js";
+import { HIGH } from "./scene-ocean.js";
 import { GRAINS, SHARDS } from "./scene-landing-glsl.js";
 import { DUST, FLY } from "./scene-scatter.js";
 
 const SURFACE = `
+#define HIGH_SEA float(${HIGH})
+// foam has no light of its own: white under a storm by day, dim at night
+float foamSky() { return 0.53 * min(1.0, 1.2 * uExposure) + uLift; }
 float pathLight(vec2 p) {
   if (uLight.z == 0.0) return 0.0;
   vec2 q = p - uArch.xy;
-  q.x += 0.19 * uLight.y + 0.11 * uLight.x;
-  float x = (q.x - q.y * (0.19 - 0.29 * uLight.y)) / (uArch.z * 0.79 + 0.24 * max(0.0, q.y));
+  float x = lightLane(p, uLight.xy);
   return uLight.z * exp(-1.57 * x * x - 0.42 * q.y * q.y);
 }
 // warp the moving surface in both directions before breaking the reflection
@@ -66,15 +69,19 @@ export const WATER_VS = `${SURF}${VIEW}${FLY}${SHARDS}
 layout(location = 0) in vec4 aPos;
 out vec2 vAt;
 out vec3 vN;
-out float vFoam, vHem, vY, vGas;
+out vec4 vSea;  // slope of the breakers, lasting and fresh foam
+out vec2 vOpen; // share of the open swell and chop
+out float vHem, vY, vGas;
 void main() {
-  float foam, back;
-  vec3 n, o = swell(aPos.xz, foam, n, back), p = aPos.xyz + o;
+  float back;
+  Sea w = water(aPos.xz, back);
+  vec3 o = w.move, p = aPos.xyz + o;
   float g = edgeWeight(aPos.xz);
   p.y = p.y * g - (1.0 - g) * 0.5 - aPos.w * float(${SHAPE.hem});
   vAt = aPos.xz;
-  vN = n;
-  vFoam = foam;
+  vN = normalize(vec3(-w.slope.x, 1.0, -w.slope.y) - vec3(1.0, 0.0, 1.0) * seaRough(aPos.xz, w.open).xzy);
+  vSea = vec4(w.slope, w.foam, w.fresh);
+  vOpen = w.open;
   vHem = aPos.w;
   vY = o.y;
   vec3 home = vec3(aPos.x, -aPos.w * float(${SHAPE.hem}), aPos.z);
@@ -83,12 +90,14 @@ void main() {
   if (uFlight >= 0.0) landShard(at, home, true, vGas);
 }`;
 
-export const WATER_FS = `${HEAD}${DUST}${PLACE}${SHORE}${SURFACE}${RIPPLES}${RECEIVE}${TRACES}
+export const WATER_FS = `${HEAD}${DUST}${PLACE}${SHORE}${WAVES.glsl}${SURFACE}${RIPPLES}${RECEIVE}${TRACES}
 uniform vec3 uEye;
 uniform bool uDepthOnly;
 in vec2 vAt;
 in vec3 vN;
-in float vFoam, vHem, vY;
+in vec4 vSea;
+in vec2 vOpen;
+in float vHem, vY;
 out vec4 o;
 void main() {
   vec2 p = vAt;
@@ -103,7 +112,7 @@ void main() {
     f = reef(p);
     back = wash(p, -g, sand, f.r).x + g;
     if (back < 0.0) discard;
-    sheet = smoothstep(0.11, 0.62, sand) * (1.0 - smoothstep(0.007, 0.14, g));
+    sheet = sheetAt(sand, g);
   }
   if (uDepthOnly) { o = vec4(0.5 + 0.5 * normalize(vN), vHem > 0.0 ? 0.0 : 1.0); return; }
   vec3 ray = incoming();
@@ -114,15 +123,29 @@ void main() {
   }
   vec3 e = normalize(uEye - pos);
   vec2 c = nz(vec3(p.x * 1.4 - uTime * 0.027, (p.y + 0.19 * p.x) * 5.7 + uTime * 0.19, uTime * 0.044)) - 0.5;
-  vec3 n = normalize(vN + (0.24 + 0.76 * uSea.x) * vec3(c.x * 0.31, 0.0, c.y * 0.58));
+  // the chop is only a ripple on the big faces, or they would look hewn
+  vec4 face = seaFine(p, vOpen * vec2(1.0, 1.0 - 0.45 * smoothstep(0.25, 0.8, uSea.x) + 0.2 * seaStorm()));
+  float rough = 0.16 + 0.34 * uSea.x;
+  vec3 n = normalize(vec3(-vSea.x - face.x + rough * 0.31 * c.x, 1.0, -vSea.y - face.y + rough * 0.58 * c.y));
   float mirror = clamp(reflect(-e, n).y, 0.0, 1.0);
-  float sheen = pow(1.0 - clamp(dot(n, e), 0.0, 1.0), 4.0);
+  float sheen = 0.03 + 0.97 * pow(1.0 - clamp(dot(n, e), 0.0, 1.0), 3.5);
   float glint = pow(max(dot(reflect(-uKey.xyz, n), e), 0.0), 38.0);
   float light = shade(pos) * mix(0.44, 1.0, ray.r);
-  float v = 0.012 + (0.17 * mirror * mirror + 0.13 * sheen + (0.52 - 0.43 * uLight.x) * glint) * light;
-  v *= 0.51 + 0.60 * smoothstep(-0.04, 0.034, vY);
+  // a high sea is seen from its sides. a slope that leans away mirrors the pale band
+  // over the horizon, one that leans here shows the dark of the water, and light comes
+  // through where a crest is thin. so a wave is never one dark tone like a rock
+  float tall = smoothstep(0.25, 0.8, uSea.x) * smoothstep(0.1, 0.6, cover), storm = seaStorm(), torn = nz(vec3(reflect(-e, n).xz * 0.45, 0.31 + 0.0045 * uCloud.y)).r;
+  torn = mix(torn, 0.4, storm * smoothstep(0.02, 0.2, length(vSea.xy))); // no soft clouds on a steep side
+  float high = HIGH_SEA * (0.2 + uSea.x), grazing = pow(1.0 - clamp(dot(n, e), 0.0, 1.0), 1.8);
+  float band = mix(0.62, 0.3, smoothstep(0.0, 0.8, mirror)) * (0.45 + torn);
+  float v = 0.012 + (0.17 * mirror * mirror * (1.0 - tall) + 0.13 * sheen + 1.35 * tall * band * grazing + (0.52 - 0.43 * uLight.x) * glint) * light;
+  v += 0.21 * tall * smoothstep(0.05, 0.62, vY / high) * (1.0 - n.y) * light;
+  v *= 0.51 + 0.60 * smoothstep(-0.35, 0.3, vY / high);
   vec2 glitter = glints(p, n, vY, sheet);
   float streak = glitter.x * smoothstep(0.05, 0.67, mirror);
+  // the thin top of a great crest shines, that draws its line against the dark behind it
+  float top = smoothstep(0.2, 0.6, vY / high) * (1.0 - smoothstep(0.05, 0.6, length(vSea.xy)));
+  v += storm * tall * cover * top * (0.05 + 0.3 * light + 0.2 * uLift) * (0.3 + 1.4 * glitter.y);
   if (uLight.z > 0.0) {
     float slit = smoothstep(0.31, 0.87, dot(n, normalize(e + uKey.xyz)) + (glitter.y - 0.44) * 0.37);
     float silver = (0.029 + 0.29 * glitter.y + 1.08 * glitter.x) * slit;
@@ -140,14 +163,19 @@ void main() {
   v *= 1.0 - 0.55 * uFall.z;
   if (uRain > 0.0 && vHem == 0.0) v += uRain * (1.0 - 0.79 * uFall.w) * (0.23 + 0.38 * light) * rings(p);
   float line = sheet > 0.0 ? fringe(p, back) * sheet : 0.0;
-  float froth = max(lace(p, vFoam), max(line, f.g * (0.34 + 0.55 * glitter.y)));
+  vec2 up = p - vec2(0.0, 0.7 * vY);
+  // the edge of a white patch in the open is ragged, not cut
+  float lasting = vSea.z * (1.0 + 1.7 * vOpen.x * (c.x + c.y));
+  float froth = max(max(max(seaLace(up, max(lasting * (1.0 - 0.3 * vOpen.x), 1.3 * vSea.w)), 0.35 * vSea.w), seaStreaks(up + 0.09 * c, max(max(face.z, 1.1 * face.w), lasting * smoothstep(0.1, 0.5, vOpen.x))) * smoothstep(0.5, 0.95, cover)), max(line, f.g * (0.34 + 0.55 * glitter.y)));
+  froth *= smoothstep(0.1, 0.55, cover);
   float depth = smoothstep(0.0, 0.136, back);
   float glass = (0.053 + 0.33 * light + 0.18 * glitter.y + 0.39 * glitter.x);
   v = mix(v, glass, sheet);
   // premultiplied water over the actual damp sand. bubbles stay opaque.
   float transmission = sheet * (0.84 - 0.15 * uSea.z - 0.25 * depth - 0.29 * glitter.x);
   float alpha = 1.0 - transmission * (1.0 - smoothstep(0.0, 0.72, froth));
-  v += 0.78 * froth * (0.53 + 0.51 * light + uLift);
+  // under a storm sky foam is a thick thing with a lit and a dark side
+  v += 0.78 * froth * (foamSky() + 0.51 * light) * mix(1.0, 0.6 + 0.45 * max(dot(n, uKey.xyz), 0.0), storm);
   float flash = ray.g * (0.63 + 0.39 * streak + 0.42 * froth);
   float reflection = ray.b * (0.43 + 0.82 * glitter.y) * (1.0 - 0.68 * froth);
   for (int i = 0; i < 2; i++) {
@@ -180,6 +208,9 @@ void main() {
   float lifted = step(0.76, aMeta.y) * white * smoothstep(0.21, 0.43, back);
   float t = fract(uTime * 0.87 + aMeta.y * 57.0);
   p += lifted * (0.63 + uSquall.x) * vec3(0.049 * t, 0.105 * t * (1.0 - t), -0.033 * t);
+  // the wind of a storm tears the tops off and carries them ahead of the wave
+  float torn = seaStorm() * step(0.5, aMeta.y) * white * smoothstep(0.35, 0.8, p.y / HIGH_SEA) * step(0.4, back);
+  p += torn * (vec3(uSeaTurn.x, 0.0, uSeaTurn.y) * (0.08 + 0.3 * aMeta.x) * t + vec3(0.0, 0.3 * t * (0.8 - t), 0.0));
   if (hang > 0.001) {
     // a diffuse fringe stands clear of the coarser skirt, even as it folds
     vec2 drift = nz(vec3(aPos.x * 1.26, hang * 1.7, uTime * 0.018)) - 0.5;
@@ -194,12 +225,12 @@ void main() {
   vec3 ray = pointLight(gl_Position);
   float light = shade(p) * mix(0.44, 1.0, ray.r);
   float slope = max(dot(n, uKey.xyz), 0.0);
-  float a = (0.04 + 0.49 * slope * slope * slope) * light * (1.0 - 0.72 * uLight.x) + white * (0.52 + 0.41 * light + uLift);
+  float a = (0.04 + 0.49 * slope * slope * slope) * light * (1.0 - 0.72 * uLight.x) + white * (foamSky() + 0.41 * light);
   a += (0.57 * pathLight(aPos.xz) * aMeta.y + 0.86 * ray.g) * (0.13 + slope);
-  a *= (0.25 + 0.75 * smoothstep(-0.03, 0.036, y)) * aMeta.x * 1.15;
+  a *= (0.25 + 0.75 * smoothstep(-0.35, 0.3, y / (HIGH_SEA * (0.2 + uSea.x)))) * aMeta.x * 1.15;
   if (back < 0.28) a *= 0.33 + 0.67 * min(1.0, white);
   if (hang > 0.001) a = aMeta.x * (0.16 + 0.57 * uKey.w) * (1.0 - smoothstep(0.08, 0.44, hang));
-  a *= fade(aPos.xz) * step(0.0, back) * (1.0 - 0.55 * uFall.z);
+  a *= (1.0 - torn * t * t) * fade(aPos.xz) * step(0.0, back) * (1.0 - 0.55 * uFall.z);
   if (uFlash.w > 0.0 && gas > 0.0) a += 0.38 * gas * electric(p);
   a *= 1.0 - 0.5 * gas;
   sprite((0.69 + 0.43 * white) * (1.0 - 0.2 * gas), a);

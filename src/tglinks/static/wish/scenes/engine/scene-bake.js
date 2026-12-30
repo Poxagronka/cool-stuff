@@ -12,7 +12,8 @@ export async function bakeLight(land, { trees, solid }, rest) {
   for (let i = 0; i < size; i++) height[i] = map[4 * i];
   const v = solid.pos;
   for (let i = 0; i < v.length; i += 4) {
-    if (v[i + 3] > -1.5) continue;
+    // -2.25 is a bridge with normals of its own, and the opening under it is empty
+    if (v[i + 3] > -1.5 || v[i + 3] === -2.25) continue;
     const k = grid(v[i], v[i + 2]);
     for (const offset of [0, -1, 1, W, -W]) height[k + offset] = Math.max(height[k + offset], v[i + 1]);
   }

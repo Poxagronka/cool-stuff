@@ -161,7 +161,7 @@ export class Discharge {
         if (rnd() < 0.83) this.side *= -1;
         const life = Math.round(7 + 19 * progress + 4 * rnd());
         this.offer({ node: i, order: 1, life, split: Math.floor(life * (0.32 + 0.38 * rnd())),
-          size: 0.021 + 0.008 * rnd(), bias: sign, dx: sign, dy: -rnd() * 0.84, dz: rnd() - 0.43 });
+          size: this.step * (1.4 + 0.55 * rnd()), bias: sign, dx: sign, dy: -rnd() * 0.84, dz: rnd() - 0.43 });
       }
     } else if (--tip.life > 0) {
       this.offer(tip);

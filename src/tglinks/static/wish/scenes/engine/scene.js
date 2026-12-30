@@ -26,8 +26,9 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-// set({ light, weather, fog, seconds }) retimes only the supplied tracks.
+// set({ light, weather, fog, wind, seconds }) retimes only the supplied tracks.
 // omitting seconds keeps the fog slider immediate and gives the others 1.5 s.
+// wind goes from 0 to 1, null leaves it to the weather. a storm blows as it likes.
 // release() turns the land back into dust, destroys the scene and resolves to what the
 // next createScene() takes as `from`, so that one eddy lives through a change of coast.
 /** resolves to the scene when it is built, or to null when this browser cannot draw it */

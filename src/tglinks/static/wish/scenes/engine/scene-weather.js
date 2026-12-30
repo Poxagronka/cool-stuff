@@ -113,16 +113,16 @@ export class WeatherPass {
       gl.drawArrays(gl.TRIANGLES, 0, count * 6);
     } else {
       gl.bindVertexArray(empty);
-      gl.drawArraysInstanced(gl.POINTS, 0, count, 2);
+      gl.drawArraysInstanced(gl.POINTS, 0, count, 3);
     }
   }
 
   lightning(painter, f) {
-    const { gl, p } = painter, { arc, model, kinds } = f.storm;
+    const { gl, p } = painter, { arc, model, kinds, smoke } = f.storm;
     if (!model || !p.arc || !p.chip) return;
     if (model.ready && this.bolt?.source !== model.source) this.ribbon(gl, model);
     if (arc) this.stroke(painter, f, "arc", arc.written);
-    if (kinds[0] >= 0 || kinds[1] >= 0) this.stroke(painter, f, "chip", Math.ceil(CHIPS * f.extra));
+    if (kinds[0] >= 0 || kinds[1] >= 0 || smoke[3] >= 0) this.stroke(painter, f, "chip", Math.ceil(CHIPS * f.extra));
   }
 
   dispose(gl) {

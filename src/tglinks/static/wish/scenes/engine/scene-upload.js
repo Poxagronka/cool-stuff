@@ -44,6 +44,14 @@ function staging(gl, queue) {
       if (data) rows(target, level, 0, 0, w, h, format, type, data);
     },
     texSubImage2D: rows,
+    // the smaller levels are made when the first one has arrived
+    generateMipmap(target) {
+      const tex = bound[target];
+      queue.push(() => {
+        gl.bindTexture(target, tex);
+        gl.generateMipmap(target);
+      });
+    },
     texImage3D(target, level, inner, w, h, d, border, format, type, data) {
       if (!(data?.byteLength > CHUNK)) return gl.texImage3D(...arguments);
       const tex = bound[target], stride = data.length / d;

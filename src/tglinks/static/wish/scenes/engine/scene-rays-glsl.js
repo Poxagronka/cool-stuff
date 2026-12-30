@@ -111,7 +111,8 @@ float reflection(vec3 p, vec3 n, vec3 eye, float wet) {
     if (s >= stop || q.y > uCell.y + 0.07) break;
     vec4 h = readWorld(q.xz);
     float top = h.g > 0.01 ? max(h.r, h.g) : h.r;
-    float hit = smoothstep(-0.014, 0.038 + 0.056 * s, top - q.y);
+    // the map keeps heights in steps of 5 mm: the first step must not hit the ground it left
+    float hit = smoothstep(-0.002 - 0.012 * smoothstep(0.04, 0.16, s), 0.038 + 0.056 * s, top - q.y);
     vec2 uv = (q.xz - uBox.xy) * uBox.zw;
     vec2 rim = min(uv, 1.0 - uv);
     hit *= smoothstep(0.0, 0.063, min(rim.x, rim.y)) * (1.0 - smoothstep(1.02, 1.39, s));

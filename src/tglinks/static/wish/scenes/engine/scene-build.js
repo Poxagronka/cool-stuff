@@ -1,7 +1,10 @@
 // the worker and the cooperative fallback produce the same render data.
+import { bakeShore, bakeTiles } from "./scene-ocean.js";
+import { ground } from "./scene-waves.js";
 import { buildCoast, rngOf, SHAPE } from "./scene-coast.js";
 import { noiseData, pause } from "./scene-gl.js";
 import { loosen, paired } from "./scene-pieces.js";
+import { bakeAir } from "./scene-air.js";
 import { bakeLight } from "./scene-bake.js";
 
 // only the main-thread fallback needs to subdivide the work. feed the
@@ -79,7 +82,12 @@ export async function build({ seed, small, flying }, signal) {
   };
   const { land, mesh } = await buildCoast(seed, small, rest);
   signal?.throwIfAborted();
+  let sea = await bakeShore(ground(land));
+  // without a worker there is no second one for the waves either
+  if (signal) sea = { ...sea, ...await bakeTiles(small) };
+  signal?.throwIfAborted();
   mesh.cache = await bakeLight(land, mesh, rest);
+  mesh.air = await bakeAir(land, mesh, rest);
   // the sampler and the mesh builders no longer need their scratch fields
   delete land.grit;
   delete land.weight;
@@ -89,7 +97,7 @@ export async function build({ seed, small, flying }, signal) {
     const loose = await cut(mesh, rngOf(seed + "/pieces"), { ...SHAPE, arch: land.shore.arch }, signal);
     mesh.loose = await paired(mesh, loose);
   }
-  return { land, mesh, noise, key: mesh.loose?.homes.land.key };
+  return { land, mesh, sea, noise, key: mesh.loose?.homes.land.key };
 }
 
 // functions like land.n and Points.rnd exist only during construction
@@ -109,26 +117,33 @@ export function transfers(data) {
   return [...buffers];
 }
 
-/** the coast, and the worker that made it: in a storm it goes on to solve the lightning */
+/**
+ * the coast, and the worker that made it: in a storm it goes on to solve the lightning.
+ * a second one makes the waves meanwhile
+ */
 export async function loadCoast(request, signal) {
-  let worker;
-  try {
-    worker = new Worker(new URL("./scene-worker.js", import.meta.url), { type: "module" });
-    const result = await new Promise((resolve, reject) => {
+  const workers = [];
+  const ask = (request) => {
+    const worker = new Worker(new URL("./scene-worker.js", import.meta.url), { type: "module" });
+    workers.push(worker);
+    return new Promise((resolve, reject) => {
       const fail = e => { e.preventDefault(); reject(e); };
       worker.onerror = worker.onmessageerror = fail;
-      worker.onmessage = ({ data }) => data?.mesh ? resolve(data) : reject(data?.error);
-      signal.onabort = reject;
+      worker.onmessage = ({ data }) => data?.error ? reject(data.error) : resolve(data);
+      signal.addEventListener("abort", reject, { once: true });
       worker.postMessage(request);
     });
+  };
+  try {
+    const [result, tiles] = await Promise.all([ask(request), ask({ tiles: true, small: request.small })]);
+    workers.pop().terminate();
+    Object.assign(result.sea, tiles);
     // structured clone drops properties added to typed arrays
     if (result.key != null) result.mesh.loose.homes.land.key = result.key;
-    return { ...result, worker };
+    return { ...result, worker: workers[0] };
   } catch {
-    worker?.terminate();
+    for (const worker of workers) worker.terminate();
     signal.throwIfAborted();
-  } finally {
-    signal.onabort = null;
   }
   const data = await build(request, signal);
   transfers(data);

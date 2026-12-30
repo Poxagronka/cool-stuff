@@ -4,7 +4,7 @@ import { PASS } from "./scene-landing-glsl.js";
 import { WHIRL } from "./scene-gather-glsl.js";
 import { SOURCES } from "./scene-draw.js";
 import { createWeather, weatherPrograms } from "./scene-weather.js";
-import { WAVES } from "./scene-waves.js";
+import { Sea } from "./scene-ocean.js";
 import { SCATTER } from "./scene-scatter.js";
 import { FrameCost, noiseData, pause, programs } from "./scene-gl.js";
 import { upload, warm } from "./scene-upload.js";
@@ -70,14 +70,14 @@ export class Gather extends Opening {
   }
 
   uniforms({ vw, vh, cam, dpr, mouse, wind, moods, stir, push }, scroll) {
-    const l = moods.light.value, w = moods.weather.value, wide = vw >= 760;
+    const l = moods.light.value, w = moods.air, wide = vw >= 760, unit = cam.scale ?? cam.unit;
     const at = stir.inside ? stir : mouse;
     const left = wide ? 0.41 : -0.15, base = heroHeight(vh) * (wide ? 1.27 : 0.78);
     return {
       uFlow: [this.spin, Math.max(0, this.flight), this.salt, w.wind],
       uLens: [cam.unit * dpr, l.power * w.dim, l.x, l.y],
       uHand: [2 * at.x / vw - 1, 1 - 2 * at.y / vh, push?.radius ?? 0.25, Math.max(wind.force, push?.strength || 0)],
-      uFrame: [vw / (2 * cam.unit), vh / (2 * cam.unit), 2 * left - 1, 1 - 2 * (base - scroll) / vh],
+      uFrame: [vw / (2 * unit), vh / (2 * unit), 2 * left - 1, 1 - 2 * (base - scroll) / vh],
       uLeads: this.leads,
     };
   }
@@ -206,8 +206,7 @@ export async function raise(scene) {
     const [data] = await Promise.all([coast, link]);
     check();
     if (data.mesh) {
-      const sea = await WAVES.bake?.(data.land, data.mesh);
-      check();
+      const sea = new Sea(data.sea);
       Object.assign(scene, { mesh: data.mesh, land: data.land, sea });
       if (reduced) worker?.terminate();
       scene.storm = createWeather(seed, scene.mesh, scene.land, sea, reduced, scene.moods.frame(0), reduced ? null : worker);
@@ -221,7 +220,7 @@ export async function raise(scene) {
     [paint] = await Promise.all([uploading, !reduced && scene.storm.prime(scene.cam, scene.time)]);
     check();
     gather?.aim(scene.mesh);
-    if (!reduced) scene.cost = new FrameCost(gl, !!scene.sea);
+    if (!reduced) scene.cost = new FrameCost(gl, true);
     scene.activate(paint);
   } catch (err) {
     worker?.terminate();

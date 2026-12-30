@@ -9,7 +9,7 @@
 // ground(px,py) -> [x,z] or null, tilt, eye, vp, inv, unit, bottom, vw, vh.
 // heroHeight(vh) and CELL locate the hero and the landing in world space.
 // geography(land) returns uBox, uFieldBox, uArch (x,z,radius,clearance), uBend,
-// uBeach, uCell and uHeights (minimum y, terrain span, canopy ceiling).
+// uBeach, uCell, uShelter, uDownhill and uHeights (minimum y, terrain span, canopy ceiling).
 // sky(cam,land,light) returns uBody (sun), uMoon, uStage as uv and radius
 // in viewport heights, plus uGlow (horizon uv). hour runs -1 to 1 from
 // dawn to sunset. dark and moon are the night and lunar weights.
@@ -26,17 +26,23 @@
 // p is xyz, omitted on moving firs. origin(kind,hit,rnd) and retry(source,
 // hit,attempt,rnd) return xyz above the site. sea?.height(x,z,time) is in world units.
 // glsl exports are COAST (land, fade, acrossArch, moonLane), SHORE (sandy,
-// beach, reef, shoreDistance, beat, wash), SKY (stage, disc, skyMask, ceiling)
-// and FLOOR (LO, HI, BOX_MIN, BOX_MAX, outsideBasin, inlet, floorAt, bankRadius).
+// beach, reef, shoreDistance, beat, wash), SKY (stage, disc, skyMask, skyWindow, ceiling)
+// and FLOOR (LO, HI, BOX_MIN, BOX_MAX, BASIN_LIP, spillEntry, outsideBasin, inlet, poolLimit, floorAt, bankRadius).
 // weather uses rngOf(seed) and sampler(land)(x,z,channel).
-// disc(uv) returns disc-relative coordinates. floorAt(xz, roll, flood)
+// TITLE bounds the dark under the title. a bridge with relief normals has the w tag -2.25.
+// lightLane(xz, highlow) in COAST is the distance from the glitter on the sea in its widths.
+// disc(uv) returns disc-relative coordinates. floorAt(xz, roll, flood, map)
 // returns surface height, density and swell lighting.
 // the MOVE settings give Stir its scale, hand and hover/drag radii. SHAPE
 // supplies loosen with skirt drop, piece and strip limits and smoke opacity
 // seen(x,z). land.shore.arch gives the x,z,crown of the gate, if present.
+// tide(land) tells the baked sea which way the swell runs, how much deeper than
+// drawn the ground is for it, the seconds between two breakers, a place at the
+// waterline and the second at which a crest is there, in step with beat.
 import { BOX, buildLand } from "./scene-land.js";
 import { buildMesh } from "./scene-mesh.js";
 import { FIELD } from "./scene-strand.js";
+import { strand } from "./scene-shore.js";
 import { pause } from "./scene-gl.js";
 
 export { BOX, FIELD };
@@ -46,9 +52,16 @@ export { rngOf } from "./scene-land.js";
 export { sampler } from "./scene-mesh.js";
 export { SHORE } from "./scene-shore-glsl.js";
 
+export const RIDGE = { plane: -0.82, front: -0.46, split: 0.493 };
 export const CELL = [0.05, 0.88, -0.5];
 
+// the dark under the title of a wide page: full up to the first share of the width, gone at
+// the second, and it grows between two heights of the hero
+export const TITLE = [0.47, 0.78, 0.27, 0.51];
+
 export const MOVE = { scale: 2, hand: 2, hover: 0.12, drag: 0.17 };
+// the eddy of the opening: its centre and its size
+export const EDDY = [0.2, 0.275, -0.08, 1];
 const smooth = (a, b, x) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -77,10 +90,18 @@ export function geography({ cell, W, H, shore: { arch, beach } }) {
     uArch: [arch.x, arch.z, arch.a, arch.crown],
     uBend: arch.bend,
     uBeach: [beach.x, beach.half, 5.6, beach.phase],
+    uShelter: [0.41, 0.54, 0.27, 0.51],
+    uDownhill: [beach.slope, 1],
     uCell: CELL,
     uHeights: [-0.36, 255 / 195, 255 / 420],
   };
 }
+
+// two breakers feed one wash of the sand
+export const tide = ({ shore }) => ({
+  heading: [0.385, -0.923], deeper: 2.1, period: 2.8,
+  at: [shore.beach.x, strand(shore, shore.beach.x)], start: -5.6 * (0.14 + 0.036 * Math.sin(shore.beach.phase)),
+});
 
 export function sky(cam, { shore: { arch } }, { hour, dark, moon, high, low }) {
   const at = (point, scale) => {
@@ -147,6 +168,12 @@ export const COAST = `
 uniform vec4 uArch;
 uniform vec3 uHeights;
 float moonLane(vec2 p) { return p.x - uArch.x - 0.19 * (p.y - uArch.y); }
+// how far a place is from the glitter on the sea, in widths of it. light is uLight: high, low
+float lightLane(vec2 p, vec2 light) {
+  vec2 q = p - uArch.xy;
+  q.x += 0.19 * light.y + 0.11 * light.x;
+  return (q.x - q.y * (0.19 - 0.29 * light.y)) / (uArch.z * 0.79 + 0.24 * max(0.0, q.y));
+}
 uniform float uBend;
 uniform sampler2D uMap;
 uniform vec4 uBox;
@@ -176,26 +203,31 @@ vec2 disc(vec2 uv) {
   vec3 body = uSky.w > 0.0 ? uMoon : uBody;
   return (uv - body.xy) * vec2(uAspect, 1.0) / body.z;
 }
-float skyMask(vec2 p) {
+uniform sampler2D uDepth;
+float skyWindow(vec2 p) {
   vec2 q = (p - vec2(0.06, 0.91)) / vec2(1.91, 0.86);
   return 1.0 - smoothstep(0.43, 1.0, dot(q, q));
 }
+float skyMask(vec2 p) { return skyWindow(p); }
 float ceiling(vec2 p) { return p.y - 0.037 * p.x + 0.19 * uCloud.w; }
 `;
 
 export const FLOOR = `
 const vec2 LO = vec2(-0.026, -0.80), HI = vec2(0.264, -0.18);
 const vec2 BOX_MIN = vec2(-2.18, -1.55), BOX_MAX = vec2(2.4, 1.6);
-bool outsideBasin(vec2 p) { return p.x < -1.78 || p.x > 1.62 || p.y > 0.91; }
+const float BASIN_LIP = 0.91;
+float spillEntry(vec3 eye, vec2 dir) { return (1.09 - eye.z) / dir.y; }
+bool outsideBasin(vec2 p) { return p.x < -1.78 || p.x > 1.62 || p.y > BASIN_LIP; }
 float inlet(vec2 q) {
   vec2 d = vec2(acrossArch(q) / 1.12, (q.y + 0.192) / 0.235);
   return exp(-dot(d, d));
 }
 // one water table. the leading edge falls away over the bar, with a longer
 // tongue in the channel between the feet of the arch.
-vec3 floorAt(vec2 xz, vec2 roll, float flood) {
+float poolLimit(vec4 m) { return m.b > 0.0002 ? 0.147 + 0.137 * m.b : -1.0; }
+vec3 floorAt(vec2 xz, vec2 roll, float flood, vec4 m) {
   float band = 0.0;
-  float depth = land(xz).b;
+  float depth = m.b;
   float surface = 0.067 + 0.137 * depth + (roll.r - 0.57) * 0.114;
   float spill = (1.0 - smoothstep(-0.83, -0.39, xz.x)) * smoothstep(-0.86, -0.34, xz.y - 0.72 * (xz.x + 0.82));
   surface = mix(surface, 0.021 + depth * 0.078 + (roll.r - 0.5) * 0.051, spill);
@@ -204,19 +236,12 @@ vec3 floorAt(vec2 xz, vec2 roll, float flood) {
     vec2 q = xz - uArch.xy;
     float channel = 1.0 - smoothstep(0.47, 1.49, abs(acrossArch(q) + 0.26 * (roll.g - 0.5)));
     float pour = smoothstep(-0.49, -0.02, q.y) * channel;
-    float sea = q.y - 0.094 * pour - 0.089 * (roll.g - 0.5) + 0.19 * spill;
+    float sea = q.y - 0.094 * pour - 0.166 * (roll.g - 0.5) + 0.19 * spill;
     float field = smoothstep(-1.14, -0.79, xz.y) * (1.0 - smoothstep(0.23, 0.50, sea));
     float high = mix(uArch.w + 0.021, 0.047, smoothstep(-0.17, 0.17, sea));
-    // long folds arrive at the lip together, then stretch down the spillway
-    float flow = smoothstep(0.24, 0.91, flood);
-    if (flow > 0.0) {
-      float lane = sea + 0.168 * q.x + 0.121 * spill - 0.025 * uTime;
-      float crest = sin(15.7 * lane + 2.6 * roll.r);
-      float echo = sin(25.0 * (lane - 0.31 * q.x) + 3.1 * roll.g);
-      band = flow * mix(echo, crest, 0.21 + 0.69 * roll.g);
-      high += 0.026 * band + 0.025 * (roll.g - 0.5);
-    }
-    surface = mix(surface, high + (roll.r - 0.5) * 0.029, flood);
+    // irregular swells break up the ledge where the pool drains
+    band = flood * (1.14 * roll.r + 0.92 * roll.g - 1.03);
+    surface = mix(surface, high + 0.049 * band, flood);
     depth = mix(depth, max(field, depth), flood);
   }
   depth *= smoothstep(-1.57, -0.94, xz.x + (roll.g - 0.5) * 0.42) * (1.0 - smoothstep(1.18, 1.62, xz.x));

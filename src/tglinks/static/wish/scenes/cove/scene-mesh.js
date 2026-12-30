@@ -25,20 +25,20 @@ export function sampler({ map, W, H, cell }) {
 
 /** a grid over the slab with a skirt that hangs from its rim */
 async function sheet(rest, nx, nz, height, keep) {
-  const pos = [], index = [], row = nx + 1;
+  const pos = [], index = [], ok = [], row = nx + 1;
   for (let j = 0; j <= nz; j++) {
     if (j % 12 === 0) await rest();
     for (let i = 0; i <= nx; i++) {
       const [x, z] = place((i / nx) * 2 - 1, (j / nz) * 2 - 1);
       pos.push(x, height(x, z), z, 0);
+      ok.push(keep(x, z));
     }
   }
-  const ok = (a) => keep(pos[a * 4], pos[a * 4 + 2]);
   for (let j = 0; j < nz; j++) {
     if (j % 12 === 0) await rest();
     for (let i = 0; i < nx; i++) {
       const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
-      if (ok(a) || ok(b) || ok(c) || ok(d)) index.push(a, c, b, b, c, d);
+      if (ok[a] || ok[b] || ok[c] || ok[d]) index.push(a, c, b, b, c, d);
     }
   }
   const rim = [];
@@ -50,7 +50,7 @@ async function sheet(rest, nx, nz, height, keep) {
   for (const a of rim) pos.push(pos[a * 4], pos[a * 4 + 1], pos[a * 4 + 2], 1);
   rim.forEach((a, k) => {
     const b = rim[(k + 1) % rim.length], c = base + k, d = base + ((k + 1) % rim.length);
-    if (ok(a) || ok(b)) index.push(a, c, b, b, c, d);
+    if (ok[a] || ok[b]) index.push(a, c, b, b, c, d);
   });
   return { pos, index };
 }
@@ -69,15 +69,16 @@ class Points {
    * is always shuffled, and a slow machine can draw a prefix of it.
    */
   add(x, y, z, tone, size, hang = 0, tag = 0, normal) {
-    const { pos, meta, rnd } = this, n = this.count;
+    const { pos, meta, normals, rnd } = this, n = this.count;
     if ((n + 1) * 3 > pos.length) return;
     const j = Math.floor(rnd() * (n + 1));
-    pos.copyWithin(n * 3, j * 3, j * 3 + 3);
-    if (this.normals) {
-      this.normals.copyWithin(n * 3, j * 3, j * 3 + 3);
-      for (let k = 0; k < 3; k++) this.normals[j * 3 + k] = normal ? 127.5 * (1 + normal[k]) : 128;
+    for (let k = 0; k < 3; k++) {
+      pos[n * 3 + k] = pos[j * 3 + k];
+      if (!normals) continue;
+      normals[n * 3 + k] = normals[j * 3 + k];
+      normals[j * 3 + k] = normal ? 127.5 * (1 + normal[k]) : 128;
     }
-    meta.copyWithin(n * 4, j * 4, j * 4 + 4);
+    for (let k = 0; k < 4; k++) meta[n * 4 + k] = meta[j * 4 + k];
     pos[j * 3] = x; pos[j * 3 + 1] = y; pos[j * 3 + 2] = z;
     meta[j * 4] = Math.min(255, tone * 255); meta[j * 4 + 1] = rnd() * 255;
     // tags 253..255 are reserved for steep faces, loose stones and the bridge
@@ -89,6 +90,8 @@ class Points {
 const inside = (x, z) => {
   // the slab's own mapping, turned back closely enough to clip points
   let s = (x - CENTRE[0]) / HALF[0], t = (z - CENTRE[1]) / HALF[1];
+  // the slab is nowhere pulled in by more than a fifth, so from here no step leads out
+  if (Math.abs(s) < 0.75 && Math.abs(t) < 0.75) return true;
   for (let i = 0; i < 4; i++) {
     const [px, pz] = place(s, t);
     s += (x - px) / HALF[0];
@@ -117,7 +120,7 @@ export async function buildMesh(land, budget, fine, rest = pause) {
 
   // the slab is smaller than the map, so the budgets are never reached
   const rock = new Points(rnd, budget.land + budget.side, true), sea = new Points(rnd, budget.sea + budget.side);
-  const field = await strandline(land, look, solid, rock, fine, rest);
+  const field = await strandline(land, look, solid, rock, trees.roots, fine, rest);
   await rest();
   let sum = 0;
   for (let i = 0; i < weight.length; i++) sum += weight[i];

@@ -47,14 +47,42 @@ void main() {
 
 export const CHIP_VS = `${HEAD}${SPRITE}${AIR}${TRACES}${SCREEN}${PIN}
 uniform mat4 uVP;
+uniform vec4 uSmoke;
 flat out vec4 vChip;
+// the wound of a split fir: thin smoke and a few sparks, each grain again and again
+void smoulder() {
+  float id = float(gl_VertexID), age = uSmoke.w;
+  float a = grain(vec2(id, 5.31)), b = grain(vec2(3.9, id)), c = grain(vec2(id, 27.7));
+  bool smoke = b < 0.17;
+  float t = age - 3.7 * c, life = smoke ? 2.9 : 0.62 + 0.5 * a;
+  if (b > 0.29 || t < 0.0) return;
+  t = mod(t, 3.7);
+  if (t >= life) return;
+  float alpha = smoothstep(0.0, 0.16, t / life) * (1.0 - smoothstep(0.4, 1.0, t / life));
+  alpha *= smoothstep(0.3, 2.6, age) * (1.0 - smoothstep(8.0, 14.0, age));
+  vec3 p = uSmoke.xyz + 0.016 * vec3(a - 0.5, 1.4 * c, 0.0);
+  if (smoke) {
+    p.x += (0.021 + 0.055 * uWind.x) * t + 0.011 * t * sin(t * 3.7 + a * 6.0);
+    p.y += t * (0.058 + 0.026 * a);
+  } else p += vec3((a - 0.5) * 0.09 + 0.05 * uWind.x, 0.11 + 0.07 * c, 0.02) * t - vec3(0.0, 0.12 * t * t, 0.0);
+  gl_Position = uVP * vec4(p, 1.0);
+  gl_Position.z -= 0.0018 * gl_Position.w;
+  alpha *= room(gl_Position) * (smoke ? 0.15 : 0.8);
+  if (smoke) gl_PointSize = (0.026 + 0.05 * t) * uUnit * 3.6 / gl_Position.w;
+  else sprite(0.62 + 0.5 * c, alpha);
+  vChip = vec4(smoke ? 0.72 : 1.0, min(1.0, alpha), smoke ? 2.0 : 0.0, 0.0);
+}
 void main() {
   int slot = gl_InstanceID;
-  vec4 hit = uTrace[slot];
-  float kind = uKinds[slot], age = hit.w;
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   gl_PointSize = 1.0;
   vChip = vec4(0.0);
+  if (slot == 2) {
+    if (uSmoke.w > 0.0) smoulder();
+    return;
+  }
+  vec4 hit = uTrace[slot];
+  float kind = uKinds[slot], age = hit.w;
   if (kind < 0.0 || age <= 0.0) return;
   float id = float(gl_VertexID);
   // a swaying tip must not reseed the particles in flight

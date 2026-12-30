@@ -82,7 +82,8 @@ export class Targets extends Sight {
 
   safe(target, cam, count, t, wind, squall) {
     const { kind, i } = target;
-    if (kind === FIR && i >= count * 4) return false;
+    // no more than four split firs stand in one storm. one of them can be struck again
+    if (kind === FIR && (i >= count * 4 || (this.stumps.length > 3 && !this.stumps.some(s => s.tree === i / 4)))) return false;
     const [x, y, z] = this.point(target, t, wind);
     if (!this.exposed(kind, [x, y, z], cam, t, squall)) return false;
     const dx = cam.eye[0] - x, dy = cam.eye[1] - y, dz = cam.eye[2] - z;

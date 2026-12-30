@@ -86,15 +86,24 @@ function shapeOf(seed) {
     return sum;
   };
 
+  /** all that does not change from the range to the viewer */
+  const column = (x) => ({
+    x, lean: smooth(-1.15, -0.32, x), ledge: byArch(x), front: coast(x), crack: n(x * 6, b),
+    wild: 0.03 + (tall + 0.14 * n(x * 2.3, b) + 0.05 * n(x * 8, a)) * smooth(-0.62, -0.12, x) * (1 - 0.4 * smooth(0.95, 1.15, x)),
+    saddle: 1 - smooth(arch.a + 0.03, arch.a + 0.154, Math.abs(x - arch.x)),
+    // a ledge breaks the wall in places, at a height that wanders
+    step: 0.62 + 0.5 * n(x * 2.9, a + 4), some: smooth(-0.05, 0.25, n(x * 3.7 + b, 8.1)),
+  });
+
   /** height, and how far inland the place is (negative in the sea) */
-  const at = (x, z, out) => {
-    const lean = smooth(-1.15, -0.32, x), sand = sandy(shore, x, z), ledge = byArch(x);
-    let u = (coast(x) - z) * (0.66 + 0.34 * Math.abs(lean * 2 - 1));
+  const at = ({ x, lean, ledge, front, crack, wild, saddle, step, some }, z, out) => {
+    const sand = sandy(shore, x, z);
+    let u = (front - z) * (0.66 + 0.34 * Math.abs(lean * 2 - 1));
     if (u > -0.16 && u < 0.25) {
       // buttresses and cracks run straight down, so they hardly depend on z
       const bend = x + 0.05 * n(x * 6 + a, z * 5);
       const wide = n(bend * 5.2 + b, z * 1.5), big = 1 - Math.abs(n(bend * 9 + z * 2.5, a + z * 2)) * 2.4;
-      const fine = Math.abs(n(bend * 27 + b, z * 9)) * n(x * 6, b);
+      const fine = Math.abs(n(bend * 27 + b, z * 9)) * crack;
       const fall = smooth(-0.16, -0.085, u) * (1 - smooth(0.12, 0.25, u));
       u += (0.075 * wide + 0.026 * big + 0.05 * fine - 0.012) * (0.35 + 0.65 * lean) * (1 - sand) * (1 - 0.75 * ledge) * fall;
     }
@@ -106,13 +115,10 @@ function shapeOf(seed) {
     let h;
     if (u <= 0) h = -0.03 + Math.max(-0.2, u * 1.6);
     else {
-      const wild = 0.03 + (tall + 0.14 * n(x * 2.3, b) + 0.05 * n(x * 8, a)) * smooth(-0.62, -0.12, x) * (1 - 0.4 * smooth(0.95, 1.15, x));
-      const saddle = 1 - smooth(arch.a + 0.03, arch.a + 0.154, Math.abs(x - arch.x));
       const shoulder = arch.top - saddle * (0.069 + 0.019 * n(x * 8, z * 7));
       const top = (wild + (shoulder - wild) * ledge) * (1 - 0.72 * smooth(0.19, 0.38, arch.z - z) * ledge);
       const s = u / 0.07 + 0.35 * n(x * 7 + b, z * 4);
-      // one sheer wall. a ledge breaks it in places, at a height that wanders
-      const step = 0.62 + 0.5 * n(x * 2.9, a + 4), some = smooth(-0.05, 0.25, n(x * 3.7 + b, 8.1));
+      // one sheer wall
       const sheer = smooth(0, 0.38, s), split = step * smooth(0, 0.24, s) + (1 - step) * smooth(0.5, 0.8, s);
       const wall = sheer + (split - sheer) * some;
       const floor = 0.052 + 0.036 * n(x * 4, z * 5);
@@ -130,7 +136,9 @@ function shapeOf(seed) {
     }
     let range = 0;
     for (const [px, pz, ph, pr] of peaks) {
-      const dx = x - px + 0.07 * n(z * 3.1 + px, x * 2), dz = (z - pz) * 1.42;
+      const dz = (z - pz) * 1.42;
+      if (Math.abs(dz) >= pr || Math.abs(x - px) >= pr + 0.07) continue; // too far for any noise
+      const dx = x - px + 0.07 * n(z * 3.1 + px, x * 2);
       const c = 1 - Math.sqrt(dx * dx + dz * dz) / pr;
       if (c > 0) range += (ph * c ** 1.1) ** 5;
     }
@@ -153,24 +161,45 @@ function shapeOf(seed) {
     out[1] = u;
   };
   shore.stacks = stacks;
-  return { at, rnd, n, shore };
+  return { at, column, rnd, n, shore };
+}
+
+/**
+ * every 16th row first, then the rows between. one after another they would bring sea, beach
+ * and peaks in turn, and the browser would compile the same function anew for each
+ */
+async function scattered(rows, rest, row) {
+  for (let first = 0; first < 16; first++) {
+    for (let j = first; j < rows; j += 16) {
+      await rest();
+      row(j);
+    }
+  }
 }
 
 /** two sweeps of a chamfer: how far every cell is from the nearest marked one */
 async function distance(h, W, H, cell, dry, rest) {
   const d = new Float32Array(W * H).fill(9), q = cell * Math.SQRT2;
   for (let i = 0; i < d.length; i++) if ((h[i] > 0) === dry) d[i] = 0;
-  for (let y = 1; y < H; y++) {
-    if (y % 32 === 1) await rest();
+  const down = (y) => {
     for (let x = 1, i = y * W + 1; x < W - 1; x++, i++) {
+      if (!d[i]) continue;
       d[i] = Math.min(d[i], d[i - 1] + cell, d[i - W] + cell, d[i - W - 1] + q, d[i - W + 1] + q);
     }
+  };
+  const back = (y) => {
+    for (let x = W - 2, i = y * W + x; x > 0; x--, i--) {
+      if (!d[i]) continue;
+      d[i] = Math.min(d[i], d[i + 1] + cell, d[i + W] + cell, d[i + W + 1] + q, d[i + W - 1] + q);
+    }
+  };
+  for (let y = 1; y < H; y++) {
+    if (y % 32 === 1) await rest();
+    down(y);
   }
   for (let y = H - 2; y >= 0; y--) {
     if (y % 32 === 0) await rest();
-    for (let x = W - 2, i = y * W + x; x > 0; x--, i--) {
-      d[i] = Math.min(d[i], d[i + 1] + cell, d[i + W] + cell, d[i + W + 1] + q, d[i + W - 1] + q);
-    }
+    back(y);
   }
   return d;
 }
@@ -180,36 +209,36 @@ export async function buildLand(seed, cell, rest = pause) {
   const shape = shapeOf(seed), { rnd, n, shore } = shape, { arch } = shore;
   const W = Math.round(BOX.w / cell) + 1, H = Math.round(BOX.d / cell) + 1;
   const h = new Float32Array(W * H), inland = new Float32Array(W * H), out = [0, 0];
-  for (let j = 0, i = 0; j < H; j++) {
-    await rest();
-    for (let k = 0; k < W; k++, i++) {
-      shape.at(BOX.x0 + k * cell, BOX.z0 + j * cell, out);
+  const columns = Array.from({ length: W }, (_, k) => shape.column(BOX.x0 + k * cell));
+  await scattered(H, rest, (j) => {
+    for (let k = 0, i = j * W; k < W; k++, i++) {
+      shape.at(columns[k], BOX.z0 + j * cell, out);
       h[i] = out[0];
       inland[i] = out[1];
     }
-  }
+  });
   await rest();
   const toLand = await distance(h, W, H, cell, true, rest);
   const toSea = await distance(h, W, H, cell, false, rest);
   const map = new Float32Array(W * H * 4), weight = new Float32Array(W * H), grit = new Uint8Array(W * H);
-  for (let j = 0, i = 0; j < H; j++) {
-    await rest();
-    for (let k = 0; k < W; k++, i++) {
+  await scattered(H, rest, (j) => {
+    for (let k = 0, i = j * W; k < W; k++, i++) {
       const x = BOX.x0 + k * cell, z = BOX.z0 + j * cell, y = h[i];
       const at = (a, b) => h[clamp(j + b, 0, H - 1) * W + clamp(k + a, 0, W - 1)];
-      const gx = (at(1, 0) - at(-1, 0)) / (2 * cell), gz = (at(0, 1) - at(0, -1)) / (2 * cell);
+      const east = at(1, 0), west = at(-1, 0), near = at(0, 1), back = at(0, -1);
+      const gx = (east - west) / (2 * cell), gz = (near - back) / (2 * cell);
       const up = 1 / Math.sqrt(1 + gx * gx + gz * gz);
       const lit = Math.max(0, (-gx * SUN[0] + SUN[1] - gz * SUN[2]) * up);
       const crest = clamp((y - (at(3, 0) + at(-3, 0) + at(0, 3) + at(0, -3)) / 4) / cell * 0.55, -1, 1);
       // the sharp edge of a ridge, which the wide one above blurs
-      const edge = clamp((4 * y - at(1, 0) - at(-1, 0) - at(0, 1) - at(0, -1)) / cell * 0.7);
-      const cold = smooth(0.36, 0.56, y + 0.12 * n(x * 9, z * 9)) * smooth(0.2, 0.46, up);
+      const edge = clamp((4 * y - east - west - near - back) / cell * 0.7);
+      const cold = y < 0.24 ? 0 : smooth(0.36, 0.56, y + 0.12 * n(x * 9, z * 9)) * smooth(0.2, 0.46, up);
       const rock = 0.055 + 0.63 * lit ** 1.65;
       let tone = rock + (0.24 + 1.1 * lit - rock) * cold;
       tone = clamp(tone * (1 + 0.46 * crest) + (0.082 * Math.max(0, crest) + 0.19 * edge) * (0.42 + 0.58 * lit));
       // a single water table crosses the low ridges. the depth pass will
       // stop it at trees and rock, including the near face of each spur.
-      const basin = smooth(-0.88, -0.55, z) * (1 - smooth(-0.12, 0.12, z + 0.083 * n(x * 3, z * 4)));
+      const basin = y >= 0.34 ? 0 : smooth(-0.88, -0.55, z) * (1 - smooth(-0.12, 0.12, z + 0.083 * n(x * 3, z * 4)));
       const low = basin * (1 - smooth(0.21, 0.34, y));
       const plume = Math.exp(-(((x + 0.748 + z * 0.41) / 0.38) ** 2) - ((z + 0.02) / 0.40) ** 2);
       const tongue = Math.exp(-(((x + 0.545 - z * 0.18) / 0.176) ** 2) - ((z - 0.135) / 0.225) ** 2);
@@ -222,10 +251,10 @@ export async function buildLand(seed, cell, rest = pause) {
       map[i * 4 + 1] = far + (-inland[i] - far) * sand;
       const dry = sand * (1 - smooth(0.32, 0.475, inland[i]));
       map[i * 4 + 2] = clamp(Math.max(low, plume, 0.77 * tongue, 1.43 * lair) * (1 - dry));
-      map[i * 4 + 3] = tone + (0.83 + 0.12 * n(x * 4, z * 9) - tone) * sand;
+      map[i * 4 + 3] = sand ? tone + (0.83 + 0.12 * n(x * 4, z * 9) - tone) * sand : tone;
       if (y > -0.01 - 0.02 * sand) weight[i] = (0.22 + 1.5 * tone + 1.2 * Math.max(0, crest) + 1.6 * edge) * Math.min(6, 1 / up) * (1 - sand) + 1.08 * sand;
       grit[i] = sand * 255;
     }
-  }
+  });
   return { seed, map, W, H, cell, weight, grit, rnd, n, shore, sun: SUN };
 }

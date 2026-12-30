@@ -1,4 +1,5 @@
-// off the thread of the page: first the coast, then a channel for every lightning.
+// off the thread of the page: the waves, or first the coast and then a channel for every lightning.
+import { bakeTiles } from "./scene-ocean.js";
 import { build, transfers } from "./scene-build.js";
 import { Discharge } from "./scene-discharge.js";
 import { retry, rngOf } from "./scene-coast.js";
@@ -6,14 +7,15 @@ import { Sight } from "./scene-targets.js";
 
 let sight;
 async function coast(request) {
-  try {
-    const made = await build(request), { pos, index } = made.mesh.solid;
-    const solid = { pos: pos.slice(), index: index.slice() };
-    self.postMessage(made, transfers(made));
-    sight = new Sight(solid);
-  } catch (error) {
-    self.postMessage({ error: String(error) });
-  }
+  const made = await build(request), { pos, index } = made.mesh.solid;
+  const solid = { pos: pos.slice(), index: index.slice() };
+  self.postMessage(made, transfers(made));
+  sight = new Sight(solid);
+}
+
+async function tiles({ small }) {
+  const made = await bakeTiles(small);
+  self.postMessage(made, transfers(made));
 }
 
 function channel({ source, hit, seed, eye }) {
@@ -35,4 +37,7 @@ function channel({ source, hit, seed, eye }) {
   self.postMessage({ ...arrays, count, end, written, source: arc.source, ready: true }, Object.values(arrays).map((a) => a.buffer));
 }
 
-self.onmessage = ({ data }) => data.hit ? channel(data) : coast(data);
+self.onmessage = ({ data }) => {
+  if (data.hit) return channel(data);
+  (data.tiles ? tiles : coast)(data).catch((error) => self.postMessage({ error: String(error) }));
+};

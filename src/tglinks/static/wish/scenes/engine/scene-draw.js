@@ -1,6 +1,7 @@
 // everything that talks to webgl: the programs, the buffers and the order in
 // which one frame is painted.
 import * as S from "./scene-glsl.js";
+import { FIR_FS, FIR_VS } from "./scene-fir-glsl.js";
 import { Scatter } from "./scene-scatter.js";
 import { drift, runs } from "./scene-tiles.js";
 import * as F from "./scene-fog-glsl.js";
@@ -9,12 +10,13 @@ import { WeatherPass } from "./scene-weather.js";
 import { BACK_FS, CLOUD_FS } from "./scene-sky-glsl.js";
 import { Lighting, lightSources } from "./scene-light.js";
 import { PARTICLES } from "./scene-moods.js";
-import { FIELD, geography, heroHeight } from "./scene-coast.js";
+import { FIELD, geography, heroHeight, TITLE } from "./scene-coast.js";
 import { QUAD_VS, texture, vertexArray } from "./scene-gl.js";
 
 export const UNITS = {
   uMap: 0, uDepth: 1, uFog: 2, uNoise: 3, uField: 4, uCache: 5, uWorld: 6,
-  uWaves: 7, uNormal: 11, uLit: 12, // scatter owns 8 through 10
+  uNormal: 11, uLit: 12, uAirMap: 13, // scatter owns 8 through 10
+  uSeaMoveA: 16, uSeaMoveB: 17, uSeaFaceA: 18, uSeaFaceB: 19, uSeaCoast: 20, uSeaLace: 21,
 };
 
 export const SOURCES = {
@@ -22,7 +24,7 @@ export const SOURCES = {
   water: [Sea.WATER_VS, Sea.WATER_FS],
   rock: [S.ROCK_VS, S.POINT_FS],
   sea: [Sea.SEA_VS, S.POINT_FS],
-  fir: [S.FIR_VS, S.FIR_FS],
+  fir: [FIR_VS, FIR_FS],
   ...lightSources(Sea.WORLD_FS),
   spray: [S.SPRAY_VS, S.SPRAY_FS],
   mote: [S.MOTE_VS, S.CUBE_FS],
@@ -36,13 +38,17 @@ export class Painter {
   /** takes the linked programs of SOURCES and the noise texture as its own */
   constructor(gl, progs, noise, land, mesh, motes, sea) {
     Object.assign(this, { gl, p: progs, noise });
-    this.geo = geography(land);
+    this.geo = { ...geography(land), ...sea.uniforms };
     this.lamp = new Lighting(gl, land, mesh);
     this.half = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
     this.map = texture(gl, gl.TEXTURE_2D);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, land.W, land.H, 0, gl.RGBA, gl.FLOAT, land.map);
     this.field = texture(gl, gl.TEXTURE_2D);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, FIELD.pixels, FIELD.pixels, 0, gl.RGBA, gl.UNSIGNED_BYTE, mesh.field);
+    const { width, height, data, eye } = mesh.air;
+    this.geo.uAirEye = eye;
+    this.airMap = texture(gl, gl.TEXTURE_2D);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, data);
     this.empty = gl.createVertexArray();
     this.solid = this.sheet(mesh.solid);
     this.water = this.sheet(mesh.water);
@@ -56,7 +62,7 @@ export class Painter {
       ...vertexArray(gl, [[0, branches, 4], [1, roots, 4, { divisor: 1 }], [2, forms, 4, { divisor: 1 }]]),
       count: fir.length / 4, tips: tips.length / 4,
     };
-    this.waves = sea?.upload(gl);
+    this.waves = sea.upload(gl);
     this.weather = new WeatherPass();
     this.queue = [];
     this.spots = mesh.spots;
@@ -138,11 +144,12 @@ export class Painter {
   // after scatter also covers a resize during a transition.
   bind() {
     const { gl, fog } = this;
-    if (this.waves) {
-      gl.activeTexture(gl.TEXTURE0 + UNITS.uWaves);
-      gl.bindTexture(this.waves.target, this.waves.texture);
+    for (const [name, { target, texture: tex }] of Object.entries(this.waves)) {
+      gl.activeTexture(gl.TEXTURE0 + UNITS[name]);
+      gl.bindTexture(target, tex);
     }
     const textures = [this.map, fog?.depth, fog?.color || this.map, this.noise, this.field];
+    textures[UNITS.uAirMap] = this.airMap;
     for (const key in this.lamp.maps) textures[UNITS[key]] = this.lamp.maps[key];
     textures.forEach((tex, i) => {
       if (!tex) return;
@@ -300,13 +307,13 @@ export class Painter {
     const { gl } = this, wide = f.vw >= 760;
     const line = k => (heroHeight(f.vh) * k - f.scroll) / f.vh;
     const spread = f.gather ? Math.min(1, 0.001 + f.gather.flight * 2.7) : 1;
-    const start = line(wide ? 0.27 : 0.78 - 0.16 * spread), end = line(wide ? 0.51 : 0.78);
-    const right = wide ? 0.41 + 0.13 * spread : 1;
+    const [full, last, from, to] = wide ? TITLE : [1, 1, 0.78 - 0.16 * spread, 0.78];
+    const start = line(from), end = line(to), right = full + (last - full) * spread;
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
     gl.viewport(0, 0, Math.ceil(right * w), Math.ceil((1 - Math.max(0, start)) * h));
     // let the page show through without quantizing a second copy of its grey
     gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform4f(this.use("over", f).uTitle, wide ? 0.41 : 1, wide ? right : 1.01, start, end);
+    gl.uniform4f(this.use("over", f).uTitle, full, wide ? right : 1.01, start, end);
     this.quad();
     gl.viewport(0, 0, w, h);
   }
@@ -314,8 +321,8 @@ export class Painter {
   drawCoast(f, fog) {
     const { gl } = this, t = f.gather?.flight ?? 9;
     gl.enable(gl.DEPTH_TEST);
-    if (this.scatter?.on) {
-      // land in the air hides land behind it: its depth first, so that only what is seen is lit
+    if (!f.gather) {
+      // near land hides land behind it: its depth first, so that only what is seen is lit
       gl.colorMask(false, false, false, false);
       this.solids(f, 2);
       gl.colorMask(true, true, true, true);
@@ -360,12 +367,12 @@ export class Painter {
     const { gl } = this;
     this.dropFog();
     this.lamp.dispose();
-    if (this.waves) gl.deleteTexture(this.waves.texture);
+    for (const { texture: tex } of Object.values(this.waves)) gl.deleteTexture(tex);
     this.weather.dispose(gl);
     this.scatter?.dispose();
     for (const [, { prog }] of this.queue) gl.deleteProgram(prog);
     for (const { prog } of Object.values(this.p)) gl.deleteProgram(prog);
-    for (const t of [this.noise, this.map, this.field]) gl.deleteTexture(t);
+    for (const t of [this.noise, this.map, this.field, this.airMap]) gl.deleteTexture(t);
     const arrays = [this.solid, this.water, this.rock, this.sea, this.motes, this.fir, this.solid.pieces, this.water.pieces];
     for (const { vao, buffers } of arrays.filter(Boolean)) {
       gl.deleteVertexArray(vao);
