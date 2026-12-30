@@ -43,21 +43,16 @@ export class WeatherPass {
     return [pin(storm.events[0]?.target), pin(storm.events[1]?.target), pin(storm.target)];
   }
 
-  fall(painter, f, warm = false) {
+  fall(painter, f) {
     const { gl, p } = painter;
     const rain = f.storm.rain, snow = f.mood.uFlakes;
-    if (!p.fall || (!warm && !rain && !snow)) return;
+    if (!p.fall || (!rain && !snow)) return;
     gl.bindVertexArray(painter.empty);
     const u = painter.use("fall", f);
-    if (rain || warm) {
+    if (rain) {
       const amount = rain * f.extra, small = f.vw < 760;
       gl.uniform1i(u.uType, 0);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, warm ? 1 : crowd(gl, u.uCrowd, small ? PARTICLES.lightRain : PARTICLES.rain, amount));
-      if (warm) {
-        gl.uniform1i(u.uType, 2);
-        gl.drawArrays(gl.POINTS, 0, 1);
-        return;
-      }
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, crowd(gl, u.uCrowd, small ? PARTICLES.lightRain : PARTICLES.rain, amount));
       gl.uniform1i(u.uType, 1);
       gl.drawArrays(gl.POINTS, 0, crowd(gl, u.uCrowd, small ? PARTICLES.lightSplash : PARTICLES.splash, amount) * 3);
     }

@@ -185,7 +185,7 @@ class Scene {
     const dt = this.reduced ? 0 : g && real > 0.06 ? 1 / 60 : Math.min(real, 0.05);
     // an unusually early timed change waits at its first sample until
     // all weather programs have linked and had their first draw.
-    const warm = this.linking || this.paint?.queue.length;
+    const warm = this.linking || this.paint?.rehearsal;
     this.moods.step(warm ? 0 : dt, dt, this.storm?.wind[0]);
     this.step(dt, scroll, real, away || warm);
     if (this.gather?.flight < 0) this.gather.draw(this, scroll);
@@ -199,13 +199,13 @@ class Scene {
     this.drawn = null;
   }
 
-  // what this weather does not need is linked when the page is idle
+  // what neither the flight nor this weather needs is linked when the page is idle
   later() {
     const { signal } = this.controller;
     programs(this.gl, this.deferred, () => signal.throwIfAborted(), { background: true }).then(linked => {
-      this.paint.queue = Object.entries(linked);
+      this.paint.learn(linked);
     }).catch(error => {
-      if (!signal.aborted) console.warn("wishlist weather:", error);
+      if (!signal.aborted) console.warn("wishlist scene:", error);
     }).finally(() => { if (!signal.aborted) this.linking = false; });
     this.deferred = null;
   }

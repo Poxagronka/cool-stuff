@@ -80,7 +80,9 @@ async function helped(kind) {
   globalThis.setTimeout = timer;
   delete globalThis.OffscreenCanvas;
   delete globalThis.Worker;
-  return { drawn, longest, ended: !!ended.length, missed: used.filter(key => !warm.has(key)), late: warm.size - first };
+  // the programs of the scatter are not for the opening
+  const missed = used.filter(key => !warm.has(key) && !(key.split(" | ")[0] in SCATTER));
+  return { drawn, longest, ended: !!ended.length, missed, late: warm.size - first };
 }
 
 async function play({ frames = 260, at = {}, heard: hear, ...options }) {

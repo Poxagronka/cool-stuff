@@ -12,6 +12,7 @@ import { Lighting, lightSources } from "./scene-light.js";
 import { PARTICLES } from "./scene-moods.js";
 import { FIELD, geography, heroHeight, TITLE } from "./scene-coast.js";
 import { crowd, QUAD_VS, texture, UNITS, vertexArray } from "./scene-gl.js";
+import { Rehearsal } from "./scene-rehearsal.js";
 
 // in the order in which the driver gets them: the short ones, those with one long shader, those
 // with two. so the rehearsal of the pipelines begins early and seldom waits for a program
@@ -61,21 +62,23 @@ export class Painter {
     this.grove = mesh.trees.count;
     this.waves = sea.upload(gl);
     this.weather = new WeatherPass();
-    this.queue = [];
     this.spots = mesh.spots;
     this.motes = vertexArray(gl, [[0, new Float32Array(motes * 4), 4, { dynamic: true }]]);
   }
 
-  // a weather pass that came later has its rehearsal here, one a frame. it is drawn like the
-  // weather itself, over the canvas, just before the canvas is cleared.
-  warm(f) {
-    const { gl } = this, [name, program] = this.queue.shift();
-    this.p[name] = program;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.enable(gl.BLEND);
-    gl.viewport(0, 0, 1, 1);
-    if (name === "fall") this.weather.fall(this, f, true);
-    else this.weather.stroke(this, f, name);
+  // the programs that come later have a rehearsal of their own, one look a frame
+  learn(late) {
+    this.late = late;
+    this.rehearsal = new Rehearsal(this.gl);
+    for (const made of Object.entries(late)) this.rehearsal.add(made);
+  }
+
+  rehearse() {
+    this.rehearsal.play();
+    if (this.rehearsal.queue.length) return;
+    Object.assign(this.p, this.late);
+    this.rehearsal.dispose();
+    this.rehearsal = null;
   }
 
   loose({ land, waves, homes }, scale) {
@@ -248,6 +251,7 @@ export class Painter {
 
   draw(f) {
     const { gl } = this;
+    if (this.rehearsal) this.rehearse();
     gl.clearColor(0, 0, 0, 0);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     const fog = f.near && f.mood.uLayer[0] > 0 && f.mood.uVeil !== 0;
@@ -264,7 +268,7 @@ export class Painter {
     const { scatter } = this;
     if (scatter) {
       const sheets = [this.solid.pieces, this.water.pieces];
-      scatter.on = f.near && !!f.push && drift(sheets, f.dt, f.push, scatter.scale);
+      scatter.on = f.near && !!f.push && !!this.p.sim && drift(sheets, f.dt, f.push, scatter.scale);
       if (scatter.on) scatter.step(f.dt, f.push, {
         rock: Math.ceil(this.rock.count * f.share * 1.07), sea: Math.ceil(this.sea.count * f.share * 1.07),
         fir: Math.ceil(f.trees * 1.07 + 1) * (this.fir.count / 3 + this.fir.tips),
@@ -274,10 +278,7 @@ export class Painter {
     }
     f.uniforms.uPins = this.weather.pins(this, f.storm);
     this.bind();
-    if (f.near) {
-      if (this.queue.length) this.warm(f);
-      this.lamp.draw(this, f);
-    }
+    if (f.near) this.lamp.draw(this, f);
     if (fog) this.drawFog(f);
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.depthMask(true);
@@ -369,8 +370,8 @@ export class Painter {
     for (const { texture: tex } of Object.values(this.waves)) gl.deleteTexture(tex);
     this.weather.dispose(gl);
     this.scatter?.dispose();
-    for (const [, { prog }] of this.queue) gl.deleteProgram(prog);
-    for (const { prog } of Object.values(this.p)) gl.deleteProgram(prog);
+    this.rehearsal?.dispose();
+    for (const { prog } of Object.values({ ...this.p, ...this.late })) gl.deleteProgram(prog);
     for (const t of [this.noise, this.map, this.field, this.airMap]) gl.deleteTexture(t);
     const arrays = [this.solid, this.water, this.rock, this.sea, this.motes, this.fir, this.solid.pieces, this.water.pieces];
     for (const { vao, buffers } of arrays.filter(Boolean)) {
