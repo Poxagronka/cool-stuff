@@ -324,7 +324,9 @@ its note, exactly as before. The set reaches the portal once: `app` reads it at
 startup and hands it to `portal.Index`, which sorts the parsed notes into
 `items` and `buried` at load time. Everything the page shows — the results, the
 counts, the tag web — is built from `items`, so nothing has to remember to
-filter, and no request touches the database for it. `/api/hide` and
+filter, and no request touches the database for it. A row also keeps the link as it
+was posted: a shop changes its address, the note follows, and on every reread of the
+index the hiding follows too. By url alone the hidden card came back. `/api/hide` and
 `/me/unhide` write the row and call `index.set_hidden()`, which is one reread of
 four hundred files for a list that changes twice a year.
 

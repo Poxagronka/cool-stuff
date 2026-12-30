@@ -150,3 +150,10 @@ telethon against Saved Messages compared with `SELECT msg_id FROM message WHERE
 private = 1` — beware that this shares the one login (telegram R12); connecting
 read-only from the laptop while the server holds the same session did not throw
 either side off, but it is a coin toss worth avoiding when the logs would do.
+
+**R17.** A clean working tree does not mean the vault is published: a commit whose push
+failed is invisible in `git status`. `gitvault.sweep` runs at the start and after a
+chat message, sends whatever is waiting, and does not touch the network when there is
+nothing. A rebase that conflicts is aborted on the spot. Left open, the next commit
+wrote the `<<<<<<<` marks into a note. Every write to the vault, the push included,
+happens under the one lock.
