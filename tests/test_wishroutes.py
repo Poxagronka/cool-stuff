@@ -162,6 +162,10 @@ async def test_a_private_list_is_not_there(conn):
     for on, status in (("1", 200), ("0", 404), ("0", 404), ("1", 200), ("1", 200)):
         await owner.post(f"/wishlists/{list_id}/public", data={"on": on})
         assert (await guest.get(f"/w/{token}")).status_code == status
+    # the script on the page asks for the answer alone, without the page
+    for on in ("0", "1"):
+        said = await owner.post(f"/wishlists/{list_id}/public", data={"on": on}, headers=JSON)
+        assert (said.status_code, said.json()) == (200, {"public": on == "1"})
     for form in ({}, {"on": "yes"}):
         assert (await owner.post(f"/wishlists/{list_id}/public", data=form)).status_code == 400
     assert (await guest.get(f"/w/{token}")).status_code == 200

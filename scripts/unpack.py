@@ -39,11 +39,13 @@ def source_message(conn: sqlite3.Connection, cluster_id: int) -> dict | None:
     private errand and every shop on the page is refused. Running this script
     is the owner saying he wants what is on that page, which is the decision
     the gate was there to ask about — so it is not asked twice.
+
+    A gift is not a message: whatever is filed under it goes when it goes.
     """
     row = conn.execute(
         "SELECT l.chat_id, l.msg_id, l.first_seen_at"
-        " FROM link l WHERE l.cluster_id = ? ORDER BY l.id LIMIT 1",
-        (cluster_id,),
+        " FROM link l WHERE l.cluster_id = ? AND l.chat_id <> ? ORDER BY l.id LIMIT 1",
+        (cluster_id, pipeline.SITE_CHAT),
     ).fetchone()
     if not row:
         return None
@@ -94,6 +96,19 @@ def add_tags(conn: sqlite3.Connection, root: Path, cluster_id: int, tags: list[s
 BY_HAND = pipeline.BY_HAND
 
 
+def by_hand(conn: sqlite3.Connection, author: str) -> dict:
+    """A message for what came through no chat, stored and ready for store_link."""
+    seat, = conn.execute(
+        "SELECT coalesce(max(msg_id), 0) + 1 FROM message WHERE chat_id = ?", (BY_HAND,)
+    ).fetchone()
+    msg = {
+        "chat_id": BY_HAND, "msg_id": seat, "author": author, "private": False,
+        "sent_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    pipeline.store_message(conn, msg)
+    return msg
+
+
 def bring_in(conn: sqlite3.Connection, url: str, author: str) -> int:
     """Store a container the collector has never seen, and hand back its cluster.
 
@@ -108,15 +123,7 @@ def bring_in(conn: sqlite3.Connection, url: str, author: str) -> int:
     ).fetchone()
     if known:
         return known["cluster_id"]
-    seat, = conn.execute(
-        "SELECT coalesce(max(msg_id), 0) + 1 FROM message WHERE chat_id = ?", (BY_HAND,)
-    ).fetchone()
-    msg = {
-        "chat_id": BY_HAND, "msg_id": seat, "author": author, "private": False,
-        "sent_at": datetime.now().isoformat(timespec="seconds"),
-    }
-    pipeline.store_message(conn, msg)
-    return pipeline.store_link(conn, msg, url)
+    return pipeline.store_link(conn, by_hand(conn, author), url)
 
 
 def reopen(conn: sqlite3.Connection, url: str) -> int | None:
@@ -132,12 +139,13 @@ def reopen(conn: sqlite3.Connection, url: str) -> int | None:
     return row["cluster_id"]
 
 
-async def unpack(conn: sqlite3.Connection, root: Path, cluster_id: int) -> list[int]:
+async def unpack(
+    conn: sqlite3.Connection, root: Path, cluster_id: int, author: str
+) -> list[int]:
     entry = conn.execute(
-        "SELECT url FROM entry WHERE cluster_id = ?", (cluster_id,)
+        "SELECT url, note_path FROM entry WHERE cluster_id = ?", (cluster_id,)
     ).fetchone()
-    msg = source_message(conn, cluster_id)
-    if not entry or not msg:
+    if not entry:
         print(f"cluster {cluster_id}: no such link", file=sys.stderr)
         return []
 
@@ -145,8 +153,13 @@ async def unpack(conn: sqlite3.Connection, root: Path, cluster_id: int) -> list[
     if not inside:
         print(f"cluster {cluster_id}: {entry['url']} is not a container")
         return []
-    print(f"cluster {cluster_id}: {len(inside)} links inside")
+    # the page hands its own address back when some of it did not open
+    whole = entry["url"] not in inside
+    inside = [url for url in inside if url != entry["url"]]
+    print(f"cluster {cluster_id}: {len(inside)} links inside"
+          + ("" if whole else ", the rest did not open: its card stays, run this again later"))
 
+    msg = source_message(conn, cluster_id) or by_hand(conn, author)
     touched: list[int] = []
     for url in inside:
         got = pipeline.store_link(conn, msg, url)
@@ -156,8 +169,18 @@ async def unpack(conn: sqlite3.Connection, root: Path, cluster_id: int) -> list[
             got = reopen(conn, url)
         if got is not None and got not in touched:
             touched.append(got)
-    # the page itself stops being a card: what it was about is the links now
-    pipeline.skipped(conn, cluster_id, entry["url"], "a container, unpacked")
+    conn.commit()
+    if whole:
+        # the page itself stops being a card: what it was about is the links now
+        pipeline.skipped(conn, cluster_id, entry["url"], "a container, unpacked")
+        if entry["note_path"]:
+            if vault.retire(root, entry["note_path"], entry["url"]):
+                conn.execute("UPDATE entry SET note_path = NULL WHERE cluster_id = ?",
+                             (cluster_id,))
+                conn.commit()
+            else:
+                print(f"cluster {cluster_id}: {entry['note_path']} is not provably its note,"
+                      " left alone")
     print(f"cluster {cluster_id}: {len(touched)} clusters to write")
     return touched
 
@@ -181,27 +204,29 @@ async def main() -> int:
 
     touched: list[int] = []
     for cluster_id in starts:
-        touched += await unpack(conn, root, cluster_id)
+        touched += await unpack(conn, root, cluster_id, args.by)
 
-    gate = asyncio.Semaphore(4)
+    # a cluster can fold into another on the way, and its links say which one
+    links = {c: conn.execute("SELECT id FROM link WHERE cluster_id = ?", (c,)).fetchone()["id"]
+             for c in touched}
+    # one at a time: two clusters that turn out to be one page would otherwise
+    # both write a note for it
     written: list[int] = []
-
-    async def one(cluster_id: int) -> None:
-        async with gate:
-            try:
-                path = await pipeline.process_entry(conn, cluster_id, root)
-            except Exception as exc:
-                print(f"  cluster {cluster_id} failed: {exc}", file=sys.stderr, flush=True)
-                return
-            written.append(cluster_id)
-            print(f"  [{len(written)}/{len(touched)}] {path.name if path else 'skipped'}",
-                  flush=True)
-
-    await asyncio.gather(*(one(c) for c in touched))
+    for cluster_id in touched:
+        try:
+            path = await pipeline.process_entry(conn, cluster_id, root)
+        except Exception as exc:
+            print(f"  cluster {cluster_id} failed: {exc}", file=sys.stderr, flush=True)
+            continue
+        written.append(cluster_id)
+        print(f"  [{len(written)}/{len(touched)}] {path.name if path else 'skipped'}",
+              flush=True)
     conn.commit()
 
     if args.tag:
-        tagged = sum(add_tags(conn, root, c, args.tag) for c in written)
+        ended = {conn.execute("SELECT cluster_id FROM link WHERE id = ?", (links[c],))
+                 .fetchone()["cluster_id"] for c in written}
+        tagged = sum(add_tags(conn, root, c, args.tag) for c in ended)
         conn.commit()
         print(f"tagged {tagged} notes with {', '.join(args.tag)}")
     print(f"Done: {len(written)} of {len(touched)}.")

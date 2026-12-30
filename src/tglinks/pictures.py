@@ -16,11 +16,12 @@ logo.
 import json
 import logging
 import re
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 from selectolax.parser import HTMLParser
 
+from . import canon
 from .config import GOOGLE_CSE_CX, GOOGLE_CSE_KEY, HTTP_TIMEOUT
 
 log = logging.getLogger("tglinks")
@@ -54,18 +55,6 @@ MIN_SIDE = 200
 FLOOR = 1
 
 
-def _absolute(src: str, base: str) -> str:
-    """An address that can actually be fetched, or nothing."""
-    src = (src or "").strip()
-    if not src or src.startswith(("data:", "blob:", "javascript:", "#")):
-        return ""
-    full = urljoin(base, src)
-    parts = urlsplit(full)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        return ""
-    return full
-
-
 def _plausible(url: str) -> bool:
     if any(junk in url for junk in OFFSITE_JUNK):
         return False
@@ -87,29 +76,41 @@ def _declared_size(node_attrs: dict, url: str) -> int:
     return min(sides) if sides else 0
 
 
-def _from_jsonld(tree: HTMLParser, base: str) -> list[str]:
-    """Images a page publishes about itself in structured data.
+def _elsewhere(url: object, base: str) -> bool:
+    """Whether a product gives an address that is not the page it is printed on."""
+    full = canon.absolute(url, base) if isinstance(url, str) else ""
+    return bool(full) and not canon.is_bare_root(full) and not canon.same_page(full, base)
+
+
+def _from_jsonld(tree: HTMLParser, base: str) -> tuple[list[str], list[str]]:
+    """Images a page publishes in structured data: its own, and those of others.
 
     A shop describing its own Product names the product photo here, which is
     exactly the picture wanted and never the logo. Worth walking the whole
     tree: the useful node is often buried in a @graph or an itemListElement.
     """
-    out: list[str] = []
+    own: list[str] = []
+    others: list[str] = []   # recommended products, described in the same markup
     for node in tree.css('script[type="application/ld+json"]'):
         try:
             data = json.loads(node.text())
         except (ValueError, TypeError):
             continue
-        stack = [data]
+        stack = [(data, own)]
         while stack:
-            here = stack.pop(0)
+            here, out = stack.pop(0)
             if isinstance(here, list):
-                stack.extend(here)
+                stack.extend((v, out) for v in here)
                 continue
             if not isinstance(here, dict):
                 continue
-            stack.extend(v for v in here.values() if isinstance(v, (dict, list)))
             kind = str(here.get("@type", "")).lower()
+            if "product" in kind and _elsewhere(here.get("url"), base):
+                out = others
+            stack.extend(
+                (v, others if k in ("isRelatedTo", "isSimilarTo") else out)
+                for k, v in here.items() if isinstance(v, (dict, list))
+            )
             if kind in ("organization", "website", "breadcrumblist", "searchaction"):
                 continue   # its "image" is the logo
             for key in ("image", "thumbnailUrl", "contentUrl"):
@@ -122,10 +123,12 @@ def _from_jsonld(tree: HTMLParser, base: str) -> list[str]:
     # structured data is trusted about which picture matters, not about what
     # the file is: a shop that declares its header logo as the page image is
     # still declaring a logo, and the filename says so
-    return [
-        u for u in (_absolute(o, base) for o in out)
-        if u and _plausible(u) and not FURNITURE.search(u)
-    ]
+    own, others = (
+        [u for u in (canon.absolute(o, base) for o in out)
+         if u and _plausible(u) and not FURNITURE.search(u)]
+        for out in (own, others)
+    )
+    return own, others
 
 
 def _src_of(attrs: dict) -> str:
@@ -165,14 +168,15 @@ def candidates(html: str, base: str) -> list[tuple[int, str]]:
             scored[url] = score
 
     # structured data is the page telling us which picture is the subject
-    for url in _from_jsonld(tree, base):
+    own, others = _from_jsonld(tree, base)
+    for url in own:
         offer(url, 6)
 
     main = _in_main(tree)
     for img in tree.css("img"):
         attrs = img.attributes
         raw = _src_of(attrs)
-        url = _absolute(raw, base)
+        url = canon.absolute(raw, base)
         if not url or not _plausible(url):
             continue
 
@@ -193,6 +197,10 @@ def candidates(html: str, base: str) -> list[tuple[int, str]]:
         if len(attrs.get("alt") or "") > 8:
             score += 1
         offer(url, score)
+
+    # last among the equals: on a shelf page they are all there is
+    for url in others:
+        offer(url, FLOOR)
 
     return sorted(((s, u) for u, s in scored.items() if s >= FLOOR), key=lambda p: -p[0])
 
@@ -277,7 +285,7 @@ async def from_brand(url: str) -> str:
             continue
         if not _links_back(raw, handle):
             continue
-        found = _absolute(enrich._from_html(raw, home).image, home)
+        found = canon.absolute(enrich._from_html(raw, home).image, home)
         if found and _plausible(found):
             return found
         picked = pick(raw, home)

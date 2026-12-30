@@ -68,7 +68,9 @@ shown for the note is recomputed from the resolved url; the shortener's host is
 not what the link is about. When a rename or a merge leaves an old note behind,
 it is only deleted if the url inside the file matches the entry it is supposed
 to belong to (see R6 — two links can share a stem). The vault is a pushed git
-repo, so refusing to delete is always the cheaper mistake.
+repo, so refusing to delete is always the cheaper mistake. A merge hands the note
+over with the entry and deletes nothing until the replacement is written: it once
+deleted first, and a model that was out left no note at all.
 
 **R12.** A note whose title only changed case is not a rename on macOS. The
 filesystem folds case, so `Gnuhr.md` and `GNUHR.md` are one file: the new note
@@ -81,7 +83,10 @@ when the path it is about to unlink is `samefile` as the note just written, and
 `write` renames the on-disk entry to the spelling the database is going to
 record. Both checks are worth keeping even though Fly runs Linux: the vault is
 authored and read on a mac. Verify by counting `entry.note_path` against files
-on disk after any bulk run — they must be equal.
+on disk after any bulk run — they must be equal. The other half was found later:
+on the server's case-sensitive disk `Shoes` and `SHOES` of two shops were two free
+names, and the renaming put the second over the first. So a name that differs only
+in case is taken, on any disk.
 
 The rename the mac declined is still owed, and it comes due the moment the
 vault reaches Linux: see deployment R13.
@@ -105,7 +110,8 @@ dedup. `containers.expand` opens such a page and returns what is inside; the
 substitution happens in `pipeline.widen`, before the first row is written, so
 everything downstream only ever sees ordinary links. A reader that does not
 recognise the url returns None and the link travels on untouched — which is the
-normal case.
+normal case. A page that opened only in part keeps its own link beside the items,
+or the rest of them would be lost without a word.
 
 Two shapes are read so far, and they need opposite tricks:
 
@@ -171,3 +177,29 @@ same, and ten retries over several minutes did not change it. `gcloud services
 enable` returning success is about Service Usage, not about Custom Search
 letting the project in — that side has its own clock. So it is waited out, not
 debugged, and the ladder is built to work without it.
+
+**R18.** `og:url` is a claim, not a fact. It is taken only when it names the same page
+and loses no parameter of the posted link: shops declare the default variant for
+`?variant=2`, a collection, or another product. A false merge puts one product's
+name and price on another, a missed one leaves two notes. The end of a redirect is
+taken under the same doubt, and never when it is a challenge, a sign-in, a consent
+page or the front page. Pictures and JSON-LD products are the other way round: they
+are read against the address the redirects ended at, also inside one shop.
+
+**R19.** A change in what `canon.key` answers needs a higher `KEYS_VERSION` in
+`db.py`: the keys are stored, and `db.connect` recomputes them once per version. `ad_id`
+and `campaign_id` leave the key only beside a mark of an advertisement click (`utm_*`,
+`gclid`, `fbclid`): on a site of classified ads they are the page.
+
+**R20.** A refusal (no answer at all, 403, 429, 5xx, or a challenge that comes with a 200)
+is not data. It
+changes no url, title or status of a card that was read before, and
+`pipeline.after_refusal` is the one place that decides so. `entry.http_status` belongs
+to the reading the card was made of. A title proves nothing: a card that was never
+read has one too, from the model or from the domain. A chat link with nothing yet is
+`dead` with a 403 or worse, and `saved.unfinished` asks again with growing pauses.
+
+**R21.** An address with a broken port or bracket is no address. `canon.normalise`,
+`key` and `domain` answer with an empty string and `canon.absolute` does the same for
+what a page names in its markup, so no caller needs a guard of its own. Python raises
+`ValueError` for these, and one such link stopped the saved pull for good.

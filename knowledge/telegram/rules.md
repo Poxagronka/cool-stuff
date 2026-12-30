@@ -68,7 +68,9 @@ only, unless every sighting is private — what the owner wrote beside the link
 in his own saved messages never faced the triage gate and is dropped from the
 note and from every prompt. The other direction matters too: a cluster the gate
 refused reopens the moment a genuinely public sighting turns up, because there
-was never anything to guard once the group has the link.
+was never anything to guard once the group has the link. The
+name and the date on a public note come from the public message as well, also when
+the private saving is older.
 
 **R11.** Saved Messages answers to three names: `me`, your own `@username` and
 your numeric user id. The backfill derives the private flag from the resolved

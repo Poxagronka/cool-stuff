@@ -44,6 +44,7 @@ def guest_of(request: Request) -> str:
 
 def items_of(request: Request, row: sqlite3.Row, mine: bool) -> list[dict]:
     state, guest = request.app.state, guest_of(request)
+    wishfetch.let_go(state)
     found = wishes.wishes_of(state.conn, row["id"])
     for wish in found:
         if wishfetch.due(wish):
@@ -212,16 +213,16 @@ async def publish_list(list_id: Id, request: Request) -> Response:
     if on not in ("0", "1"):
         raise HTTPException(status_code=400, detail="Say whether to open or close the list.")
     wishes.set_public(request.app.state.conn, row["owner"], list_id, on == "1")
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"public": on == "1"})
     return RedirectResponse(f"/w/{row['token']}", status_code=303)
 
 
 @router.post("/wishlists/{list_id}/delete")
 async def delete_list(list_id: Id, request: Request) -> Response:
     row, state = own_list(request, list_id), request.app.state
-    held = wishes.wishes_of(state.conn, list_id)
     wishes.delete(state.conn, row["owner"], list_id)
-    for wish in held:
-        wishfetch.let_go(state, wish)
+    wishfetch.let_go(state)
     return RedirectResponse(home_of(request), status_code=303)
 
 
@@ -272,7 +273,8 @@ async def upload_picture(list_id: Id, wish_id: Id, request: Request) -> dict:
 
 @router.post("/wishlists/{list_id}/wish/{wish_id}/remove")
 async def remove_wish(list_id: Id, wish_id: Id, request: Request) -> dict:
-    wish, state = own_wish(request, list_id, wish_id), request.app.state
+    own_wish(request, list_id, wish_id)
+    state = request.app.state
     wishes.remove(state.conn, request.state.account["id"], list_id, wish_id)
-    wishfetch.let_go(state, wish)
+    wishfetch.let_go(state)
     return {"ok": True}

@@ -5,7 +5,7 @@ import json
 
 import httpx
 
-from tglinks import sites
+from tglinks import enrich, sites
 
 IG_EMBED = """<html><body>
 <a class="UsernameText">wild_bear_outdoor</a>
@@ -91,3 +91,37 @@ def test_an_unknown_site_is_left_to_the_generic_ladder():
             return await sites.probe(c, "https://arcteryx.com/beta-lt")
 
     assert run(go()) is None
+
+
+def test_the_app_store_is_asked_about_the_country_in_the_link():
+    asked = []
+
+    def handler(request):
+        asked.append(request.url.params.get("country"))
+        return httpx.Response(200, json={"results": [
+            {"trackName": "Clark", "formattedPrice": "9,99 zł"}]})
+
+    async def go(url):
+        async with client_for(handler) as c:
+            return await sites.probe(c, url)
+
+    assert run(go("https://apps.apple.com/pl/app/clark/id12345678"))["price"] == "9,99 zł"
+    run(go("https://apps.apple.com/app/id12345678"))
+    assert asked == ["pl", None]
+
+
+def test_a_tiktok_short_link_says_where_it_led():
+    video = "https://www.tiktok.com/@nordarun/video/7300000000000000000"
+
+    def handler(request):
+        if request.url.host == "vm.tiktok.com":
+            return httpx.Response(302, headers={"location": f"{video}?_r=1"})
+        return httpx.Response(200, json={"title": "Boots", "author_name": "nordarun"})
+
+    async def go():
+        async with client_for(handler) as c:
+            return await enrich.tier_site(c, "https://vm.tiktok.com/ZMabc/")
+
+    meta = run(go())
+    assert meta.landed == video
+    assert enrich.final_url(meta.url, meta) == video.replace("www.", "")

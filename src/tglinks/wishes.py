@@ -14,6 +14,7 @@ import json
 import secrets
 import sqlite3
 import unicodedata
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 from . import canon, covers, triage
@@ -49,8 +50,12 @@ CREATE TABLE IF NOT EXISTS wish (
   added_at    TEXT NOT NULL,
   -- 0 in the vault, 1 kept out of it, 2 on its way back in
   kept_out    INTEGER NOT NULL DEFAULT 0,
+  -- the site did not let us in: from this moment on the next look asks again
+  retry_at    TEXT NOT NULL DEFAULT '',
   UNIQUE (list_id, url)
 );
+-- wishes that are gone and whose hidden note may still be there
+CREATE TABLE IF NOT EXISTS wish_leaving (wish_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS wish_image (
   wish_id INTEGER PRIMARY KEY,
   mime    TEXT NOT NULL,
@@ -85,6 +90,11 @@ OWNED = "list_id = (SELECT id FROM wishlist WHERE id = ? AND owner = ?)"
 def setup(conn: sqlite3.Connection) -> None:
     covers.setup(conn)
     conn.executescript(SCHEMA)
+    if "retry_at" not in {r["name"] for r in conn.execute("PRAGMA table_info(wish)")}:
+        conn.execute("ALTER TABLE wish ADD COLUMN retry_at TEXT NOT NULL DEFAULT ''")
+        # the gifts a refusal left empty before anybody took note of refusals
+        conn.execute("UPDATE wish SET retry_at = added_at WHERE status = 'ready'"
+                     " AND title = domain AND image = '' AND price = ''")
     conn.commit()
 
 
@@ -108,12 +118,9 @@ def web_url(raw) -> str:
     if not url or " " in url:
         return ""
     url = clean_url(canon.add_scheme(url))
-    try:
-        parts = urlsplit(url)
-        # raises on a broken port or address, here rather than at the first use
-        canon.key(url)
-    except ValueError:
+    if not canon.key(url):
         return ""
+    parts = urlsplit(url)
     if parts.scheme.lower() not in ("http", "https") or "." not in (parts.hostname or ""):
         return ""
     return url
@@ -193,6 +200,8 @@ def delete(conn: sqlite3.Connection, owner: int, list_id: int) -> bool:
             "DELETE FROM wishlist WHERE id = ? AND owner = ?", (list_id, owner)
         ).rowcount
         if gone:
+            conn.execute("INSERT OR IGNORE INTO wish_leaving"
+                         " SELECT id FROM wish WHERE list_id = ? AND kept_out = 1", (list_id,))
             conn.execute("DELETE FROM wish_image WHERE wish_id IN"
                          " (SELECT id FROM wish WHERE list_id = ?)", (list_id,))
             conn.execute("DELETE FROM wish WHERE list_id = ?", (list_id,))
@@ -222,11 +231,14 @@ def lists_of(conn: sqlite3.Connection, owner: int, only_public: bool) -> list[sq
 
 
 def holding(conn: sqlite3.Connection, owner: int, url: str) -> set[int]:
-    """Which of this owner's lists already carry the url."""
+    """Which of this owner's lists already carry the product, the way `add` sees it."""
+    if not (url := web_url(url)):
+        return set()
+    key = canon.key(url)
     rows = conn.execute(
-        "SELECT w.list_id FROM wish w JOIN wishlist l ON l.id = w.list_id"
-        " WHERE l.owner = ? AND w.url = ?", (owner, url))
-    return {r["list_id"] for r in rows}
+        "SELECT w.list_id, w.url FROM wish w JOIN wishlist l ON l.id = w.list_id"
+        " WHERE l.owner = ?", (owner,))
+    return {r["list_id"] for r in rows if canon.key(r["url"]) == key}
 
 
 # ---------------------------------------------------------------- the wishes
@@ -255,7 +267,9 @@ def choose_vault(conn: sqlite3.Connection, row: sqlite3.Row, on: bool) -> None:
     now = in_vault(row)
     if now is None or now == on:
         return
-    conn.execute("UPDATE wish SET kept_out = ? WHERE id = ?", (2 if on else 1, row["id"]))
+    # a wait left from an earlier refusal can be as long as the gift is old
+    conn.execute("UPDATE wish SET kept_out = ?, retry_at = CASE WHEN ? AND retry_at <> ''"
+                 " THEN ? ELSE retry_at END WHERE id = ?", (2 if on else 1, on, _now(), row["id"]))
     conn.commit()
 
 
@@ -334,6 +348,8 @@ def edit(conn: sqlite3.Connection, owner: int, list_id: int, wish_id: int, chang
 
 def remove(conn: sqlite3.Connection, owner: int, list_id: int, wish_id: int) -> bool:
     with conn:
+        conn.execute("INSERT OR IGNORE INTO wish_leaving SELECT id FROM wish"
+                     f" WHERE id = ? AND kept_out = 1 AND {OWNED}", (wish_id, list_id, owner))
         gone = conn.execute(
             f"DELETE FROM wish WHERE id = ? AND {OWNED}", (wish_id, list_id, owner)).rowcount
         if gone:
@@ -341,19 +357,44 @@ def remove(conn: sqlite3.Connection, owner: int, list_id: int, wish_id: int) -> 
     return bool(gone)
 
 
-def finish(conn: sqlite3.Connection, wish_id: int, found: dict) -> None:
-    """What the page gave, into the fields nobody has filled in meanwhile."""
+def leaving(conn: sqlite3.Connection) -> list[int]:
+    """The removed wishes whose hidden note is still to be taken away."""
+    return [r["wish_id"] for r in conn.execute("SELECT wish_id FROM wish_leaving")]
+
+
+def left(conn: sqlite3.Connection, wish_id: int) -> None:
+    conn.execute("DELETE FROM wish_leaving WHERE wish_id = ?", (wish_id,))
+    conn.commit()
+
+
+def finish(conn: sqlite3.Connection, wish_id: int, found: dict, again: bool = False) -> None:
+    """What the page gave, into the fields nobody has filled in meanwhile.
+
+    With `again` the page is worth another reading. The wait for it is as long
+    as the gift is old, so it doubles each time and a shop is never pestered.
+    A gift on its way back into the vault waits a day at most: it can be a year
+    old, and the member has asked for it today.
+    """
+    row = conn.execute("SELECT added_at, kept_out FROM wish WHERE id = ?", (wish_id,)).fetchone()
+    if row is None:
+        return
+    now, retry_at = datetime.now(), ""
+    if again:
+        age = now - datetime.fromisoformat(row["added_at"])
+        if row["kept_out"] == 2:
+            age = min(age, timedelta(days=1))
+        retry_at = (now + max(age, timedelta(minutes=10))).isoformat(timespec="microseconds")
     new = {"title": "", "description": "", "image": "", "price": "", "tags": "[]",
-           **cleaned(found)}
+           **cleaned(found), "retry_at": retry_at}
     conn.execute(
-        "UPDATE wish SET status = 'ready',"
-        " title = COALESCE(NULLIF(title, ''), NULLIF(:title, ''), domain),"
+        "UPDATE wish SET status = 'ready', retry_at = :retry_at,"
+        " title = COALESCE(NULLIF(NULLIF(title, ''), domain), NULLIF(:title, ''), domain),"
         " description = COALESCE(NULLIF(description, ''), :description),"
         " image = COALESCE(NULLIF(image, ''), :image),"
         " price = COALESCE(NULLIF(price, ''), :price),"
         " tags = COALESCE(NULLIF(tags, '[]'), :tags)"
-        " WHERE id = :id AND status = 'loading'",
-        {**new, "id": wish_id},
+        " WHERE id = :id AND (status = 'loading' OR retry_at <> '' OR :again AND kept_out = 2)",
+        {**new, "id": wish_id, "again": again},
     )
     conn.commit()
 

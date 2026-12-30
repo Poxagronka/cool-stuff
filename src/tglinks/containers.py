@@ -61,6 +61,8 @@ def _outward(urls: list[str], skip: tuple[str, ...] = ()) -> list[str]:
     for url in urls:
         if not isinstance(url, str) or not url.lower().startswith(("http://", "https://")):
             continue
+        if not canon.key(url):
+            continue
         host = (urlsplit(url).hostname or "").lower()
         if any(host == s or host.endswith("." + s) for s in skip):
             continue
@@ -229,7 +231,13 @@ async def mywishlist(client: httpx.AsyncClient, url: str, host: str) -> list[str
     # a stub that will not open is dropped rather than kept: the note it would
     # write is named after the interstitial and says nothing about the thing
     shops = await asyncio.gather(*(one(stub) for stub in stubs))
-    return _outward([s for s in shops if s], skip=(host,)) or None
+    found = _outward([s for s in shops if s], skip=(host,))
+    if found and not all(shops):
+        # the page stays beside what came out of it, or nothing would be left
+        # to say that there was more
+        log.warning("%s: %s of %s items did not open", url, shops.count(""), len(shops))
+        found.append(url)
+    return found or None
 
 
 READERS = (notion, mywishlist)
@@ -249,7 +257,10 @@ async def expand(url: str) -> list[str]:
         for reader in READERS:
             try:
                 found = await reader(client, url, host)
-            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            except Exception as exc:
+                # the page decides what goes wrong here. whatever it is, the
+                # saved pull must be able to walk past this message
+                log.warning("a container could not be read: %r", exc)
                 continue
             if found:
                 log.info("%s is a container: %s links inside", url, len(found))
