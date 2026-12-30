@@ -144,14 +144,46 @@ def home_of(request: Request) -> str:
     return authweb.user_href(request.state.account["name"])
 
 
+def list_json(row: sqlite3.Row, count: int, has: bool) -> dict:
+    return {"id": row["id"], "name": row["name"], "token": row["token"],
+            "public": bool(row["public"]), "count": count, "has": has}
+
+
+def put_wish(request: Request, row: sqlite3.Row, url: str) -> sqlite3.Row:
+    """The link on the list. A card already on the site needs no second reading."""
+    state = request.app.state
+    wish = wishes.add(state.conn, row["owner"], row["id"], url, wishfetch.from_card(state, url))
+    if isinstance(wish, str):
+        raise HTTPException(status_code=400, detail=wish)
+    if wishfetch.due(wish):
+        wishfetch.ensure(state, wish)
+    return wish
+
+
 @router.get("/api/wishlists")
 async def my_lists(request: Request, url: str = "") -> list[dict]:
     """The viewer's wishlists for the save menu, each saying whether it holds the url."""
     conn, me = request.app.state.conn, request.state.account["id"]
     has = wishes.holding(conn, me, url) if url else set()
-    return [{"id": row["id"], "name": row["name"], "token": row["token"],
-             "public": bool(row["public"]), "count": row["count"], "has": row["id"] in has}
+    return [list_json(row, row["count"], row["id"] in has)
             for row in wishes.lists_of(conn, me, only_public=False)]
+
+
+@router.post("/api/wishlists")
+async def new_list_api(request: Request) -> dict:
+    """A new private list from the save menu, with the card already on it."""
+    payload = await json_body(request)
+    # the link first: a refused one must not leave an empty list behind
+    url = wishes.web_url(payload.get("url"))
+    if not url:
+        raise HTTPException(status_code=400, detail="That is not a web link.")
+    row = wishes.create(request.app.state.conn, request.state.account["id"],
+                        str(payload.get("name") or ""))
+    if row is None:
+        raise HTTPException(status_code=400, detail="The name is taken or empty, "
+                            "or there are too many wishlists.")
+    put_wish(request, row, url)
+    return list_json(row, 1, True)
 
 
 @router.post("/wishlists/new")
@@ -195,18 +227,12 @@ async def delete_list(list_id: Id, request: Request) -> Response:
 
 @router.post("/wishlists/{list_id}/add")
 async def add_wish(list_id: Id, request: Request) -> dict:
-    """A new wish by its link. A card already on the site needs no second reading."""
+    """A new wish by its link."""
     row = own_list(request, list_id)
     url = wishes.web_url((await json_body(request)).get("url"))
     if not url:
         raise HTTPException(status_code=400, detail="That is not a web link.")
-    state = request.app.state
-    wish = wishes.add(state.conn, row["owner"], list_id, url, wishfetch.from_card(state, url))
-    if isinstance(wish, str):
-        raise HTTPException(status_code=400, detail=wish)
-    if wishfetch.due(wish):
-        wishfetch.ensure(state, wish)
-    return item_json(request, wish["id"])
+    return item_json(request, put_wish(request, row, url)["id"])
 
 
 @router.post("/wishlists/{list_id}/wish/{wish_id}")

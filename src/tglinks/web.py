@@ -255,13 +255,16 @@ _PAGE = """<!doctype html>
   }
   .save:hover, .save[aria-expanded="true"] { color: var(--text); border-color: var(--line-hi); }
   .save:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
-  /* the menu a save opens: the viewer's boards, and a box to name a new one */
+  /* the menu a save opens: the viewer's boards and wishlists, each with a box to
+     name a new one. it takes the focus itself, so it draws no ring */
   .pop {
     position: absolute; z-index: 30; width: 240px; padding: 6px;
     background: var(--raise); border: 1px solid var(--line-hi); border-radius: 10px;
-    box-shadow: 0 12px 30px rgb(0 0 0 / .45); font-size: 13px;
+    box-shadow: 0 12px 30px rgb(0 0 0 / .45); font-size: 13px; outline: none;
+    scroll-margin: 8px;
   }
-  .plist { max-height: 240px; overflow-y: auto; color: var(--dim); }
+  .plist { max-height: 168px; overflow-y: auto; color: var(--dim); }
+  .plist:not(:has(.prow)) { padding: 4px 8px; }
   .prow {
     display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px;
     font: inherit; color: var(--text); text-align: left; background: none;
@@ -275,7 +278,7 @@ _PAGE = """<!doctype html>
     background: var(--bg); border: 1px solid var(--line); border-radius: 7px; outline: none;
   }
   .pnew:focus { border-color: var(--dim); }
-  .plists { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .plists + .plists { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
   .plists .lead { display: block; padding: 4px 8px 2px; }
   a.prow { text-decoration: none; }
   .psay { color: var(--dim); font-size: 12px; padding: 4px 2px 0; }
@@ -331,12 +334,16 @@ _PAGE = """<!doctype html>
 
 <footer>Links from one Telegram chat. Grows on its own.</footer>
 {sheet_markup}
-<div class="pop" id="pop" role="dialog" aria-label="Save to a board or a wishlist" hidden>
-  <div class="plist" id="plist"></div>
-  <input class="pnew" id="pnew" type="text" maxlength="60" autocomplete="off"
-         placeholder="New board, then Enter" aria-label="New board">
-  <div class="plists" id="plists" hidden><span class="lead">Wishlists</span>
-    <div class="plist" id="wlist"></div></div>
+<div class="pop" id="pop" role="dialog" aria-label="Save to a board or a wishlist"
+     tabindex="-1" hidden>
+  <div class="plists"><span class="lead">Boards</span>
+    <div class="plist" id="plist"></div>
+    <input class="pnew" id="pnew" type="text" maxlength="60" autocomplete="off"
+           placeholder="New board, then Enter" aria-label="New board"></div>
+  <div class="plists"><span class="lead">Wishlists</span>
+    <div class="plist" id="wlist"></div>
+    <input class="pnew" id="wnew" type="text" maxlength="60" autocomplete="off"
+           placeholder="New wishlist, then Enter" aria-label="New wishlist"></div>
   <div class="psay" id="psay" hidden></div>
 </div>
 
@@ -586,10 +593,13 @@ async function hideCard(url) {
 }
 
 // the save menu. one element for the whole page, moved to whichever card asked.
-// board names are typed by people, so they only ever reach it as textContent
+// the names in it are typed by people, so they only ever reach it as textContent
 const Pins = (() => {
-  const pop = $("#pop"), list = $("#plist"), input = $("#pnew"), said = $("#psay");
-  const wishes = $("#wlist");
+  const pop = $("#pop"), said = $("#psay");
+  const parts = [
+    { path: "/api/boards", what: "boards", box: $("#plist"), input: $("#pnew"), draw: row },
+    { path: "/api/wishlists", what: "wishlists", box: $("#wlist"), input: $("#wnew"), draw: wish },
+  ];
   let url = "", anchor = null, mine = 0;
 
   function say(text) { said.hidden = !text; said.textContent = text || ""; }
@@ -629,14 +639,22 @@ const Pins = (() => {
     return el;
   }
 
-  async function lists(t) {
+  // a ticket, like every other request on the page: a slow answer for the card
+  // before must not fill the menu of this one
+  async function load({ path, what, box, draw }, t) {
+    box.textContent = "Loading\u2026";
+    let data;
     try {
-      const r = await fetch("/api/wishlists?" + new URLSearchParams({ url }));
-      const data = r.ok ? await r.json() : [];
-      if (t !== mine) return;
-      wishes.replaceChildren(...data.map(wish));
-      $("#plists").hidden = !data.length;
-    } catch (err) { /* the boards above say that the server is away */ }
+      const r = await fetch(path + "?" + new URLSearchParams({ url }));
+      if (!r.ok) throw new Error(r.status);
+      data = await r.json();
+    } catch (err) {
+      if (t === mine) box.textContent = `Could not load your ${what}.`;
+      return;
+    }
+    if (t !== mine) return;
+    box.replaceChildren(...data.map(draw));
+    if (!data.length) box.textContent = `No ${what} yet.`;
   }
 
   async function give(el) {
@@ -661,31 +679,25 @@ const Pins = (() => {
     pop.style.left = `${Math.max(8, Math.min(r.right - 240, innerWidth - 256)) + scrollX}px`;
   }
 
+  // on a low card the menu hangs past the edge of the screen
+  function reveal() { pop.scrollIntoView({ block: "nearest" }); }
+
   async function open(button) {
     const again = anchor === button;
     shut(again);
     if (again) return;
     anchor = button; url = button.dataset.save;
     button.setAttribute("aria-expanded", "true");
-    list.textContent = "Loading your boards\u2026"; input.value = ""; say("");
-    pop.hidden = false; place(); input.focus();
-    // a ticket, like every other request on the page: a slow answer for the
-    // card before must not fill the menu of this one
-    const t = ++mine;
-    $("#plists").hidden = true;
-    lists(t);
-    let data;
-    try {
-      const r = await fetch("/api/boards?" + new URLSearchParams({ url }));
-      if (!r.ok) throw new Error(r.status);
-      data = await r.json();
-    } catch (err) {
-      if (t === mine) list.textContent = "Could not load your boards.";
-      return;
-    }
-    if (t !== mine) return;
-    list.replaceChildren(...data.map(row));
-    if (!data.length) list.textContent = "No boards yet.";
+    for (const part of parts) part.input.value = "";
+    say("");
+    // the menu and not an input: on a phone an input pulls up the keyboard,
+    // and the keyboard covers the menu
+    pop.hidden = false; place(); pop.focus({ preventScroll: true }); reveal();
+    const t = ++mine, at = scrollY;
+    await Promise.all(parts.map(part => load(part, t)));
+    // the lists have made it taller. whoever has scrolled on meanwhile is not
+    // pulled back
+    if (t === mine && at === scrollY) reveal();
   }
 
   function shut(focus = true) {
@@ -716,26 +728,27 @@ const Pins = (() => {
     if ((!r || !r.ok) && t === mine) { mark(el, was); say("That did not save. Try again."); }
   }
 
-  input.addEventListener("keydown", async e => {
+  async function create(e, { path, box, input, draw }) {
     if (e.key !== "Enter" || !input.value.trim() || input.disabled) return;
     e.preventDefault();
     const name = input.value, t = mine;
     // one create at a time: a second Enter would only come back as a clash
     input.disabled = true;
-    const r = await post("/api/boards", { name, url });
-    const made = r && r.ok ? await r.json().catch(() => null) : null;
+    const r = await post(path, { name, url });
+    const made = r ? await r.json().catch(() => null) : null;
     input.disabled = false;
     if (t !== mine) return;
-    input.focus();
-    if (!made) {
-      say(r && r.status === 400
-        ? "That name is taken, or empty." : "Could not reach the server.");
+    // not when the other input is being typed in by now
+    if (!document.activeElement.matches(".pnew")) input.focus();
+    if (!made || !r.ok) {
+      say(made && typeof made.detail === "string" ? made.detail : "Could not reach the server.");
       return;
     }
-    if (!list.querySelector(".prow")) list.textContent = "";
-    list.prepend(row(made));
+    if (!box.querySelector(".prow")) box.textContent = "";
+    box.prepend(draw(made));
     input.value = ""; say("");
-  });
+  }
+  for (const part of parts) part.input.addEventListener("keydown", e => create(e, part));
 
   return { open, shut, toggle, give, get isOpen() { return !pop.hidden; } };
 })();

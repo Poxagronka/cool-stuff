@@ -290,8 +290,8 @@ async def new_board_api(request: Request) -> dict:
     payload = await json_body(request)
     row = boards.create(app.state.conn, me, str(payload.get("name") or ""))
     if row is None:
-        raise HTTPException(status_code=400, detail="the name is taken or empty, "
-                            "or there are too many boards")
+        raise HTTPException(status_code=400, detail="The name is taken or empty, "
+                            "or there are too many boards.")
     url = visible_url(payload.get("url"))
     if url:
         boards.toggle_pin(app.state.conn, me, row["id"], url)
