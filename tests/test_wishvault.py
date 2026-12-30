@@ -389,3 +389,30 @@ def test_the_switch_over_http(site, monkeypatch):
         assert refused.status_code == 400
 
     asyncio.run(go())
+
+
+def test_a_gift_is_not_a_page_filed_by_hand(site):
+    # unpack.py files a whole list under one message, and that message is number
+    # one of its chat, as the first gift is of the site's
+    old = "https://other.example/ear-cuff"
+    pipeline.store_link(site.conn, {
+        "chat_id": pipeline.BY_HAND, "msg_id": 1, "sent_at": "2029-01-01T10:00:00+00:00"}, old)
+
+    async def go():
+        await pipeline.process_entry(site.conn, 1, site.vault)
+        return await give(site)
+
+    wish = asyncio.run(go())
+    assert wish["id"] == 1 and site.fetched == [old, URL]
+    assert [row["raw_url"] for row in site.conn.execute("SELECT raw_url FROM link ORDER BY id")
+            ] == [old, URL]
+    assert answer(site, wish)["vault"] is True
+
+
+def test_a_link_does_not_inherit_an_entry_left_without_links(site):
+    # sqlite hands the id of the newest link out again once that link is deleted
+    pipeline.store_link(site.conn, CHAT, "https://other.example/ear-cuff")
+    site.conn.execute("DELETE FROM link")
+    cluster = pipeline.store_link(site.conn, CHAT, URL)
+    row = site.conn.execute("SELECT url FROM entry WHERE cluster_id = ?", (cluster,)).fetchone()
+    assert row["url"] == URL
