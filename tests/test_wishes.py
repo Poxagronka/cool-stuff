@@ -66,7 +66,7 @@ def test_an_old_database_gets_the_default_backdrop(tmp_path):
 
 def test_only_the_owner_sets_the_backdrop(conn, mine):
     assert mine["backdrop"] == wishes.BACKDROP == "cove-storm"
-    assert len(wishes.BACKDROPS) == 6 and wishes.BACKDROP in wishes.BACKDROPS
+    assert len(set(wishes.BACKDROPS)) == 10 and wishes.BACKDROP in wishes.BACKDROPS
     assert not wishes.set_backdrop(conn, 2, mine["id"], "cove-sun")
     assert wishes.list_by_id(conn, mine["id"])["backdrop"] == "cove-storm"
     assert wishes.set_backdrop(conn, 1, mine["id"], "cove-sun")

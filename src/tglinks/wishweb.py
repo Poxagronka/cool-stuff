@@ -152,19 +152,16 @@ def _choice(name: str, value: str, label: str, picture: str, chosen: bool) -> st
 
 
 def _backdrop(row) -> str:
-    """The coast, then its weather. The browser opens and closes the panel by itself."""
-    here = row["backdrop"].split("-")[0]
-    coasts = "".join(_choice("coast", coast, label, f"{coast}-{next(iter(kinds))}", coast == here)
-                     for coast, (label, kinds) in wishes.COASTS.items())
-    weathers = "".join(
-        f'<fieldset data-coast="{coast}"{"" if coast == here else " hidden"}>'
-        "<legend>Weather</legend>"
-        + "".join(_choice("backdrop", key, label, key, key == row["backdrop"])
-                  for kind, label in kinds.items() for key in [f"{coast}-{kind}"])
-        + "</fieldset>" for coast, (_, kinds) in wishes.COASTS.items())
+    """The coast and its weather. The browser opens and closes the panel by itself."""
+    here, now = row["backdrop"].split("-")
+    coasts = "".join(_choice("coast", coast, label, f"{coast}-{now}", coast == here)
+                     for coast, label in wishes.COASTS.items())
+    weathers = "".join(_choice("weather", weather, label, f"{here}-{weather}", weather == now)
+                       for weather, label in wishes.WEATHERS.items())
     return (
         '<div class="wish-panel" id="wish-backdrop" popover role="dialog" aria-label="Backdrop">'
-        f"<form><fieldset><legend>Coast</legend>{coasts}</fieldset>{weathers}"
+        f"<form><fieldset><legend>Coast</legend>{coasts}</fieldset>"
+        f'<fieldset class="wish-weathers"><legend>Weather</legend>{weathers}</fieldset>'
         '<p class="wish-bad" role="alert"></p></form></div>'
     )
 

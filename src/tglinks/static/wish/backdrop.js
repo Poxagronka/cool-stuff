@@ -8,15 +8,19 @@ export function start(data) {
   const panel = document.getElementById("wish-backdrop"), form = panel.querySelector("form");
   const opener = document.querySelector("[popovertarget=wish-backdrop]");
   const error = panel.querySelector(".wish-bad");
-  const group = coast => form.querySelector(`[data-coast="${coast}"]`);
+  const { coast, weather } = form.elements;
+  const chosen = () => `${coast.value}-${weather.value}`;
   let saved = data.backdrop, saving = false;
 
   /** Marks a choice in the panel and puts it behind the page. */
   function choose(key) {
-    const [coast] = key.split("-");
-    form.elements.coast.value = coast;
-    form.elements.backdrop.value = key;
-    form.querySelectorAll("[data-coast]").forEach(el => { el.hidden = el.dataset.coast !== coast; });
+    [coast.value, weather.value] = key.split("-");
+    // each picture shows its own choice together with the other one as it is now
+    for (const input of [...coast, ...weather]) {
+      const name = input.name === "coast"
+        ? `${input.value}-${weather.value}` : `${coast.value}-${input.value}`;
+      input.nextElementSibling.style.backgroundImage = `url(/static/wish/scenes/${name}.jpg)`;
+    }
     setBackdrop(key);
   }
 
@@ -24,11 +28,11 @@ export function start(data) {
   async function save() {
     if (saving) return;
     saving = true;
-    while (form.elements.backdrop.value !== saved) {
-      const key = form.elements.backdrop.value;
+    while (chosen() !== saved) {
+      const key = chosen();
       const answer = await send(`/wishlists/${data.id}/backdrop`, { backdrop: key });
       if (answer.ok) saved = key;
-      else if (key === form.elements.backdrop.value) {
+      else if (key === chosen()) {
         choose(saved);
         const text = `The backdrop was not saved. ${why(answer)}`;
         // the open panel lies over the toast
@@ -39,14 +43,9 @@ export function start(data) {
     saving = false;
   }
 
-  form.addEventListener("change", event => {
-    let key = event.target.value;
-    if (event.target.name === "coast") {
-      const weather = form.elements.backdrop.value.split("-")[1], there = group(key);
-      key = (there.querySelector(`[value="${key}-${weather}"]`) ?? there.querySelector("input")).value;
-    }
+  form.addEventListener("change", () => {
     error.textContent = "";
-    choose(key);
+    choose(chosen());
     save();
   });
 

@@ -60,14 +60,13 @@ CREATE TABLE IF NOT EXISTS wish_image (
 CREATE INDEX IF NOT EXISTS ix_link_cluster ON link(cluster_id);
 """
 
-# what can stand behind a wishlist: a coast and its weathers, and this is the only
+# what can stand behind a wishlist: any coast in any weather, and this is the only
 # list of them. a backdrop is stored as "<coast>-<weather>", which is also the name
 # of its folder in static/wish/scenes
-COASTS = {
-    "headland": ("Headland", {"storm": "Storm", "fog": "Sea of fog", "surf": "By the water"}),
-    "cove": ("Cove", {"storm": "Storm", "night": "Moonlit night", "sun": "Low sun"}),
-}
-BACKDROPS = [f"{coast}-{weather}" for coast, (_, kinds) in COASTS.items() for weather in kinds]
+COASTS = {"headland": "Headland", "cove": "Cove"}
+WEATHERS = {"storm": "Storm", "fog": "Sea of fog", "surf": "Surf",
+            "night": "Moonlit night", "sun": "Low sun"}
+BACKDROPS = [f"{coast}-{weather}" for coast in COASTS for weather in WEATHERS]
 BACKDROP = "cove-storm"
 
 # added after the first wishlists existed. a new database gets it here as well

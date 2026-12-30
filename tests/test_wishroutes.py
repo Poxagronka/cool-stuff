@@ -174,7 +174,7 @@ async def test_the_owner_chooses_the_backdrop_and_a_guest_sees_it(conn):
     path = f"/wishlists/{list_id}/backdrop"
     assert '"backdrop": "cove-storm"' in (await guest.get(f"/w/{token}")).text
     assert (await owner.post(path, json={"backdrop": "cove-night"})).status_code == 200
-    for bad in ("cove-fog", "../x", "", None, 7, ["cove-sun"], {}):
+    for bad in ("cove-rain", "../x", "", None, 7, ["cove-sun"], {}):
         refused = await owner.post(path, json={"backdrop": bad})
         assert refused.status_code == 400 and refused.json()["detail"]
     assert (await guest.post(path, json={"backdrop": "cove-sun"})).status_code == 403

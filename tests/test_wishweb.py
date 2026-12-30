@@ -96,11 +96,12 @@ def test_the_dock_says_what_the_list_is():
 def test_the_backdrop_panel_offers_every_scene_and_marks_the_chosen_one():
     text = page(mine=True, backdrop="headland-fog")
     panel = text.split('id="wish-backdrop"')[1].split("</form>")[0]
-    assert re.findall(r'name="backdrop" value="([\w-]+)"', panel) == list(wishes.BACKDROPS)
-    assert re.findall(r'value="([\w-]+)"[^>]* checked', panel) == ["headland", "headland-fog"]
-    # only the weather of the chosen coast is on show
-    assert re.findall(r'data-coast="(\w+)"( hidden)?', panel) == [
-        ("headland", ""), ("cove", " hidden")]
+    for name, choices in (("coast", wishes.COASTS), ("weather", wishes.WEATHERS)):
+        assert re.findall(rf'name="{name}" value="(\w+)"', panel) == list(choices)
+    assert re.findall(r'value="(\w+)"[^>]* checked', panel) == ["headland", "fog"]
+    # a picture is its choice together with the other one as it stands
+    assert re.findall(r"scenes/([\w-]+)\.jpg", panel) == [
+        "headland-fog", "cove-fog", *(key for key in wishes.BACKDROPS if "headland" in key)]
     for mine in (True, False):
         assert island(page(mine=mine, backdrop="headland-fog"))["backdrop"] == "headland-fog"
 

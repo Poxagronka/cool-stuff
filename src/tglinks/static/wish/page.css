@@ -186,24 +186,26 @@ button.ghost.wish-danger:hover { color: #e29b9b; }
    here may set its display */
 .wish-panel {
   inset: auto auto calc(76px + env(safe-area-inset-bottom)) 50%; translate: -50% 0; margin: 0;
-  width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 92px); overflow-y: auto;
+  width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 92px); overflow-y: auto;
   padding: 14px; border: 1px solid var(--line-hi); border-radius: 14px;
   color: var(--text); background: var(--raise); box-shadow: 0 12px 34px rgb(0 0 0 / .5);
 }
 .wish-panel form { display: grid; gap: 14px; }
 .wish-panel fieldset {
-  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
   min-width: 0; margin: 0; padding: 0; border: 0;
 }
+.wish-panel .wish-weathers { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .wish-panel legend { padding: 0 0 8px; color: #9c9ca6; font-size: 12px; }
 .wish-choice { position: relative; margin: 0; color: #b9b9c2; font-size: 12.5px; line-height: 1.3; }
 .wish-choice input {
   position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer;
 }
 .wish-choice i {
-  display: block; aspect-ratio: 2; margin-bottom: 6px; border-radius: 8px;
+  display: block; aspect-ratio: 3; margin-bottom: 6px; border-radius: 8px;
   background: #1b1b1f center / cover; box-shadow: inset 0 0 0 1px #ffffff1f;
 }
+.wish-weathers i { aspect-ratio: 2; }
 .wish-choice:hover, .wish-choice:has(:checked) { color: var(--text); }
 .wish-choice :checked + i { box-shadow: 0 0 0 2px var(--text); }
 .wish-choice :focus-visible + i { outline: 2px solid var(--text); outline-offset: 4px; }
@@ -270,6 +272,7 @@ button.ghost.wish-danger:hover { color: #e29b9b; }
   .wish-dock button { padding: 0 11px; }
   .wish-dock .wish-look { min-width: 44px; justify-content: center; }
   .wish-look span { display: none; }
+  .wish-panel .wish-weathers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 379px) {
   .wish-dock button { padding: 0 8px; }
