@@ -369,3 +369,9 @@ def test_the_ladder_says_where_a_redirect_ended():
 
     for meta in asyncio.run(go()):
         assert (meta.url, meta.landed) == ("https://bit.ly/abc", "https://www.paypal.com/x")
+
+
+def test_a_browser_gets_the_small_picture_beside_the_one_to_edit(conn, mine):
+    full = "https://shop.example/cdn/shop/a.jpg?v=1"
+    out = wishes.public(add(conn, mine, known={"image": full}))
+    assert (out["image"], out["shot"]) == (full, f"{full}&width=800")

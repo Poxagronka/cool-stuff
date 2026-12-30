@@ -6,8 +6,6 @@
   scroll-padding: 24px 0 110px;
 }
 @media (prefers-reduced-motion: no-preference) { :root { scroll-behavior: smooth; } }
-/* no webgl means no diorama, so the title gets a low still picture behind it */
-:root.wish-flat { --hero: 260px; }
 [hidden] { display: none !important; }
 
 body { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
@@ -48,6 +46,8 @@ body > .sheet { animation: none; z-index: 1; }
   from { opacity: .9; transform: rotate(6deg) scale(1.05, .9); }
   to { opacity: .4; transform: rotate(-8deg) scale(.95, 1); }
 }
+/* no webgl means no diorama, so a still picture fills the hero. the hero keeps its height:
+   the page is already drawn when this is known */
 .wish-flat .wish-scene {
   position: absolute; height: calc(var(--hero) + 100px); background: var(--still) center / cover;
   opacity: .5;
@@ -64,8 +64,8 @@ body::before {
 /* ---------- hero ---------- */
 /* the fog behind the words can be white, and together with the gradient above this
    holds 4.5 to 1 even then. it lies under everything in the sheet, the cover too */
-:root:not(.wish-flat) .wish-hero .board-words { position: relative; justify-self: start; }
-:root:not(.wish-flat) .wish-hero .board-words::before {
+.wish-hero .board-words { position: relative; justify-self: start; }
+.wish-hero .board-words::before {
   content: ""; position: absolute; z-index: -1; inset: -26px;
   background: rgb(11 11 12 / .72); filter: blur(12px);
 }

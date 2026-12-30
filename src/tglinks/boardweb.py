@@ -8,7 +8,7 @@ import html
 import re
 import sqlite3
 
-from . import authweb, boards, boardstyle, brand, covers
+from . import authweb, boards, boardstyle, brand, canon, covers
 from .portal import Item
 
 WEB_URL = re.compile(r"^https?://", re.I)
@@ -30,8 +30,8 @@ def _href(url: str) -> str:
 
 
 def _src(url: str) -> str:
-    """The url fit to be a picture: an uploaded one, or whatever `_href` lets through."""
-    return _e(url) if OWN_PICTURE.fullmatch(url or "") else _href(url)
+    """The url fit to be a picture: an uploaded one, or whatever `_href` lets through, at card size."""
+    return _e(url) if OWN_PICTURE.fullmatch(url or "") else _href(canon.fitted(url))
 
 
 def _icon(path: str) -> str:
@@ -116,7 +116,7 @@ def card(item: Item, board_id: int | None = None) -> str:
             f'{CROSS}</button></form>'
         )
     return (
-        f'<article class="board-item">{_frame(_href(item.image), item.domain)}'
+        f'<article class="board-item">{_frame(_src(item.image), item.domain)}'
         f'<div class="board-body"><h2>{title}</h2>'
         f'<p>{_e(item.description)}</p>{out}</div>{remove}</article>'
     )

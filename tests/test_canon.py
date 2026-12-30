@@ -105,3 +105,17 @@ def test_a_broken_key_in_the_database_does_not_stop_the_start(tmp_path):
     conn.commit()
     conn.close()
     db.connect(path).close()
+
+
+@pytest.mark.parametrize(("src", "shown"), [
+    ("https://shop.test/cdn/shop/files/a.jpg?v=17&width=1946",
+     "https://shop.test/cdn/shop/files/a.jpg?v=17&width=800"),
+    ("https://cdn.shopify.com/s/files/1/a.jpg", "https://cdn.shopify.com/s/files/1/a.jpg?width=800"),
+    ("https://shop.test/cdn/shop/files/a.jpg?width=400&v=17", None),
+    ("https://shop.test/a.jpg?width=1946", None),
+    ("/w/tok-1/img/7?v=ab12", None),
+    ("https://[cdn]/cdn/shop/a.jpg", None),
+    ("", None),
+])
+def test_a_shopify_picture_is_asked_for_at_card_size(src, shown):
+    assert canon.fitted(src) == (shown or src)

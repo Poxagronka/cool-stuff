@@ -88,7 +88,7 @@ function fill(card, item, old) {
   // a picture that failed took itself away, and only a new address tries again
   if (!old || old.image !== item.image) {
     part(".board-frame img")?.remove();
-    if (safe(item.image)) part(".board-frame").append(picture(item.image));
+    if (safe(item.shot)) part(".board-frame").append(picture(item.shot));
   }
 
   const button = form.querySelector("button");
@@ -107,7 +107,7 @@ function tally() {
 // the cover follows the gifts unless the owner set one: four pictures make a
 // collage and fewer show the first, the same rule as cover_box on the server
 function pictures() {
-  const all = [...grid.children].map(card => safe(items.get(Number(card.dataset.id))?.image))
+  const all = [...grid.children].map(card => safe(items.get(Number(card.dataset.id))?.shot))
     .filter(Boolean);
   return data.cover ? [data.cover] : all.slice(0, all.length < 4 ? 1 : 4);
 }
@@ -277,7 +277,7 @@ const stage = createStage({
     // the last frame of the old scene. the new one takes it away with its first
     still = options.from?.still;
     if (!still) mist ??= haze();
-    // a scene measures its canvas at the start, and the still one's is a low strip
+    // a scene measures its canvas at the start, and the still one's ends with the hero
     root.classList.remove("wish-flat");
     return createScene(clean(), { seed: data.token, reduced, crew: hired, drawn: lift, ...options });
   },

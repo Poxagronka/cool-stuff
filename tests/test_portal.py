@@ -417,3 +417,10 @@ def test_a_picture_named_from_the_root_of_the_shop_is_looked_for_there(tmp_path)
     index.load()
     assert {i.url[-1]: i.image for i in index.items} == {
         "1": "https://shop.example/a.jpg", "2": "https://cdn.example/b.jpg", "3": "", "p": ""}
+
+
+def test_the_index_page_gets_the_small_picture():
+    full = "https://shop.example/cdn/shop/a.jpg?v=1"
+    item = portal.Item(url="https://shop.example/a", title="", description="", domain="",
+                       category="", image=full)
+    assert item.public()["image"] == f"{full}&width=800" and item.image == full
