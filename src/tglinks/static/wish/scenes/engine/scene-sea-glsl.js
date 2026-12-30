@@ -209,7 +209,7 @@ void main() {
   float t = fract(uTime * 0.87 + aMeta.y * 57.0);
   p += lifted * (0.63 + uSquall.x) * vec3(0.049 * t, 0.105 * t * (1.0 - t), -0.033 * t);
   // the wind of a storm tears the tops off and carries them ahead of the wave
-  float torn = seaStorm() * step(0.5, aMeta.y) * white * smoothstep(0.35, 0.8, p.y / HIGH_SEA) * step(0.4, back);
+  float torn = seaStorm() * step(0.5, aMeta.y) * white * smoothstep(0.35, 0.8, p.y / HIGH_SEA) * smoothstep(0.36, 0.44, back);
   p += torn * (vec3(uSeaTurn.x, 0.0, uSeaTurn.y) * (0.08 + 0.3 * aMeta.x) * t + vec3(0.0, 0.3 * t * (0.8 - t), 0.0));
   if (hang > 0.001) {
     // a diffuse fringe stands clear of the coarser skirt, even as it folds
@@ -230,6 +230,7 @@ void main() {
   a *= (0.25 + 0.75 * smoothstep(-0.35, 0.3, y / (HIGH_SEA * (0.2 + uSea.x)))) * aMeta.x * 1.15;
   if (back < 0.28) a *= 0.33 + 0.67 * min(1.0, white);
   if (hang > 0.001) a = aMeta.x * (0.16 + 0.57 * uKey.w) * (1.0 - smoothstep(0.08, 0.44, hang));
+  a *= mix(1.0, wax(t, 0.08, 0.15), smoothstep(0.0, 0.3, max(torn, lifted)));
   a *= (1.0 - torn * t * t) * fade(aPos.xz) * step(0.0, back) * (1.0 - 0.55 * uFall.z);
   if (uFlash.w > 0.0 && gas > 0.0) a += 0.38 * gas * electric(p);
   a *= 1.0 - 0.5 * gas;

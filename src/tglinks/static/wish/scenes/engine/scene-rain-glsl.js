@@ -57,7 +57,7 @@ void splash() {
   p.xy += vec2((i * 0.012 + 0.006 * uWind.x) * t, 0.003 + (0.027 + 0.051 * h) * t * (1.0 - t));
   gl_Position = uVP * vec4(p, 1.0);
   gl_Position.z -= 0.0016 * gl_Position.w;
-  float a = (0.64 * lighting(0.60, 0.54, 0.0) + 0.41 * electric(p)) * room(gl_Position) * splashMask(p) * (1.0 - t * t);
+  float a = (0.64 * lighting(0.60, 0.54, 0.0) + 0.41 * electric(p)) * room(gl_Position) * splashMask(p) * 1.17 * smoothstep(0.0, 0.2, t) * (1.0 - t * t);
   sprite(0.57 + 0.32 * h, a);
   vRain.z = depth < 1.0 ? a * uVeil * smoothstep(0.0, 0.12, uRain) * part(gl_VertexID / 3) : 0.0;
 }
@@ -70,7 +70,8 @@ void snow() {
   gl_Position = uVP * vec4(p, 1.0);
   gl_PointSize = max(1.0, uDpr * (1.1 + 4.5 * nearEye * nearEye));
   float lit = lighting(0.39, 0.39, electric(p));
-  vRain.z = uVeil * (lit + 0.28 + 0.61 * uLift) * room(gl_Position) * fade(p.xz) * smoothstep(0.0, 0.15, uFlakes) * part(gl_VertexID);
+  float edge = wax(fract(t), 0.05, 0.05) * wax(x, 0.03, 0.03);
+  vRain.z = edge * uVeil * (lit + 0.28 + 0.61 * uLift) * room(gl_Position) * fade(p.xz) * smoothstep(0.0, 0.15, uFlakes) * part(gl_VertexID);
 }
 void main() {
   vRain = vec3(0.0);

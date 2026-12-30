@@ -16,11 +16,13 @@ const SLOW = 1 / 50; // seconds a frame may take before the scene gives somethin
 const HOLD = 4;      // that many slow seconds in a row are no accident
 const CALM = 180;    // good seconds before a try upwards: every weather has had its turn
 const GLIDE = 6;     // seconds from one rung to the next
+export const REST = 0.5; // after a change of size or a busy time the first frames are late
 
 export class Pace {
   level = 0;   // the rung that was decided
   shown = 0;   // the one that is drawn, with everything in between
   fast = 1;    // the shortest frame of this visit. a mac that saves power has no other
+  wait = REST;
   frames = 0;
   sum = 0;
   slow = 0;
@@ -53,7 +55,9 @@ export class Pace {
   step(real, busy) {
     const gap = this.level - this.shown, move = this.speed * Math.min(real, 0.05);
     if (gap) this.shown = Math.abs(gap) <= move ? this.level : this.shown + Math.sign(gap) * move;
-    if (gap || busy || !real) return;
+    if (gap || busy) this.wait = REST;
+    else this.wait -= real;
+    if (this.wait > 0 || !real) return;
     const mean = this.mean(real, () => this.sum >= 1);
     if (!mean) return;
     if (mean < Math.max(SLOW, this.fast * 1.2)) {

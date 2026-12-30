@@ -4,7 +4,7 @@ import { Camera, CELL, heroHeight, MOVE, rngOf, sky } from "./scene-coast.js";
 import { Moods } from "./scene-moods.js";
 import { stepWeather } from "./scene-weather.js";
 import { Motes } from "./scene-motes.js";
-import { Pace } from "./scene-pace.js";
+import { Pace, REST } from "./scene-pace.js";
 import { programs } from "./scene-gl.js";
 import { Stir } from "./scene-scatter.js";
 import { Gather, raise, release, STRIKE } from "./scene-gather.js";
@@ -124,6 +124,7 @@ class Scene {
     this.vw = this.canvas.clientWidth || innerWidth;
     this.vh = this.canvas.clientHeight || innerHeight;
     const q = this.rung = this.pace.rung;
+    this.pace.wait = REST;
     this.dpr = Math.min(devicePixelRatio || 1, q.dpr, this.small ? 1.5 : 2, Math.max(1.25, Math.sqrt(PIXELS / (this.vw * this.vh))));
     const w = Math.round(this.vw * this.dpr), h = Math.round(this.vh * this.dpr);
     if (this.canvas.width !== w || this.canvas.height !== h) Object.assign(this.canvas, { width: w, height: h });
@@ -156,12 +157,12 @@ class Scene {
       g.dispose(this.gl);
       this.gather = null;
     }
-    // a frame that comes late must not make the dust jump
+    // a frame that comes late must not make the dust jump, nor the light run ahead of the sea
     const dt = this.reduced ? 0 : g && real > 0.06 ? 1 / 60 : Math.min(real, 0.05);
     // an unusually early timed change waits at its first sample until
     // all weather programs have linked and had their first draw.
     const warm = this.linking || this.paint?.queue.length;
-    this.moods.step(warm ? 0 : real, dt, this.storm?.wind[0]);
+    this.moods.step(warm ? 0 : dt, dt, this.storm?.wind[0]);
     this.step(dt, scroll, real, away || warm);
     if (this.gather?.flight < 0) this.gather.draw(this, scroll);
     else {
