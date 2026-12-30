@@ -16,7 +16,9 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-// set({ light, weather, fog, wind, seconds }) retimes only the supplied tracks.
+// set({ light, day, weather, fog, wind, seconds }) retimes only the supplied tracks.
+// light is a name or a place from 0 to 1 on the circle of the day, and `day` the seconds of
+// one whole round. a name without it stops the clock. reduced motion has no clock at all.
 // omitting seconds keeps the fog slider immediate and gives the others 1.5 s.
 // wind goes from 0 to 1, null leaves it to the weather. a storm blows as it likes.
 // release() turns the land back into dust, destroys the scene and resolves to what the

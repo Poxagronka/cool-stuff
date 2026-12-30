@@ -3,6 +3,7 @@
 // nothing past it. the contract stands at the head of the same file of the cove.
 // x runs to the right, z to the viewer, the still sea is y = 0.
 import { BOX, buildLand } from "./scene-land.js";
+import { FIRST } from "./scene-day.js";
 import { buildMesh } from "./scene-mesh.js";
 import { FIELD } from "./scene-strand.js";
 import { AIM, EYE, FAR, heroHeight, NEAR } from "./scene-camera.js";
@@ -50,7 +51,7 @@ const way = [AIM[0] - EYE[0], AIM[2] - EYE[2]], ahead = way.map((v) => +(v / Mat
 // where the discs stand, clear of the title and of the arch on every seed: the low sun
 // over the left shoulder, the high one and the moon above the arch. the first is where
 // the day begins, and the glow on the horizon when there is no disc
-const GLOW = [-0.42, 0.33, -1.0], LOW = [-0.98, 0.46, -0.69], HIGH = [-0.48, 0.69, -0.81];
+const GLOW = [0.03, 0.37, -1.0], LOW = [-0.91, 0.46, -0.69], HIGH = [-0.48, 0.69, -0.81];
 
 export async function buildCoast(seed, small, rest = pause) {
   const land = await buildLand(seed, small ? 0.0085 : 0.0055, rest);
@@ -77,7 +78,7 @@ export function geography({ cell, W, H, shore: { arch, beach } }) {
 // two breakers feed one wash of the sand. `beat` is a whole number at the middle of the beach at second 0
 export const tide = ({ shore }) => ({ heading: [0.5, -0.866], deeper: 2.1, period: 2.8, at: atBeach(shore, 0, 0), start: 0 });
 
-export function sky(cam, { shore: { arch } }, { hour, dark, moon, high, low }) {
+export function sky(cam, { shore: { arch } }, { hour, lunar, dusk, moon }) {
   const { vw, vh, middle: [cx, cy] } = cam, wide = vw >= 760, hero = heroHeight(vh);
   // the sky is flat and as large as over the other coast, whatever the lens is
   const scale = wide ? Math.min(hero * 0.58, vw * 0.265) : Math.min(vw * 0.51, hero * 0.42);
@@ -87,15 +88,14 @@ export function sky(cam, { shore: { arch } }, { hour, dark, moon, high, low }) {
     const { x, y } = cam.project(...point), size = radius * scale, free = Math.min(y, y + (top - 1.35 * size - y) * clear);
     return [Math.max(0.115, x / vw), 1 - free / vh, size / vh];
   };
-  // the arc of the day runs through the three places. the hour is held while the night
-  // comes, so the sun goes down where it stands and does not walk back
-  const h = hour / Math.max(0.5, 1 - dark), down = smooth(0, 0.5, dark), up = smooth(0.5, 1, moon);
-  const day = HIGH.map((v, i) => v + (h * (LOW[i] - GLOW[i])) / 2 + h * h * ((LOW[i] + GLOW[i]) / 2 - v));
-  day[1] -= 0.45 * down;
-  // a phone has no room beside the arch, so there the low sun stands over it too
-  const uBody = at(day, 0.056, (wide || h < 0 ? 1 - h * h : 1) * (1 - down));
-  const uMoon = at([HIGH[0], HIGH[1] - 0.6 * (1 - up), HIGH[2]], 0.082, up);
-  const glow = at(GLOW.map((v, i) => v + (LOW[i] - v) * low + (HIGH[i] - v) * high), 0.056, high + (wide ? 0 : low));
+  // the arc of the day runs through the three places, and past the first and the last one it
+  // goes on down behind the land. a phone has no room beside the arch, so there the low sun
+  // stands over it too
+  const sun = (h) => at(HIGH.map((v, i) => v + (h * (LOW[i] - GLOW[i])) / 2 + h * h * ((LOW[i] + GLOW[i]) / 2 - v)),
+    0.056, wide ? Math.max(0, 1 - h * h) : h < 0 ? Math.max(0, 1 - h * h) : 1 - smooth(1, 1.3, h));
+  const uBody = sun(hour), uMoon = at([HIGH[0] - 0.24 * lunar, HIGH[1] - 0.62 * lunar * lunar, HIGH[2]], 0.082, 1 - lunar ** 4);
+  // through the night the glow walks back to the place of the dawn
+  const rise = dusk ? sun(FIRST) : uBody, glow = uBody.map((v, i) => v + (rise[i] - v) * dusk);
   return {
     uBody, uMoon, uGlow: [0, 1].map((i) => glow[i] + (uMoon[i] - glow[i]) * moon),
     uStage: [(cx + 0.3 * scale) / vw, 1 - (cy + 0.36 * scale) / vh, scale / vh],
