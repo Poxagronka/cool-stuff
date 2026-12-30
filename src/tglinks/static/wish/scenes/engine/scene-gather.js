@@ -230,5 +230,6 @@ export async function raise(scene) {
     if (signal.aborted) return;
     console.warn("wishlist scene:", err);
     scene.destroy();
+    scene.failed?.();
   }
 }
