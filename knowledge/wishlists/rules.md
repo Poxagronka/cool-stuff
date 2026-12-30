@@ -46,7 +46,7 @@ carry a payment page into the vault.
 **R8.** There is no queue. A wish that says `loading` is picked up by whoever
 opens the list next, so a restart or a suspend heals itself. One deadline covers
 the whole reading. What the owner has typed meanwhile is never overwritten.
-A refusal (a challenge, 403, 429, 5xx) is not an answer: the gift keeps
+A refusal (silence, a challenge, 403, 429, 5xx) is not an answer: the gift keeps
 `wish.retry_at`, and whoever opens the list after that moment starts the reading
 again, the first time after ten minutes and then about twice as late each time.
 A gift on its way back into the vault stays on its way after a refusal, and there

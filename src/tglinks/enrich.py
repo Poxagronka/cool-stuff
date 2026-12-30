@@ -464,7 +464,7 @@ def _destination(url: str, meta: Meta) -> str:
     posted, end = canon.domain(url), canon.domain(meta.landed)
     if end == posted or end.endswith(f".{posted}") or canon.same_page(url, meta.landed):
         return url
-    return canon.normalise(meta.landed)
+    return canon.normalise(meta.landed) if canon.key(meta.landed) else url
 
 
 def final_url(url: str, meta: Meta) -> str:

@@ -187,6 +187,14 @@ def test_a_redirect_to_no_particular_page_leaves_the_posted_address(landed):
     assert enrich.final_url(short, page(short, landed=landed)) == short
 
 
+@pytest.mark.parametrize("inside", ["https://host:port/x", "https://"])
+def test_a_redirect_to_a_broken_address_leaves_the_posted_one(inside):
+    """Two of these would share the empty address, and the second note would fold into the first."""
+    short = "https://bit.ly/x"
+    landed = f"https://big.example/click/away?url={inside}"
+    assert enrich.final_url(short, page(short, landed=landed)) == short
+
+
 def test_a_challenge_page_says_nothing_about_the_destination():
     short = "https://short.example/x"
     meta = page(short, landed=f"{SHOP}/p/shoe", title="Just a moment...")

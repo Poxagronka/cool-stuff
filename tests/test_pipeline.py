@@ -916,7 +916,7 @@ def refusing(monkeypatch, how):
         if how == "challenge":
             return enrich.Meta(url=url, title="Just a moment...", image="/challenge.jpg",
                                site_name="Guard", http_status=200)
-        return enrich.Meta(url=url, http_status=429)
+        return enrich.Meta(url=url, http_status=0 if how == "silence" else 429)
 
     async def plain(url, meta, context, chain=""):
         return {**categorize.FALLBACK, "title": meta["title"] or meta["domain"],
@@ -926,7 +926,7 @@ def refusing(monkeypatch, how):
     monkeypatch.setattr(categorize, "classify", plain)
 
 
-REFUSALS = ["challenge", "429", "elsewhere"]
+REFUSALS = ["challenge", "429", "elsewhere", "silence"]
 
 
 @pytest.mark.parametrize("how", REFUSALS)

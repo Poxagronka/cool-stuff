@@ -410,9 +410,9 @@ def is_dead(meta: enrich.Meta) -> bool:
 
 
 def refused(meta: enrich.Meta) -> bool:
-    """The site is there and did not let us in, which can be different tomorrow."""
+    """The site did not let us in or did not answer, which can be different tomorrow."""
     return meta.blocked() or (
-        not meta.ok() and (meta.http_status in (403, 429) or meta.http_status >= 500))
+        not meta.ok() and (meta.http_status in (0, 403, 429) or meta.http_status >= 500))
 
 
 def after_refusal(entry: sqlite3.Row, meta: enrich.Meta) -> enrich.Meta:

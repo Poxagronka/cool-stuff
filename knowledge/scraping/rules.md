@@ -191,7 +191,8 @@ are read against the address the redirects ended at, also inside one shop.
 and `campaign_id` leave the key only beside a mark of an advertisement click (`utm_*`,
 `gclid`, `fbclid`): on a site of classified ads they are the page.
 
-**R20.** A refusal (403, 429, 5xx, or a challenge that comes with a 200) is not data. It
+**R20.** A refusal (no answer at all, 403, 429, 5xx, or a challenge that comes with a 200)
+is not data. It
 changes no url, title or status of a card that was read before, and
 `pipeline.after_refusal` is the one place that decides so. `entry.http_status` belongs
 to the reading the card was made of. A title proves nothing: a card that was never
