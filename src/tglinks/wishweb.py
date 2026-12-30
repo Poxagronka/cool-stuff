@@ -142,8 +142,25 @@ def _dock(row, share: str) -> str:
     )
 
 
+def _auto(on: bool) -> str:
+    def choice(value: str, label: str, more: str) -> str:
+        return (f'<label><input type="radio" name="auto" value="{value}" autocomplete="off"{more}>'
+                f"<span>{label}</span></label>")
+    return (
+        '<fieldset class="wish-pick wish-pick-auto" aria-label="Weather and time of day"><div>'
+        + choice("true", "Dynamic",
+                 ' aria-describedby="wish-auto-note"' + (" checked" if on else ""))
+        + choice("false", "Custom", "" if on else " checked")
+        + '</div></fieldset><p class="wish-auto-note" id="wish-auto-note">'
+        "Weather and time of day change on their own.</p>"
+    )
+
+
 def _backdrop(look: dict) -> str:
-    """The four settings. The browser opens and closes the panel by itself."""
+    """The settings. The browser opens and closes the panel by itself.
+
+    page.css hides the light, the weather and the fog while the backdrop is dynamic.
+    """
     groups = ""
     for name, (title, options) in wishes.SCENE.items():
         choices = "".join(
@@ -155,6 +172,8 @@ def _backdrop(look: dict) -> str:
             + f"<span>{label}</span></label>" for value, label in options.items())
         groups += (f'<fieldset class="wish-pick wish-pick-{name}"><legend>{title}</legend>'
                    f"<div>{choices}</div></fieldset>")
+        if name == "coast":
+            groups += _auto(look["auto"])
     fog = f'{look["fog"]}%' if look["fog"] else "Off"
     return (
         '<div class="wish-panel" id="wish-backdrop" popover role="dialog" aria-label="Backdrop">'
@@ -199,7 +218,7 @@ DIALOG = f"""<dialog class="wish-dialog" id="wish-dialog" aria-labelledby="wish-
 def list_page(row, owner_name: str, items: list[dict], mine: bool, share: str,
               taken: bool = False, member: bool = False, cover: str = "") -> str:
     """`member` is any signed-in viewer: only they get a link into the site."""
-    token, look = row["token"], json.loads(row["backdrop"])
+    token, look = row["token"], wishes.backdrop_of(row)
     back = (f'<a class="board-back" href="{authweb.user_href(owner_name)}">&larr; '
             f'{_e(owner_name)}</a>') if mine or member else ""
     cards = "".join(_card(token, wish, mine) for wish in items)

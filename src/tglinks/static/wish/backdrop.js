@@ -1,4 +1,5 @@
-// the panel where the owner sets the coast, the time of day, the weather and the fog.
+// the panel where the owner sets the coast, the time of day, the weather and the fog,
+// or leaves all but the coast to cycle.js.
 // the server drew every choice, so the list of them is read off the page.
 
 import { send, why } from "/static/upload.js";
@@ -8,7 +9,10 @@ export function start(data) {
   const panel = document.getElementById("wish-backdrop"), form = panel.querySelector("form");
   const opener = document.querySelector("[popovertarget=wish-backdrop]");
   const error = panel.querySelector(".wish-bad"), { fog } = form.elements;
-  const chosen = () => ({ ...Object.fromEntries(new FormData(form)), fog: fog.valueAsNumber });
+  const chosen = () => ({
+    ...Object.fromEntries(new FormData(form)),
+    auto: form.elements.auto.value === "true", fog: fog.valueAsNumber,
+  });
   let saved = data.backdrop, wanted = saved, saving = false;
 
   /** Puts what the panel says behind the page. */

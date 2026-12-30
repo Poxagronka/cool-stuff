@@ -68,9 +68,12 @@ the first compile (1.7 s in one block became 86 ms), and a fixed canvas sized by
 `100lvh`.
 
 **R17.** The owner sets the backdrop: the coast, the time of day, the weather
-and the fog, kept as one json in `wishlist.backdrop`. `wishes.SCENE` is the only
-list of the choices: the panel is drawn from it, the route refuses what is not
-in it, and the script reads them off the panel. The coast is also a folder,
+and the fog, kept as one json in `wishlist.backdrop`. By default it is dynamic
+(`auto`): `cycle.js` takes the light, the weather and the fog round its own
+stages from the storm on, and the stored ones wait for Custom. Settings without
+`auto` are older than it and are read as Custom. `wishes.SCENE` is the only list
+of the choices: the panel is drawn from it, the route refuses what is not in it,
+and the script reads them off the panel. The coast is also a folder,
 `static/wish/scenes/<coast>/`, with its small picture `<coast>.jpg` beside it.
 Only another coast builds another scene, the rest goes into the living one
 through `set()`. A destroyed scene takes the WebGL context of its canvas with

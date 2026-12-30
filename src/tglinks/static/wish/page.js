@@ -2,6 +2,7 @@
 // reserves without a reload, keeps the cards current and adds the weather.
 
 import { send, why } from "/static/upload.js";
+import { run, stage } from "./cycle.js";
 
 const root = document.documentElement;
 const $ = id => document.getElementById(id);
@@ -241,31 +242,41 @@ ornament(async () => {
 ornament(async () => { ({ burst } = await import("./burst.js")); });
 const sceneOf = coast => import(`./scenes/${coast}/scene.js`)
   .catch(() => import("./scene.js")); // until every coast has its folder
-const airOf = ({ light, weather, fog }) => ({ light, weather, fog });
+const airOf = ({ auto, light, weather, fog }) => auto ? stage() : { light, weather, fog };
 
 let canvas = $("wish-scene"), wanted, shown, building = false;
+
+// the clock of the dynamic backdrop runs only while there is somebody to see it
+const clock = () => run(wanted.auto && !reduced && !document.hidden && !!scene?.set,
+  air => scene.set(air));
+document.addEventListener("visibilitychange", clock);
 
 /** Puts a backdrop behind the page. Only another coast is another scene. One is built
     at a time, the old one stays until the new one is ready, and the last choice wins. */
 export async function setBackdrop(look) {
+  // another coast is no reason to hurry a dynamic change that is on its way
+  const same = look.auto && wanted?.auto;
   wanted = look;
-  scene?.set?.(airOf(look));
+  if (!same) scene?.set?.(airOf(look));
+  clock();
   if (building) return;
   building = true;
   while (shown !== wanted.coast) {
-    const asked = wanted;
+    const asked = wanted, air = airOf(asked);
     // a destroyed scene takes the context of its canvas with it, so each gets its own
     const fresh = canvas.cloneNode();
     canvas.after(fresh);
     const made = await ornament(async () => (await sceneOf(asked.coast))
-      .createScene(fresh, { seed: data.token, reduced, ...airOf(asked) }));
+      .createScene(fresh, { seed: data.token, reduced, ...air }));
     const keep = asked.coast === wanted.coast;
     const [old, unused] = keep ? [scene, canvas] : [made, fresh];
     if (keep) [scene, canvas, shown] = [made, fresh, asked.coast];
     old?.destroy();
     unused.remove();
     // what was set while it was being built
-    if (keep && asked !== wanted) scene?.set?.(airOf(wanted));
+    const now = airOf(wanted);
+    if (keep && Object.keys(now).some(name => now[name] !== air[name])) scene?.set?.(now);
+    clock();
     root.classList.toggle("wish-flat", !scene);
   }
   building = false;

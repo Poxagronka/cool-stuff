@@ -61,8 +61,9 @@ CREATE INDEX IF NOT EXISTS ix_link_cluster ON link(cluster_id);
 """
 
 # what the owner sets behind a wishlist, and this is the only list of it. the coast is
-# also the name of its folder in static/wish/scenes. the fourth setting is the fog,
-# a whole number from 0 to 100
+# also the name of its folder in static/wish/scenes. beside it go the fog, a whole
+# number from 0 to 100, and `auto`: static/wish/cycle.js changes the light, the
+# weather and the fog by itself, and the ones kept here wait for the owner's return
 SCENE = {
     "coast": ("Coast", {"cove": "Cove", "headland": "Headland"}),
     "light": ("Time of day", {
@@ -71,7 +72,7 @@ SCENE = {
     "weather": ("Weather", {
         "calm": "Calm", "windy": "Windy", "rain": "Rain", "storm": "Storm", "snow": "Snow"}),
 }
-BACKDROP = {"coast": "cove", "light": "overcast", "weather": "storm", "fog": 40}
+BACKDROP = {"coast": "cove", "auto": True, "light": "overcast", "weather": "storm", "fog": 40}
 
 # added after the first wishlists existed. a new database gets it here as well
 LATER = [("wishlist", "backdrop", f"TEXT NOT NULL DEFAULT '{json.dumps(BACKDROP)}'")]
@@ -204,13 +205,18 @@ def set_public(conn: sqlite3.Connection, owner: int, list_id: int, on: bool) -> 
 
 
 def clean_backdrop(raw: dict) -> dict | None:
-    """All four settings out of a request, or None when one is missing or unknown."""
+    """All the settings out of a request, or None when one is missing or unknown."""
     fog = raw.get("fog")
     # a bool is an int too, and `list` because a json value may have no hash
-    if type(fog) is not int or not 0 <= fog <= 100 or any(
+    if type(raw.get("auto")) is not bool or type(fog) is not int or not 0 <= fog <= 100 or any(
             raw.get(name) not in list(options) for name, (_, options) in SCENE.items()):
         return None
     return {name: raw[name] for name in BACKDROP}
+
+
+def backdrop_of(row: sqlite3.Row) -> dict:
+    """The settings of a list. Ones saved before there was `auto` were the owner's own."""
+    return {"auto": False} | json.loads(row["backdrop"])
 
 
 def set_backdrop(conn: sqlite3.Connection, owner: int, list_id: int, look: dict) -> bool:

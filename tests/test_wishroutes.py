@@ -173,7 +173,7 @@ async def test_the_owner_chooses_the_backdrop_and_a_guest_sees_it(conn):
     owner, guest = browser(conn, "Darina"), browser()
     token, list_id = await new_list(owner)
     path = f"/wishlists/{list_id}/backdrop"
-    look = {"coast": "headland", "light": "moon", "weather": "snow", "fog": 0}
+    look = {"coast": "headland", "auto": False, "light": "moon", "weather": "snow", "fog": 0}
 
     async def seen():
         text = (await guest.get(f"/w/{token}")).text
@@ -181,7 +181,8 @@ async def test_the_owner_chooses_the_backdrop_and_a_guest_sees_it(conn):
 
     assert await seen() == wishes.BACKDROP
     assert (await owner.post(path, json=look)).status_code == 200
-    for bad in ({}, [], look | {"fog": 101}, look | {"light": ["moon"]}):
+    for bad in ({}, [], look | {"fog": 101}, look | {"light": ["moon"]},
+                look | {"auto": "false"}):
         refused = await owner.post(path, json=bad)
         assert refused.status_code == 400 and refused.json()["detail"]
     assert (await guest.post(path, json=wishes.BACKDROP)).status_code == 403

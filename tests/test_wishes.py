@@ -12,7 +12,7 @@ from tglinks import (
 )
 
 URL = "https://shop.example/red-shoes"
-LOOK = {"coast": "headland", "light": "moon", "weather": "snow", "fog": 0}
+LOOK = {"coast": "headland", "auto": False, "light": "moon", "weather": "snow", "fog": 0}
 
 
 @pytest.fixture
@@ -68,6 +68,7 @@ def test_an_old_database_gets_the_default_backdrop(tmp_path):
 def test_only_the_owner_sets_the_backdrop(conn, mine):
     def stored():
         return json.loads(wishes.list_by_id(conn, mine["id"])["backdrop"])
+    assert wishes.BACKDROP["auto"] is True
     assert stored() == wishes.BACKDROP == wishes.clean_backdrop(wishes.BACKDROP)
     assert not wishes.set_backdrop(conn, 2, mine["id"], LOOK)
     assert stored() == wishes.BACKDROP
@@ -75,10 +76,16 @@ def test_only_the_owner_sets_the_backdrop(conn, mine):
     assert stored() == LOOK
 
 
+def test_settings_from_before_the_dynamic_ones_are_custom(conn, mine):
+    old = {name: value for name, value in LOOK.items() if name != "auto"}
+    wishes.set_backdrop(conn, 1, mine["id"], old)
+    assert wishes.backdrop_of(wishes.list_by_id(conn, mine["id"])) == LOOK
+
+
 @pytest.mark.parametrize("bad", [
     {"coast": "bay"}, {"coast": "../x"}, {"light": "storm"}, {"light": None}, {"weather": ["rain"]},
     {"weather": {}}, {"fog": -1}, {"fog": 101}, {"fog": "40"}, {"fog": 4.5}, {"fog": True},
-    {"fog": None}])
+    {"fog": None}, {"auto": 1}, {"auto": "true"}, {"auto": None}])
 def test_a_backdrop_is_known_values_only(bad):
     assert wishes.clean_backdrop(LOOK | {"extra": 1}) == LOOK
     assert wishes.clean_backdrop(LOOK | bad) is None

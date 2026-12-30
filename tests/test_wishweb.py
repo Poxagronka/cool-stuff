@@ -94,16 +94,26 @@ def test_the_dock_says_what_the_list_is():
 
 
 def test_the_backdrop_panel_offers_every_choice_and_marks_the_chosen_ones():
-    look = {"coast": "headland", "light": "moon", "weather": "snow", "fog": 0}
+    look = {"coast": "headland", "auto": False, "light": "moon", "weather": "snow", "fog": 0}
     text = page(mine=True, backdrop=look)
     panel = text.split('id="wish-backdrop"')[1].split("</form>")[0]
     for name, (_, options) in wishes.SCENE.items():
         assert re.findall(rf'name="{name}" value="(\w+)"', panel) == list(options)
-    assert re.findall(r'value="(\w+)"[^>]* checked', panel) == ["headland", "moon", "snow"]
+    assert re.findall(r'value="(\w+)"[^>]* checked', panel) == ["headland", "false", "moon", "snow"]
     assert re.search(r'type="range" name="fog"[^>]* value="0" aria-valuetext="Off"', panel)
-    assert '>40%<' in page(mine=True)
+    default = page(mine=True)
+    assert '>40%<' in default and re.search(r'name="auto" value="true"[^>]* checked', default)
     for mine in (True, False):
         assert island(page(mine=mine, backdrop=look))["backdrop"] == look
+
+
+def test_the_dynamic_round_starts_in_the_storm_and_visits_every_choice():
+    stages = re.findall(r'light: "(\w+)", weather: "(\w+)", fog: (\d+)',
+                        (STATIC / "cycle.js").read_text())
+    assert len(stages) == 8 and stages[0] == ("overcast", "storm", "40")
+    for at, name in enumerate(("light", "weather")):
+        assert {stage[at] for stage in stages} == set(wishes.SCENE[name][1])
+    assert all(0 <= int(fog) <= 100 for *_, fog in stages)
 
 
 def test_only_a_public_list_has_a_link_preview():
@@ -187,7 +197,7 @@ def test_the_page_asks_only_for_static_files_that_exist():
 def test_the_scripts_parse(tmp_path):
     inline = tmp_path / "boards.js"
     inline.write_text(re.search(r"<script>(.*)</script>", boardstyle.SCRIPT, re.S)[1])
-    for path in (STATIC / "page.js", STATIC / "edit.js", STATIC / "backdrop.js",
+    for path in (STATIC / "page.js", STATIC / "edit.js", STATIC / "backdrop.js", STATIC / "cycle.js",
                  STATIC.parent / "upload.js", inline):
         done = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
