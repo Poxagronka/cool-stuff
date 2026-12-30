@@ -104,3 +104,30 @@ def test_the_site_has_to_link_the_profile_back():
     assert pictures._links_back(linked, "marimekko")
     # a word two brands share is not a brand saying it is the same brand
     assert not pictures._links_back("<title>Portal by Oracle</title>", "portal")
+
+
+# ---------- markup that describes some other product ----------
+
+
+def shelf(markup, body='<main><img src="/shoe.jpg"></main>'):
+    return f'<script type="application/ld+json">{markup}</script>{body}'
+
+
+def test_a_recommended_product_does_not_give_the_picture():
+    other = '{"@type": "Product", "url": "/products/other", "image": "/other.jpg"}'
+    own = '{"@type": "Product", "url": "%s?variant=1", "image": "/own.jpg"}' % BASE
+    assert pictures.pick(shelf(other), BASE) == "https://shop.example.com/shoe.jpg"
+    assert pictures.pick(shelf(f"[{other}, {own}]"), BASE) == "https://shop.example.com/own.jpg"
+
+
+def test_a_related_product_with_no_address_does_not_give_the_picture():
+    html = shelf('{"@type": "Product", "name": "Shoe",'
+                 ' "isRelatedTo": [{"@type": "Product", "image": {"url": "/other.jpg"}}]}')
+    assert pictures.pick(html, BASE) == "https://shop.example.com/shoe.jpg"
+
+
+def test_a_shelf_page_still_has_its_products_to_show():
+    html = shelf('{"@type": "ItemList", "itemListElement": [{"@type": "ListItem", "item":'
+                 ' {"@type": "Product", "url": "/products/other", "image": "/other.jpg"}}]}', "")
+    assert pictures.pick(html, "https://shop.example.com/collections/shoes") == (
+        "https://shop.example.com/other.jpg")

@@ -16,6 +16,7 @@ import httpx
 from . import canon
 
 APP_ID = re.compile(r"/id(\d+)")
+APP_COUNTRY = re.compile(r"/([a-z]{2})/", re.I)
 IG_SHORTCODE = re.compile(r"/(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)")
 
 CRAWLER = "WhatsApp/2.23.20.0"
@@ -32,7 +33,10 @@ async def appstore(client: httpx.AsyncClient, url: str, host: str) -> dict | Non
     found = APP_ID.search(url)
     if not found:
         return None
-    resp = await client.get(f"https://itunes.apple.com/lookup?id={found.group(1)}")
+    # without a country the answer is the american store: its price, its currency
+    store = APP_COUNTRY.match(urlsplit(url).path)
+    country = f"&country={store.group(1)}" if store else ""
+    resp = await client.get(f"https://itunes.apple.com/lookup?id={found.group(1)}{country}")
     results = resp.json().get("results") or []
     if not results:
         return None
@@ -71,6 +75,7 @@ async def tiktok(client: httpx.AsyncClient, url: str, host: str) -> dict | None:
         "image": data.get("thumbnail_url", ""),
         "site_name": "TikTok",
         "text": f"A TikTok video by {author}. Caption: {caption}",
+        "landed": target,
     }
 
 

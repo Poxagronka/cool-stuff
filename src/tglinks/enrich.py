@@ -16,7 +16,7 @@ import ipaddress
 import re
 import socket
 from dataclasses import dataclass, field
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import parse_qsl, quote, urljoin, urlsplit
 
 import httpx
 from selectolax.parser import HTMLParser
@@ -175,6 +175,13 @@ BLOCKED_MARKERS = re.compile(
 )
 TAGS = re.compile(r"<[^>]+>")
 
+# a redirect that ends on one of these did not reach the page behind the link
+WALLS = re.compile(
+    r"(?:^|[/._-])(?:log-?in|sign-?in|auth|sso|consent|captcha|challenge|checkpoint"
+    r"|password|blocked|error|not-?found|404)(?:[/._-]|$)",
+    re.I,
+)
+
 
 @dataclass
 class Meta:
@@ -186,8 +193,8 @@ class Meta:
     price: str = ""
     tier: str = ""
     http_status: int = 0
-    # where the redirects ended. the note keeps the address that was posted,
-    # and this one only says what kind of place it leads to
+    # where the redirects ended. final_url decides whether that is the link itself
+    # or only somewhere the reader was sent
     landed: str = ""
     fields: dict = field(default_factory=dict)
 
@@ -282,6 +289,7 @@ async def tier_site(client: httpx.AsyncClient, url: str) -> Meta | None:
         price=found.get("price", ""),
         tier="site",
         http_status=200,
+        landed=found.get("landed", ""),
         fields={"page_text": found.get("text", "")},
     )
 
@@ -303,6 +311,9 @@ async def tier_crawlers(client: httpx.AsyncClient, url: str) -> Meta | None:
         headers = {**CHROME_HEADERS, "user-agent": agent}
         try:
             status, html, landed = await _fetch_head(client, url, headers)
+        except httpx.TimeoutException:
+            # a host that hangs on one agent hangs on the rest, a full timeout each
+            return None
         except httpx.HTTPError:
             continue
         if not html:
@@ -366,15 +377,23 @@ async def enrich(url: str, preview: dict | None = None) -> Meta:
             return meta
 
         # tiers 2 and 3 are cheap, so race them instead of chaining
-        results = await asyncio.gather(
-            tier_chrome(client, url), tier_crawlers(client, url), return_exceptions=True
-        )
-        for res in results:
-            if isinstance(res, Meta):
-                if res.ok():
-                    return res
-                if res.http_status and not best.http_status:
-                    best = res
+        racing = [asyncio.create_task(tier(client, url)) for tier in (tier_chrome, tier_crawlers)]
+        try:
+            waiting = set(racing)
+            while waiting:
+                done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+                # in the order of the list, so chrome wins when both are in
+                for task in (t for t in racing if t in done):
+                    res = None if task.exception() else task.result()
+                    if res and res.ok():
+                        return res
+                    if res and res.http_status and not best.http_status:
+                        best = res
+        finally:
+            # the loser must be gone before the client it reads through is closed
+            for task in racing:
+                task.cancel()
+            await asyncio.gather(*racing, return_exceptions=True)
 
     meta = await tier_impersonate(url)
     if meta and meta.ok():
@@ -431,10 +450,38 @@ async def body_text(url: str) -> str:
     return pagetext.extract(raw) if raw else ""
 
 
+def _destination(url: str, meta: Meta) -> str:
+    """The page a short link leads to, or the posted address for any other link."""
+    landed = urlsplit(meta.landed)
+    if not meta.ok() or not landed.hostname:
+        return url
+    # a wall or a front page is where a dead or a guarded link ends up
+    if canon.is_bare_root(meta.landed) or WALLS.search(landed.hostname + landed.path):
+        return url
+    # a shop sends the reader to its shelf or to the store of the server's
+    # country, and neither is a better address than the one that was posted
+    posted, end = canon.domain(url), canon.domain(meta.landed)
+    if end == posted or end.endswith(f".{posted}") or canon.same_page(url, meta.landed):
+        return url
+    return canon.normalise(meta.landed)
+
+
 def final_url(url: str, meta: Meta) -> str:
-    """Prefer og:url when the site declares one, unless it is a bare root."""
-    declared = meta.fields.get("og:url", "") if meta.fields else ""
-    if declared.startswith("http") and not canon.is_bare_root(declared):
-        if urlsplit(declared).hostname == urlsplit(url).hostname:
-            return declared
-    return url
+    """The address a link is filed under: links that share it become one note.
+
+    A wrong merge deletes a note and a missed one only leaves two, so og:url is
+    taken only when it names the same page and drops nothing that identifies it.
+    """
+    base = _destination(url, meta)
+    declared = str((meta.fields or {}).get("og:url") or "")
+    if not declared.startswith("http") or canon.is_bare_root(declared):
+        return base
+    ours, theirs = urlsplit(canon.normalise(base)), urlsplit(canon.normalise(declared))
+    if (
+        ours.hostname == theirs.hostname
+        and canon.same_page(base, declared)
+        and set(parse_qsl(ours.query)) <= set(parse_qsl(theirs.query))
+        and ours.fragment in ("", theirs.fragment)
+    ):
+        return declared
+    return base

@@ -7,7 +7,7 @@ site rules, and only then sort query params.
 import re
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
-TRACKING_PREFIXES = ("utm_", "pk_", "mtm_", "ga_", "hsa_", "vero_", "_hs")
+TRACKING_PREFIXES = ("utm_", "pk_", "mtm_", "ga_", "hsa_", "vero_", "_hs", "pr_rec_", "pr_ref_")
 
 TRACKING_PARAMS = {
     "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "twclid",
@@ -16,6 +16,10 @@ TRACKING_PARAMS = {
     "aff_platform", "aff_trace_key", "sk", "si", "feature", "share",
     "share_id", "trk", "trkCampaign", "originalSubdomain", "rdt",
     "campaign", "campaignid", "adgroupid", "wickedid", "cid", "srsltid",
+    "campaign_id", "ad_id", "adset_id", "adgroup_id", "gad_source", "gad_campaignid",
+    # one per click or per search: a short link lands with a new one every time
+    "awc", "irclickid", "irgwc", "ttclid", "_pos", "_sid", "_ss",
+    "_psq", "_v", "_kx", "pr_prod_strat", "pr_seq", "tw_source", "tw_adid", "fbadid",
 }
 
 # params carrying the real destination inside a wrapper url
@@ -25,6 +29,10 @@ DEFAULT_PORTS = {"http": "80", "https": "443"}
 
 _AMAZON_ASIN = re.compile(r"/(?:dp|gp/product|gp/aw/d)/([A-Z0-9]{10})", re.I)
 _ALI_ITEM = re.compile(r"/item/(?:[^/]*?)(\d{6,})\.html", re.I)
+_GOOGLE_MAPS = re.compile(r"maps\.google\.|google\.[a-z.]+/maps(?:/|$)")
+# the front page of one country: /en, /en-pl
+_LOCALE_ROOT = re.compile(r"/[a-z]{2}(?:[-_][a-z]{2})?", re.I)
+_LONG_ID = re.compile(r"\d{5,}")
 
 
 def _strip_tracking(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
@@ -114,11 +122,17 @@ def normalise(raw: str) -> str:
     if len(path) > 1 and path.endswith("/"):
         path = path.rstrip("/")
 
-    pairs = _strip_tracking(parse_qsl(query, keep_blank_values=True))
+    given = parse_qsl(query, keep_blank_values=True)
+    pairs = _strip_tracking(given)
+    if _GOOGLE_MAPS.match(host + path):
+        # a campaign id everywhere else, the place itself here
+        pairs += [(k, v) for k, v in given if k.lower() == "cid"]
     pairs.sort()
 
-    # fragments are client-side only, except spa hashbang routes
-    fragment = parts.fragment if parts.fragment.startswith("!") else ""
+    # fragments are client-side only, except the routes of a spa: #!/a and #/a
+    fragment = parts.fragment if parts.fragment.startswith(("!", "/")) else ""
+    if fragment == "/":
+        fragment = ""
 
     return urlunsplit((scheme, netloc, path, urlencode(pairs), fragment))
 
@@ -140,5 +154,19 @@ def is_bare_root(url: str) -> bool:
     Dead affiliate shorteners redirect to the shop homepage rather than
     returning 404, so without this every dead link collapses into one record.
     """
-    parts = urlsplit(url)
-    return parts.path in ("", "/") and not parts.query
+    parts = urlsplit(normalise(url))
+    front = parts.path == "/" or _LOCALE_ROOT.fullmatch(parts.path)
+    return bool(front) and not parts.query and not parts.fragment
+
+
+def same_page(one: str, other: str) -> bool:
+    """Whether two paths name one thing: by the last piece, or by a long id in it.
+
+    A shop files a product under several shelves, so the pieces before the last
+    are free to differ.
+    """
+    a, b = (
+        unquote(urlsplit(normalise(url)).path).rsplit("/", 1)[-1].lower().removesuffix(".html")
+        for url in (one, other)
+    )
+    return a == b or not set(_LONG_ID.findall(a)).isdisjoint(_LONG_ID.findall(b))
