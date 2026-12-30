@@ -51,8 +51,11 @@ export class Pace {
   /** the opening eddy costs next to nothing: its best frames show what the screen can do */
   probe(real) { if (real) this.mean(real, () => this.frames === 5); }
 
-  /** `busy` frames say nothing about the steady cost of the scene */
-  step(real, busy) {
+  /**
+   * `busy` frames say nothing about the steady cost of the scene. `sized`: the targets have
+   * the size of the rung. true when they must get it now, seen or not
+   */
+  step(real, busy, sized = true) {
     const gap = this.level - this.shown, move = this.speed * Math.min(real, 0.05);
     if (gap) this.shown = Math.abs(gap) <= move ? this.level : this.shown + Math.sign(gap) * move;
     if (gap || busy) this.wait = REST;
@@ -63,14 +66,18 @@ export class Pace {
     if (mean < Math.max(SLOW, this.fast * 1.2)) {
       this.slow = 0;
       this.first = null;
-      if (++this.calm < CALM || !this.level || this.failed) return;
+      if (++this.calm < CALM) return;
+      this.tried = false; // the last climb has lasted
+      if (!this.level || this.failed) return;
       this.tried = true;
       return this.go(this.level - 1);
     }
     if (++this.slow < HOLD) return;
+    this.slow = 0;
     this.failed = this.tried; // one climb that did not last is enough for a visit
     this.first ??= { mean, level: this.level };
     if (this.level < LAST) this.go(Math.min(LAST, this.level + (mean > 2 * SLOW ? 2 : 1)));
+    else if (!sized) return true;
     else if (mean > this.first.mean * 0.92) {
       // nothing helped, so it is the screen that is slow
       this.fast = mean;
