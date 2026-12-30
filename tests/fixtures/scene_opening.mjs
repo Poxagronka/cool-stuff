@@ -73,7 +73,7 @@ async function helped(kind, reduced) {
   globalThis.onmessage ??= helped.work;
   helped.work = globalThis.onmessage;
   const { used } = await play({
-    weather: "storm", fog: 40, reduced, frames: kind === "works" ? 260 : 1, at: kind === "works" ? stir : {},
+    weather: "storm", fog: 40, reduced, frames: kind === "works" ? 260 : 1, at: kind === "works" ? hands : {},
     heard() { first ??= warm.size; },
     drawn(scene) { drawn++; if (kind !== "works") scene.destroy(); }, // the first grain is enough
   });
@@ -123,10 +123,12 @@ async function refused(gl) {
   return [await createScene(canvas, { seed: "live", crew }), dismissed];
 }
 
-const stir = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [200 + i, (_, move) => move(W * (0.6 + 0.2 * Math.cos(i / 9)), H * (0.33 + 0.1 * Math.sin(i / 9)))]));
+// after the landing the pointer goes through the land, and then the fog slider goes to 0
+const hands = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [200 + i, (_, move) => move(W * (0.6 + 0.2 * Math.cos(i / 9)), H * (0.33 + 0.1 * Math.sin(i / 9)))]));
+hands[245] = s => s.set({ fog: 0 });
 const slow = [await refused(null), await refused("Google SwiftShader"), await refused("llvmpipe, or similar")];
 console.log(JSON.stringify({ slow, played: {
-  storm: await play({ weather: "storm", fog: 40, at: { ...stir, 245: s => s.set({ fog: 0 }) } }),
+  storm: await play({ weather: "storm", fog: 40, at: hands }),
   clear: await play({ weather: "snow", fog: 0, at: { 190: s => s.set({ weather: "rain", seconds: 0.3 }) } }),
   late: await play({ weather: "calm", fog: 40, at: { 190: s => s.set({ weather: "storm", seconds: 0.3 }) } }),
 }, helped: {

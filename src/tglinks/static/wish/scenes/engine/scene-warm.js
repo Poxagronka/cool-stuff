@@ -5,10 +5,10 @@
 import { programs } from "./scene-gl.js";
 import { Rehearsal } from "./scene-rehearsal.js";
 
-onmessage = async ({ data: { sources, foggy, options } }) => {
+onmessage = async ({ data: { sources, options } }) => {
   try {
     // the samples of the canvas are a part of each pipeline, so the options are those of the page
-    const gl = new OffscreenCanvas(1, 1).getContext("webgl2", options), rehearsal = new Rehearsal(gl, foggy);
+    const gl = new OffscreenCanvas(1, 1).getContext("webgl2", options), rehearsal = new Rehearsal(gl);
     await programs(gl, sources, () => {}, { each: made => {
       rehearsal.add(made);
       while (rehearsal.queue.length) rehearsal.play();
