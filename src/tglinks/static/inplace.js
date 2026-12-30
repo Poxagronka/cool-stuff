@@ -2,7 +2,7 @@
 // is, and the parts it names in data-swap are taken from the page that comes back:
 // the server stays the one place that draws, and without a script the form still works.
 
-import { send, shrink, why } from "/static/upload.js";
+import { send, shrink, why } from "./upload.js";
 
 // one after another: of two answers that cross, the older would undo the newer on screen
 let line = Promise.resolve();

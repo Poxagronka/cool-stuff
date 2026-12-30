@@ -1,8 +1,8 @@
 // what the owner can do. page.js imports this only for the owner, and the server
 // checks every request again: this file is a convenience and not a permission.
 
-import { start as inPlace } from "/static/inplace.js";
-import { send, shrink, why } from "/static/upload.js";
+import { start as inPlace } from "../inplace.js";
+import { send, shrink, why } from "../upload.js";
 import { start as backdrop } from "./backdrop.js";
 import { forget, picture, renew, safe, say, update } from "./page.js";
 

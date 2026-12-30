@@ -95,7 +95,7 @@ console.log(JSON.stringify(out));
 @pytest.mark.skipif(not shutil.which("node"), reason="no node here")
 def test_the_last_choice_is_saved_and_a_refused_one_is_taken_back(tmp_path):
     script = (STATIC / "backdrop.js").read_text()
-    for path in ("/static/upload.js", "./page.js"):
+    for path in ("../upload.js", "./page.js"):
         assert f'"{path}"' in script
         script = script.replace(f'"{path}"', '"./page.mjs"')
     for name, text in (("backdrop", script), ("page", PAGE), ("run", RUN)):

@@ -10,7 +10,7 @@ static/wish/page.js refills these cards in place and clones the blank one in the
 
 import json
 
-from . import authweb, boards, boardstyle, wishes
+from . import assets, authweb, boards, boardstyle, wishes
 from .boardweb import (
     COAST, CROSS, LINK, LOCK, OUT, PENCIL, TRASH, WIDTH, _badge, _count, _e, _editor, _frame, _grid,
     _heading, _href, _src, bare_cover, cover_box, masthead, section_heading, tile,
@@ -73,10 +73,15 @@ def _card(token: str, wish: dict, mine: bool) -> str:
     )
 
 
-def _head(row, owner: str, items: list[dict], share: str, cover: str) -> str:
+def _head(row, owner: str, items: list[dict], share: str, cover: str, mine: bool) -> str:
     """The boards' stylesheet first, so page.css can answer it. A preview only when public."""
+    scene = f'wish/scenes/{wishes.backdrop_of(row)["coast"]}/scene'
+    # the page itself and the workers of the coast first: the land takes longest
+    scripts = assets.modules("wish/page.js", f"{scene}-hire.js", f"{scene}-worker.js", f"{scene}.js",
+                             "wish/fog.js", "wish/burst.js", *(["wish/edit.js"] if mine else []))
     head = boardstyle.STYLE + (
-        '<link rel="stylesheet" href="/static/wish/page.css">'
+        f'<link rel="stylesheet" href="{assets.ROOT}/wish/page.css">'
+        + "".join(f'<link rel="modulepreload" href="{assets.ROOT}/{name}">' for name in scripts) +
         # nothing draws the diorama without javascript, so its room is given back
         "<noscript><style>:root { --hero: 260px; }</style></noscript>"
     )
@@ -168,7 +173,7 @@ def _backdrop(look: dict) -> str:
             f'<label><input type="radio" name="{name}" value="{value}" autocomplete="off"'
             f'{" checked" if value == look[name] else ""}>'
             # a background and not an <img>: a picture that is not there leaves a plain tile
-            + (f'<i style="background-image:url(/static/wish/scenes/{value}.jpg)"></i>'
+            + (f'<i style="background-image:url({assets.ROOT}/wish/scenes/{value}.jpg)"></i>'
                if name == "coast" else "")
             + f"<span>{label}</span></label>" for value, label in options.items())
         groups += (f'<fieldset class="wish-pick wish-pick-{name}"><legend>{title}</legend>'
@@ -251,10 +256,10 @@ def list_page(row, owner_name: str, items: list[dict], mine: bool, share: str,
         # a title holding "</script>" would end the block, so no "<" survives in it
         '<script type="application/json" id="wish-data">'
         + json.dumps(island).replace("<", "\\u003c")
-        + '</script><script type="module" src="/static/wish/page.js"></script>'
+        + f'</script><script type="module" src="{assets.ROOT}/wish/page.js"></script>'
     )
     return authweb.page(f"{_e(row['name'])} — cool stuff", body, width=WIDTH, script=after,
-                        head=_head(row, owner_name, items, share, cover))
+                        head=_head(row, owner_name, items, share, cover, mine))
 
 
 def section(rows, mine: bool) -> str:

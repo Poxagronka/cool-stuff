@@ -2,7 +2,7 @@
 // or leaves all but the coast to cycle.js.
 // the server drew every choice, so the list of them is read off the page.
 
-import { send, why } from "/static/upload.js";
+import { send, why } from "../upload.js";
 import { say, setBackdrop } from "./page.js";
 
 export function start(data) {

@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from tglinks import (
-    accounts, boards, covers, db, hidden, portal, vault, wishes, wishfetch, wishroutes,
+    accounts, assets, boards, covers, db, hidden, portal, vault, wishes, wishfetch, wishroutes,
 )
 from tglinks import app as app_module
 from tglinks.ask import Limiter
@@ -372,29 +372,28 @@ async def test_reserving_is_rate_limited(conn):
 
 
 @scenario
-async def test_static_files_are_open_and_asked_about_every_time(conn):
-    folder = app_module.Path(app_module.__file__).parent / "static" / "wish"
-    name = next(folder.glob("*.*")).name
-    got = await browser().get(f"/static/wish/{name}")
-    assert got.status_code == 200 and got.headers["cache-control"] == "no-cache"
-    again = await browser().get(f"/static/wish/{name}",
-                                headers={"if-none-match": got.headers["etag"]})
-    assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
+async def test_a_static_file_has_its_release_in_the_address_and_is_kept_for_good(conn):
+    guest, script = browser(), assets.FOLDER / "wish" / "page.js"
+    got = await guest.get(f"{assets.ROOT}/wish/page.js")
+    assert got.status_code == 200 and got.content == script.read_bytes()
+    assert got.headers["content-encoding"] == "gzip" and "javascript" in got.headers["content-type"]
+    assert got.headers["cache-control"] == "public, max-age=31536000, immutable"
+    # a page of another release gets nothing rather than a part of this one
+    for path in ("/static/wish/page.js", "/static/0123456789ab/wish/page.js"):
+        assert (await guest.get(path)).status_code == 404
 
 
 @scenario
 async def test_a_coast_is_its_own_land_and_the_shared_engine(conn):
-    scenes = app_module.STATIC / "wish" / "scenes"
-    base, guest = "/static/wish/scenes/cove", browser()
+    base, guest = f"{assets.ROOT}/wish/scenes/cove", browser()
     for name, folder in (("scene-coast.js", "cove"), ("scene.js", "engine"),
                          ("scene-worker.js", "engine")):
         got = await guest.get(f"{base}/{name}")
-        assert got.status_code == 200 and got.content == (scenes / folder / name).read_bytes()
-        assert "javascript" in got.headers["content-type"]
-        assert got.headers["cache-control"] == "no-cache"
-    assert (await guest.get("/static/wish/scenes/cove.jpg")).status_code == 200
+        assert got.status_code == 200 and got.content == (assets.SCENES / folder / name).read_bytes()
+        assert "immutable" in got.headers["cache-control"]
+    assert (await guest.get(f"{base}.jpg")).status_code == 200
     for path in (f"{base}/%2e%2e/cove.jpg", f"{base}/..%2f..%2fpage.js", f"{base}/no.js",
-                 "/static/wish/scenes/nowhere/scene.js"):
+                 f"{assets.ROOT}/wish/scenes/nowhere/scene.js"):
         assert (await guest.get(path)).status_code == 404
 
 
@@ -404,7 +403,7 @@ def test_the_land_of_a_coast_wins_over_the_engine(tmp_path):
         (tmp_path / folder / "scene-land.js").write_text(folder)
     (tmp_path / "engine" / "scene.js").write_text("engine")
     (tmp_path / "secret.js").write_text("no")
-    files = app_module.coast_files(tmp_path / "cove")
+    files = assets.coast_files(tmp_path / "cove")
     assert files.lookup_path("scene-land.js")[0] == str(tmp_path / "cove" / "scene-land.js")
     assert files.lookup_path("scene.js")[0] == str(tmp_path / "engine" / "scene.js")
     assert files.lookup_path("../secret.js") == ("", None)

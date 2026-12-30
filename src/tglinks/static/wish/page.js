@@ -1,7 +1,7 @@
 // the wishlist page for everybody. the server already drew all of it: this only
 // reserves without a reload, keeps the cards current and adds the weather.
 
-import { send, why } from "/static/upload.js";
+import { send, why } from "../upload.js";
 import { createCycle } from "./cycle.js";
 import { createPoll } from "./poll.js";
 import { createStage } from "./stage.js";
@@ -234,7 +234,7 @@ ornament(async () => {
   root.style.setProperty("--fog", `url("${fogUrl()}")`);
 });
 ornament(async () => { ({ burst } = await import("./burst.js")); });
-let canvas = $("wish-scene"), still = null;
+let canvas = $("wish-scene"), still = null, crew = null;
 /** A destroyed scene takes the context of its canvas with it, so each gets its own. */
 function clean() {
   const fresh = canvas.cloneNode();
@@ -245,23 +245,32 @@ function clean() {
 const stage = createStage({
   cycle: createCycle(),
   awake: () => !reduced && !document.hidden,
-  // each coast is a folder of its own to the browser, the server adds the shared engine
-  load: coast => ornament(() => import(`./scenes/${coast}/scene.js`)),
+  // each coast is a folder of its own to the browser, the server adds the shared engine. its
+  // workers begin with the land while the scene itself is still on its way
+  load: coast => ornament(async () => {
+    const { hire } = await import(`./scenes/${coast}/scene-hire.js`);
+    crew?.dismiss();
+    crew = hire({ seed: data.token, reduced });
+    return import(`./scenes/${coast}/scene.js`);
+  }),
   build({ createScene }, options) {
+    const hired = crew;
+    crew = null;
     // the last frame of the old scene. the new one takes it away with its first
     still = options.from?.still;
     // a scene measures its canvas at the start, and the still one's is a low strip
     root.classList.remove("wish-flat");
-    return createScene(clean(), { seed: data.token, reduced, ...options });
+    return createScene(clean(), { seed: data.token, reduced, crew: hired, ...options });
   },
   settle(coast, scene) {
     // no scene: a small picture of the coast, on a canvas that nothing has failed on
     if (!scene) {
+      crew?.dismiss();
       still?.remove();
       still = null;
       clean();
     }
-    root.style.setProperty("--still", `url(/static/wish/scenes/${coast}.jpg)`);
+    root.style.setProperty("--still", `url("${new URL(`./scenes/${coast}.jpg`, import.meta.url)}")`);
     root.classList.toggle("wish-flat", !scene);
   },
 });

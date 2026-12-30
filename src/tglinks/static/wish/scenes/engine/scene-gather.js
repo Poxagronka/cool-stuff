@@ -176,14 +176,14 @@ export async function release(scene) {
 
 // every restore has its own build. late results cannot revive a lost canvas.
 export async function raise(scene) {
-  const { gl, seed, small, gather, reduced } = scene;
+  const { gl, seed, gather, reduced } = scene;
   scene.controller = new AbortController();
   const { signal } = scene.controller;
   const check = () => {
     signal.throwIfAborted();
     if (gl.isContextLost()) throw new Error("context lost");
   };
-  let paint, linked, worker;
+  let paint, linked;
   try {
     if (gather) {
       gather.rehearsal = null; // it went with the context that is lost
@@ -203,20 +203,15 @@ export async function raise(scene) {
     scene.linking = !!deferred;
     const link = programs(gl, { ...SOURCES, ...(scatter && SCATTER), ...initial }, check,
       { each: gather?.rehearsal && (p => gather.rehearsal?.add(p)) }).then(p => { linked = p; });
-    const coast = scene.mesh ? noiseData().then(noise => ({ noise })) :
-      loadCoast({ seed, small, flying: !reduced }, signal).then(data => {
-        worker = data.worker;
-        if (signal.aborted) worker?.terminate();
-        return data;
-      });
+    const coast = scene.mesh ? noiseData().then(noise => ({ noise })) : loadCoast(scene.crew, signal);
     const [data] = await Promise.all([coast, link]);
     check();
     if (data.mesh) {
       const sea = new Sea(data.sea);
       Object.assign(scene, { mesh: data.mesh, land: data.land, sea });
-      if (reduced) worker?.terminate();
-      scene.storm = new Storm(seed, scene.mesh, scene.land, sea, reduced, scene.moods.frame(0), reduced ? null : worker);
-      worker = null;
+      if (reduced) scene.crew.dismiss();
+      // the worker that built the coast goes on to solve the lightning
+      scene.storm = new Storm(seed, scene.mesh, scene.land, sea, reduced, scene.moods.frame(0), scene.crew.workers[0]);
       scene.cam.update(scene.vw, scene.vh, Math.max(0, scrollY), scene.time);
     }
     await pause();
@@ -228,7 +223,6 @@ export async function raise(scene) {
     gather?.aim(scene.mesh);
     scene.activate(paint);
   } catch (err) {
-    worker?.terminate();
     if (gl.isContextLost()) return;
     if (paint && scene.paint !== paint) paint.dispose();
     else if (!paint) for (const { prog } of Object.values(linked || {})) gl.deleteProgram(prog);

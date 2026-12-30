@@ -120,32 +120,16 @@ export function transfers(data) {
   return [...buffers];
 }
 
-/**
- * the coast, and the worker that made it: in a storm it goes on to solve the lightning.
- * a second one makes the waves meanwhile
- */
-export async function loadCoast(request, signal) {
-  const workers = [];
-  const ask = (request) => {
-    const worker = new Worker(new URL("./scene-worker.js", import.meta.url), { type: "module" });
-    workers.push(worker);
-    return new Promise((resolve, reject) => {
-      const fail = e => { e.preventDefault(); reject(e); };
-      worker.onerror = worker.onmessageerror = fail;
-      worker.onmessage = ({ data }) => data?.error ? reject(data.error) : resolve(data);
-      signal.addEventListener("abort", reject, { once: true });
-      worker.postMessage(request);
-    });
-  };
+/** what the workers of a coast made. without workers it is built here, in small steps */
+export async function loadCoast({ request, made, dismiss }, signal) {
   try {
-    const [result, tiles] = await Promise.all([ask(request), ask({ tiles: true, small: request.small })]);
-    workers.pop().terminate();
+    const [result, tiles] = await made;
     Object.assign(result.sea, tiles);
     // structured clone drops properties added to typed arrays
     if (result.key != null) result.mesh.loose.homes.land.key = result.key;
-    return { ...result, worker: workers[0] };
+    return result;
   } catch {
-    for (const worker of workers) worker.terminate();
+    dismiss();
     signal.throwIfAborted();
   }
   const data = await build(request, signal);

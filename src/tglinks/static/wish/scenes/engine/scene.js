@@ -8,6 +8,7 @@ import { Pace, REST } from "./scene-pace.js";
 import { programs } from "./scene-gl.js";
 import { Stir } from "./scene-scatter.js";
 import { Gather, raise, release, STRIKE } from "./scene-gather.js";
+import { hire } from "./scene-hire.js";
 
 const PIXELS = 1440 * 900 * 4; // a big screen is drawn softer than a small one
 
@@ -21,6 +22,7 @@ const smooth = (a, b, x) => {
 // wind goes from 0 to 1, null leaves it to the weather. a storm blows as it likes.
 // release() turns the land back into dust, destroys the scene and resolves to what the
 // next createScene() takes as `from`, so that one eddy lives through a change of coast.
+// `crew` are the workers of this coast, if the page has already put them to work.
 /** resolves to the scene when it is built, or to null when this browser cannot draw it */
 export function createScene(canvas, options) {
   let scene;
@@ -33,6 +35,7 @@ export function createScene(canvas, options) {
   }).catch(err => {
     console.warn("wishlist scene:", err);
     scene?.destroy();
+    options?.crew?.dismiss();
     return null;
   });
   // both also work before the coast is there, the promise then gives null
@@ -50,7 +53,8 @@ class Scene {
     if (!gl) throw new Error("no webgl2");
     Object.assign(this, { canvas, gl, seed, reduced: !!reduced });
     const rnd = rngOf(`${seed}/air`);
-    this.small = Math.min(innerWidth, innerHeight) < 700;
+    this.crew = options.crew ?? hire(options);
+    this.small = this.crew.request.small;
     this.cam = new Camera();
     this.moods = new Moods(options);
     this.air = new Motes(this.small ? 110 : 260, rnd);
@@ -279,6 +283,7 @@ class Scene {
     this.gone = this.dead = true;
     this.controller?.abort();
     this.ready(null);
+    this.crew.dismiss();
     this.gather?.dispose(this.gl);
     this.still?.remove();
     cancelAnimationFrame(this.frame);

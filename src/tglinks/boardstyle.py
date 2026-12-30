@@ -1,5 +1,7 @@
 """Styles for all three board views and progressive enhancement for owners."""
 
+from . import assets
+
 STYLE = """<style>
   body {
     align-items: start; grid-template-columns: minmax(0, 1fr);
@@ -253,6 +255,6 @@ document.addEventListener("click", async event => {
   }
 });
 
-import("/static/inplace.js").then(page => page.start());
+import("@inplace").then(page => page.start());
 </script>
-"""
+""".replace("@inplace", f"{assets.ROOT}/inplace.js")
