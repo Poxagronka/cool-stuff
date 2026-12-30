@@ -3,8 +3,9 @@
 import sqlite3
 
 import pytest
+from test_boards import swapped
 
-from tglinks import accounts
+from tglinks import accounts, authweb
 
 PASS = "correct horse battery"
 
@@ -124,3 +125,12 @@ def test_unknown_tokens_and_codes_are_nobody(conn):
     assert accounts.whoami(conn, "made-up") is None
     assert accounts.by_name(conn, "made-up") is None
     assert accounts.open_invite(conn, "made-up") is None
+
+
+def test_the_profile_changes_in_place():
+    invite = {"code": "abc", "used_by": None}
+    for invites, hidden in (([], []), ([invite], [("https://x.test", "X")]), ([invite], None)):
+        page = authweb.profile({"name": "Sasha"}, invites, "https://x.test", "No more", hidden=hidden)
+        assert swapped(page) == {"#invites"} | ({"#hidden-cards"} if hidden else set())
+        # the refusal comes with the list it is about
+        assert 'role="alert">No more<' in page.split('id="invites"')[1]

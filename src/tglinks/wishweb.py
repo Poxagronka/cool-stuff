@@ -98,10 +98,7 @@ def _tools(row, taken: bool, cover: str) -> str:
     """Adding, renaming and deleting. Shown in edit mode, sent to the owner only."""
     act = f'/wishlists/{row["id"]}'
     bad = ' aria-invalid="true" aria-describedby="wish-taken"' if taken else ""
-    error = (
-        '<p id="wish-taken" class="wish-bad" role="alert">That name is empty, or another of '
-        'your wishlists already has it.</p>'
-    ) if taken else ""
+    error = "That name is empty, or another of your wishlists already has it." if taken else ""
     return (
         # no script to open edit mode, so the parts that are plain forms stay open.
         # adding is not one of them: its route takes json only
@@ -112,13 +109,14 @@ def _tools(row, taken: bool, cover: str) -> str:
         'autocomplete="off" autocapitalize="off" spellcheck="false" required '
         'placeholder="Paste a link to add a gift" aria-label="Link to a gift">'
         '<button>Add gift</button></form>'
-        f'<div class="wish-manage"><form method="post" action="{act}/rename">'
+        f'<div class="wish-manage"><form method="post" action="{act}/rename" id="wish-rename" '
+        'data-swap=".board-heading, #wish-rename, #wish-taken" data-done="Renamed.">'
         f'<input name="name" type="text" maxlength="{boards.NAME_MAX}" required '
         f'value="{_e(row["name"])}" aria-label="Wishlist name"{bad}>'
-        f'<button class="ghost">Rename</button></form>{bare_cover(act) if cover else ""}'
+        f'<button class="ghost">Rename</button></form>{bare_cover(act, cover)}'
         f'<form method="post" action="{act}/delete" id="wish-delete">'
         f'<button class="ghost wish-danger">{TRASH}Delete list</button></form></div>'
-        f'{error}</section>'
+        f'<p id="wish-taken" class="wish-bad" role="alert">{error}</p></section>'
     )
 
 
