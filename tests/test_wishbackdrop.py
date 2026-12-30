@@ -24,7 +24,7 @@ export const send = (path, look) => {
 export const why = () => "No.", say = text => said.push(text);
 export const setBackdrop = look => shown.push(look);
 const turn = () => new Promise(go => setTimeout(go, 1));
-export const answer = async ok => { answers.shift()({ ok }); await turn(); };
+export const answer = async (ok, status) => { answers.shift()({ ok, status }); await turn(); };
 export async function pick(weather) {
   values.weather = weather;
   on.input(); on.change();
@@ -40,7 +40,8 @@ const elements = Object.fromEntries(Object.keys(values).map(name => [name, field
 const form = { elements, addEventListener: (name, act) => { on[name] = act; } };
 const panel = {
   querySelector: name => name === "form" ? form : error,
-  addEventListener() {}, matches: () => page.open,
+  addEventListener() {}, get popover() { return page.old ? undefined : "auto"; },
+  matches() { if (page.old) throw new SyntaxError("no such selector"); return page.open; },
 };
 globalThis.document = { getElementById: () => panel, querySelector: () => ({}) };
 globalThis.FormData = class { * [Symbol.iterator]() { yield* Object.entries(values); } };
@@ -63,6 +64,29 @@ await pick("windy"); await pick("snow"); await answer(false);
 out.newer = [values.weather, sent.at(-1).weather];
 await answer(true);
 out.first = sent[0];
+let before = sent.length;
+await pick("rain"); await answer(false, 0);
+out.again = names(sent.slice(before));
+await answer(true);
+out.lost = [values.weather, said.length];
+before = sent.length;
+await pick("calm"); await answer(false, 0); await answer(false, 0);
+out.dead = [values.weather, said.length, sent.length - before];
+page.old = true;
+await pick("storm"); await answer(false);
+out.old = [values.weather, said.length];
+page.old = false; page.open = true;
+const line = Object.getOwnPropertyDescriptor(error, "textContent");
+let broken = false;
+Object.defineProperty(error, "textContent", {
+  configurable: true, get: () => "", set(text) { if (text) { broken = true; throw new Error("no"); } },
+});
+process.once("unhandledRejection", () => {});
+await pick("windy"); await answer(false);
+Object.defineProperty(error, "textContent", line);
+before = sent.length;
+await pick("snow");
+out.after = [broken, sent.length - before];
 on.submit({ preventDefault() { out.stays = true; } });
 console.log(JSON.stringify(out));
 """
@@ -90,4 +114,10 @@ def test_the_last_choice_is_saved_and_a_refused_one_is_taken_back(tmp_path):
     assert out["closed"] == {"weather": "rain", "said": 1}
     # a refusal of an older choice does not take the newer one back
     assert out["newer"] == ["snow", "snow"]
+    # a lost answer is asked for once more, and only then the choice is taken back
+    assert out["again"] == ["rain", "rain"] and out["lost"] == ["rain", 1]
+    assert out["dead"] == ["rain", 2, 2]
+    # a browser without popovers says it in the toast, and an error never stops the saving
+    assert out["old"] == ["rain", 3]
+    assert out["after"] == [True, 1]
     assert out["stays"]
