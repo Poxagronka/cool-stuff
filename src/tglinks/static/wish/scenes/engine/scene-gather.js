@@ -161,7 +161,7 @@ export async function release(scene) {
     still.getContext("2d").drawImage(canvas, 0, 0);
     return {
       still, dust: { time: g.time, spin: g.spin, salt: g.salt }, time: scene.time, tilt: scene.cam.tilt,
-      mouse: scene.mouse, wind: scene.wind, pointer: scene.pointer,
+      mouse: scene.mouse, wind: scene.wind, pointer: scene.pointer, pace: scene.pace,
     };
   } catch (error) {
     if (!gone()) console.warn("coast change:", error);

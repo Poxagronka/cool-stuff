@@ -71,7 +71,7 @@ class Scene {
     this.still = from.still;
     this.cam.tilt = from.tilt;
     Object.assign(this.gather, from.dust);
-    for (const key of ["time", "mouse", "wind", "pointer"]) this[key] = from[key];
+    for (const key of ["time", "mouse", "wind", "pointer", "pace"]) this[key] = from[key];
   }
 
   activate(paint) {
@@ -189,7 +189,10 @@ class Scene {
     this.cam.update(this.vw, this.vh, scroll, this.time);
     this.push = this.stir.step(dt, this.cam);
     if (this.gather?.flight < 0) return this.pace.probe(real);
-    if (!this.reduced && !this.gather) this.pace.step(real, busy || this.push || this.strike || this.moods.weather.remaining);
+    if (!this.reduced && !this.gather) {
+      const cut = this.pace.step(real, busy || this.push || this.strike || this.moods.weather.remaining, this.rung === this.pace.rung);
+      if (cut) this.settle(false);
+    }
     this.squall += dt;
     this.clear += dt;
     this.trees = Math.floor(this.mesh.trees.count * this.pace.look.extra);
