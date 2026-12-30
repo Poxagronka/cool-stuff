@@ -19,11 +19,11 @@ export function aside(x, z) {
 
 /**
  * a place that no picture shows: `fade` of the shaders is 0 there whatever its noise is, or
- * it lies to the right of the widest page. `fine` is a big screen. nothing is built on it
+ * it lies to the right of the widest page, a phone on its side too. nothing is built on it
  */
-export function gone(x, z, fine) {
+export function gone(x, z) {
   const way = aside(x, z), left = 0.42 * smooth(0.05, 0.6, EYE[0] - x), near = 0.35 * Math.max(z, 0);
-  return way < -0.56 || way > (fine ? 1.5 : 0.85) || Math.hypot(x - EYE[0], z - EYE[2]) < 0.24 + left || x - near < -1.55 || x + near > 1.93;
+  return way < -0.56 || way > 1.5 || Math.hypot(x - EYE[0], z - EYE[2]) < 0.24 + left || x - near < -1.55 || x + near > 1.93;
 }
 
 /**
