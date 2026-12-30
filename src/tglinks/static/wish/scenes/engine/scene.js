@@ -1,6 +1,7 @@
 // the diorama behind a wishlist: a stormy coast under a high range, made of
 // points. a reservation is answered by the weather.
 import { Camera, CELL, heroHeight, MOVE, rngOf, sky } from "./scene-coast.js";
+import { lane } from "./scene-day.js";
 import { Moods } from "./scene-moods.js";
 import { stepWeather } from "./scene-weather.js";
 import { Motes } from "./scene-motes.js";
@@ -264,12 +265,13 @@ class Scene {
   }
 
   render(scroll, near, dt) {
-    const { cam, vw, vh, dpr } = this, t = this.squall, c = this.clear;
+    const { cam, vw, vh, dpr } = this, t = this.squall, c = this.clear, { value } = this.moods.light, place = sky(cam, this.land, value);
+    place.uLane = lane(cam.vp, value.moon ? place.uMoon : place.uBody);
     this.paint.draw({
       cam, vw, vh, dpr, scroll, near, dt, push: this.push,
       trees: this.trees, storm: this.storm, ...this.pace.look,
       time: this.time, whole: this.reduced, air: this.wind, mouse: this.mouse, motes: this.specks,
-      mood: this.mood, gather: this.gather?.frame(this, scroll, this.mood), sky: sky(cam, this.land, this.moods.light.value),
+      mood: this.mood, gather: this.gather?.frame(this, scroll, this.mood), sky: place,
       squall: [
         smooth(0, 0.7, t) * (1 - smooth(2.1, 3.6, t)), t < 30 ? t : -1, // the sand dries that long
         smooth(0.1, 0.9, c) * (1 - smooth(1.7, 3.3, c)),

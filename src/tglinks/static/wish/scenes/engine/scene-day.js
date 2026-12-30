@@ -18,7 +18,7 @@ const LIGHT = {
   stars:   [0,    0,    0,    0,    0.06, 0.22, 1,    0.45],
   cover:   [0.33, 0.02, 0.91, 0.36, 0.30, 0.24, 0.08, 0.20],
   cold:    [1,    0,    0,    0,    0,    0,    0,    0.60],
-  pale:    [0,    0,    0,    0,    0,    0,    1,    0.35],
+  pale:    [0,    0,    0,    0,    0,    0,    1,    0.75],
 };
 const RISE = -0.055, SET = 0.565, MOON = [0.685, 0.103], STARS = [0.795, 0.938];
 const SECONDS = 1.5;
@@ -63,12 +63,22 @@ export function lightAt(place) {
   l.dusk = p > SET && p < 1 + RISE ? ease((p - SET) / (1 + RISE - SET)) : 0;
   l.sun = ramp((day - RISE) / 0.05) * ramp((SET - day) / 0.062);
   l.moon = ramp((1 - Math.abs(l.lunar)) / 0.5);
+  // a disc keeps its light longer than the key it gives: the land hides it before it goes out
+  l.shine = ramp(2.5 * l.sun);
+  l.full = ramp(2.5 * l.moon);
   l.starlight = ramp((p - STARS[0]) / 0.036) * ramp((STARS[1] - p) / 0.05);
-  const h = l.hour, u = l.lunar;
-  l.key = l.sun ? towards(21 + 19 * h + 41 * (1 - h * h), 70.8 + 8.8 * h - 53 * h * h + 26 * (h ** 3 - h))
+  // under the lid of the overcast hour no disc shows, and a light low from the side draws the rock
+  const h = l.hour, u = l.lunar, lid = Math.max(0, 1 - (1.5 * h - 0.5) ** 2) ** 2;
+  l.key = l.sun ? towards(21 + 19 * h + 41 * (1 - h * h) + 34 * lid, 70.8 + 8.8 * h - 53 * h * h + 26 * (h ** 3 - h) - 22 * lid)
     : l.moon ? towards(32 + 25 * u, 50 - 38 * u * u) : STARLIGHT;
   l.strength = l.sun + l.moon + l.starlight;
   return l;
+}
+
+/** the water under a disc: `[a, b]` of the line x = a + b z that the eye sees straight below it */
+export function lane(vp, [x]) {
+  const n = 2 * x - 1, [a, b, c] = [0, 8, 12].map((i) => vp[i] - n * vp[i + 3]);
+  return [-c / a, -b / a];
 }
 
 /** a name or a place on the circle, and the clock that carries it on */

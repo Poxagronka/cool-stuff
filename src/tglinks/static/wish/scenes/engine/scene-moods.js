@@ -1,5 +1,5 @@
 import { SHAPE } from "./scene-coast.js";
-import { Daylight } from "./scene-day.js";
+import { Daylight, HOURS, lightAt } from "./scene-day.js";
 
 function rows(columns, data) {
   const keys = columns.split(" ");
@@ -22,6 +22,7 @@ for (const row of Object.values(WEATHER)) row.snow = row.flakes;
 export const RELIEF = [-0.31, 0.74, -0.596].map((v, _, all) => v / Math.hypot(...all));
 export const PARTICLES = { spray: 9000, mist: 260, rain: 6010, lightRain: 2850, splash: 600, lightSplash: 287, snow: 1900 };
 const SECONDS = 1.5;
+const NIGHT = lightAt(HOURS.indexOf("night") / HOURS.length);
 const BLOWN = ["speed", "tear", "wind", "swell", "wash", "spray"];
 
 const ease = t => t * t * (3 - 2 * t);
@@ -143,9 +144,10 @@ export class Moods {
 
   frame(scroll, width = 760) {
     const l = this.light.value, w = this.air, f = this.fog;
-    // a coast that is only a silhouette may ask for a paler sky in a night without a moon
-    const pale = 1 + ((SHAPE.night ?? 1) - 1) * l.pale;
-    const power = l.power * w.dim * pale, direct = w.dim * (1 - 0.67 * w.lowCloud);
+    // a night without a moon is paler on a coast that asks for it: under the stars, and under a lid of cloud
+    // it is added and not multiplied, so from the moon to the night the light goes one way
+    const [clear, dull] = SHAPE.night, more = (clear + (dull - clear) * ramp((w.cover - WEATHER.calm.cover) / 0.6) - 1) * l.pale;
+    const pale = (key) => (l[key] + NIGHT[key] * more) * w.dim, power = pale("power"), direct = w.dim * (1 - 0.67 * w.lowCloud);
     // the diffuse sky stays through the twilight, while the key is out
     const path = l.path * l.sun + l.moon;
     const cover = l.cover + (1 - l.cover) * w.cover;
@@ -158,8 +160,8 @@ export class Moods {
       uExposure: power,
       // the vector is as long as the key is strong, so that no light turns when its source does
       uKey: [...l.key.map(v => v * l.strength), power * l.strength],
-      uSky: [l.sky * w.dim * pale, l.horizon * w.dim * pale, l.stars, l.moon],
-      uLight: [l.high * direct * l.sun, l.low * direct * l.sun, path * direct, (l.rim + lift) * w.dim],
+      uSky: [pale("sky"), pale("horizon"), l.stars, l.full],
+      uLight: [l.high * direct * l.shine, l.low * direct * l.shine, path * direct, (l.rim + lift) * w.dim],
       uCloud: [cover, this.flow, w.tear, w.lowCloud],
       uSea: [w.swell, w.wash, w.spray, w.wind],
       uFlakes: w.flakes,

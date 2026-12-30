@@ -28,7 +28,7 @@ export const MOVE = { scale: 0.9, hand: 2, hover: 0.12, drag: 0.17 };
 export const EDDY = [0.07, 0.205, -0.08, 0.54];
 
 export const SHAPE = {
-  hem: 0.42, piece: 0.03, strip: 0.1, swell: 0.25, night: 2.7,
+  hem: 0.42, piece: 0.03, strip: 0.1, swell: 0.25, night: [2.7, 2.7],
   mistSlope: BEACH_SLOPE, // the eye sees the side of the layer across sloping sand
   /** `fade` of the shaders without its noise */
   seen(x, z) {
@@ -51,7 +51,7 @@ const way = [AIM[0] - EYE[0], AIM[2] - EYE[2]], ahead = way.map((v) => +(v / Mat
 // where the discs stand, clear of the title and of the arch on every seed: the low sun
 // over the left shoulder, the high one and the moon above the arch. the first is where
 // the day begins
-const GLOW = [0.03, 0.37, -1.0], LOW = [-0.91, 0.46, -0.69], HIGH = [-0.48, 0.69, -0.81];
+const GLOW = [0.03, 0.37, -1.0], LOW = [-0.84, 0.46, -0.69], HIGH = [-0.48, 0.69, -0.81];
 
 export async function buildCoast(seed, small, rest = pause) {
   const land = await buildLand(seed, small ? 0.0085 : 0.0055, rest);
@@ -91,11 +91,13 @@ export function sky(cam, { shore: { arch } }, { hour, lunar, dusk, moon }) {
   // the arc of the day runs through the three places, and past the first and the last one it
   // goes on down behind the land. a phone has no room beside the arch, so there the low sun
   // stands over it too
-  const sun = (h) => at(HIGH.map((v, i) => v + (h * (LOW[i] - GLOW[i])) / 2 + h * h * ((LOW[i] + GLOW[i]) / 2 - v)),
-    0.056, wide ? Math.max(0, 1 - h * h) : h < 0 ? Math.max(0, 1 - h * h) : 1 - smooth(1, 1.3, h));
-  const uBody = sun(hour), uMoon = at([HIGH[0] - 0.24 * lunar, HIGH[1] - 0.62 * lunar * lunar, HIGH[2]], 0.082, 1 - lunar ** 4);
+  const sun = (h, y = 0) => at(HIGH.map((v, i) => v + (h * (LOW[i] - GLOW[i])) / 2 + h * h * ((LOW[i] + GLOW[i]) / 2 - v) - (i === 1 ? y : 0)),
+    0.056, wide || h < 0 ? Math.max(0, 1 - h * h) : 1 - smooth(1, 1.15, h));
+  // near the ground the disc hurries, so the land takes it while it is bright. the glow does not
+  const uBody = sun(hour, 6 * Math.max(0, Math.abs(hour) - 1) ** 2);
+  const uMoon = at([HIGH[0] - 0.24 * lunar, HIGH[1] - 0.62 * lunar * lunar, HIGH[2]], 0.082, 1 - smooth(0.4, 0.78, Math.abs(lunar)));
   // through the night the glow walks back to the place of the dawn
-  const rise = dusk ? sun(FIRST) : uBody, glow = uBody.map((v, i) => v + (rise[i] - v) * dusk);
+  const set = sun(hour), rise = dusk ? sun(FIRST) : set, glow = set.map((v, i) => v + (rise[i] - v) * dusk);
   return {
     uBody, uMoon, uGlow: [0, 1].map((i) => glow[i] + (uMoon[i] - glow[i]) * moon),
     uStage: [(cx + 0.3 * scale) / vw, 1 - (cy + 0.36 * scale) / vh, scale / vh],
@@ -159,10 +161,10 @@ uniform sampler2D uMap;   // height, distance to the shore (sea +), fog level, t
 uniform vec4 uBox;
 const vec2 EYE = vec2(${EYE[0]}, ${EYE[2]}), AHEAD = vec2(${ahead.join(", ")});
 uniform vec3 uHeights;    // the lowest ground, the span of the land, the top of the forest
-// the way of the moonlight runs from under the moon to the eye
-float moonLane(vec2 p) { return p.x - EYE.x - 0.436 * (p.y - EYE.y); }
-// the same for the glitter on the sea, in widths of it. light is uLight: high, low
-float lightLane(vec2 p, vec2 light) { return (p.x - EYE.x - mix(0.436, 0.714, light.y) * (p.y - EYE.y)) / (uArch.z * 0.79); }
+uniform vec2 uLane;        // the water under the sun or the moon: x = uLane.x + uLane.y * z
+float moonLane(vec2 p) { return p.x - uLane.x - uLane.y * p.y; }
+// the same for the glitter on the sea, in widths of it
+float lightLane(vec2 p) { return moonLane(p) / (uArch.z * 0.79); }
 vec4 land(vec2 p) { return textureLod(uMap, (p - uBox.xy) * uBox.zw, 0.0); }
 // the sides of the slab melt into the page
 float fade(vec2 p) {
