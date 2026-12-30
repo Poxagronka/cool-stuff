@@ -35,8 +35,8 @@ export const pause = (ms) => new Promise((go) => {
  */
 export async function programs(gl, sources, check, { each, first, background } = {}) {
   const later = gl.getExtension("KHR_parallel_shader_compile");
-  // a worker has no frame that could wait
-  const hands = later && typeof window !== "undefined" ? Math.max(3, (navigator.hardwareConcurrency || 0) - 3) : Infinity;
+  // a worker has no frame that could wait, but its own pipelines do
+  const hands = !later ? Infinity : typeof window === "undefined" ? 6 : Math.max(3, (navigator.hardwareConcurrency || 0) - 3);
   const left = Object.entries(sources), started = [], waiting = [], compiled = new Map(), linked = {};
   const rest = async () => { await (background ? idle() : pause()); check(); };
   const send = ([name, pair]) => {
