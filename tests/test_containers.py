@@ -120,15 +120,27 @@ def test_a_wishlist_is_its_items_and_not_its_page():
     assert not any("mywishlist.online" in u for u in found)
 
 
-def test_a_wishlist_item_whose_stub_will_not_open_is_dropped():
+def test_a_wishlist_that_opened_in_part_keeps_its_own_address():
     def handler(request):
         if request.url.path.startswith("/w/"):
             return httpx.Response(200, text=WISHLIST)
         if request.url.path.endswith("29711264"):
-            return httpx.Response(502)
+            return httpx.Response(429)
         return httpx.Response(200, text=CLICKOUTS[request.url.path.rsplit("/", 1)[-1]])
 
-    assert len(read(handler, WISHLIST_URL)) == 2
+    found = read(handler, WISHLIST_URL)
+    # the stub is not a link worth a note, the page it stands on is
+    assert len(found) == 3 and found[-1] == WISHLIST_URL
+    assert not any("/x/" in url for url in found)
+
+
+def test_a_page_of_a_shape_nobody_expected_is_just_a_link(monkeypatch):
+    """The saved pull stands still on a message whose page it cannot get past."""
+    async def odd(client, url, host):
+        return [].get("recordMap")
+
+    monkeypatch.setattr(containers, "READERS", (odd,))
+    assert run(containers.expand(NOTION_URL)) == []
 
 
 def test_a_wishlist_page_with_no_items_is_not_a_container():
@@ -159,3 +171,12 @@ def test_widen_puts_the_inside_of_a_container_in_place_of_it(monkeypatch):
     found = run(pipeline.widen(["https://shop.com/jacket", WISHLIST_URL, "https://gnuhr.com/a"]))
     # the container is gone, and the item the chat also posted is one link
     assert found == ["https://shop.com/jacket", "https://gnuhr.com/a", "https://miista.com/b"]
+
+
+def test_one_broken_address_does_not_lose_the_rest_of_the_list():
+    assert containers._outward(["https://[cdn]/x", "http://a:b", "https://shop.example/a"]) == [
+        "https://shop.example/a"]
+
+
+def test_a_broken_address_is_no_container():
+    assert asyncio.run(containers.expand("http://localhost:99999/x")) == []

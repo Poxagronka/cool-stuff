@@ -135,7 +135,8 @@ def _dock(row, share: str) -> str:
         f'<form method="post" action="/wishlists/{row["id"]}/public">'
         # the wanted state and not a flip: a double press or a stale tab changes nothing
         f'<button name="on" value="{int(not public)}" title="{flip}" aria-label="{state}. {flip}">'
-        f'{"" if public else LOCK}<span>{state}</span>'
+        # a public list hides the lock in css, so the script has it at hand
+        f'{LOCK}<span>{state}</span>'
         f'<i class="wish-switch{" wish-on" if public else ""}"></i></button></form>'
         '<button type="button" class="wish-look" popovertarget="wish-backdrop" '
         f'aria-label="Backdrop" title="Backdrop">{COAST}<span>Backdrop</span></button>{copy}</div>'

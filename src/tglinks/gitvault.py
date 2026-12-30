@@ -11,6 +11,7 @@ import stat
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from . import hidden
 from .config import VAULT_REPO
 
 log = logging.getLogger(__name__)
@@ -93,23 +94,73 @@ async def ensure_clone(root: Path, repo_url: str, token: str) -> bool:
     return True
 
 
+async def _close_rebase(root: Path) -> bool:
+    """Get out of a rebase that a killed process left open, with every note kept.
+
+    An abort would put the old tip of the branch over the disk, and the notes
+    written since, committed on the detached head or not, would be gone. So the
+    branch is taken up again under the files as they are. Only two kinds go back
+    to what the branch has: a file that is just what the remote had, because our
+    own change of it was still waiting to be replayed, and a file with conflict
+    marks in it. Killed halfway, it can be done again from the start.
+    """
+    state = next((path for name in ("rebase-merge", "rebase-apply")
+                  if (path := root / ".git" / name).is_dir()), None)
+    if state is None:
+        return True
+    log.warning("a rebase was left open, going back to the branch")
+
+    async def names(*args: str) -> set[str]:
+        code, out = await _git(root, *args)
+        # grep says 1 when it found nothing
+        if code > (args[0] == "grep"):
+            raise OSError(out[:300])
+        return set(out.split("\0")) - {""}
+
+    try:
+        branch = (state / "head-name").read_text().strip()
+        onto = (state / "onto").read_text().strip()
+        await names("add", "-A")
+        diff = ("diff", "--cached", "--name-only", "--no-renames", "-z")
+        changed = await names(*diff, branch)
+        marked = await names("grep", "--cached", "-l", "-z", "-e", "^<<<<<<< ")
+        back = changed - await names(*diff, onto) | changed & marked
+        await names("symbolic-ref", "HEAD", branch)
+        if back:
+            await names("--literal-pathspecs", "restore", "--source=HEAD", "--staged",
+                        "--worktree", "--", *sorted(back))
+        await names("rebase", "--quit")
+    except OSError as err:
+        log.error("the open rebase stays: %s", err)
+        return False
+    return True
+
+
 async def commit_push(root: Path, message: str) -> bool:
-    """Commit whatever changed and push, rebasing once on rejection."""
+    """Commit whatever changed and push, rebasing once on rejection.
+
+    A clean tree is not a published one: an earlier commit whose push failed
+    is still here, and it goes out now.
+    """
     await _git(root, "config", "user.name", AUTHOR[0])
     await _git(root, "config", "user.email", AUTHOR[1])
 
+    if not await _close_rebase(root):
+        return False
     code, _ = await _git(root, "add", "-A")
     if code:
         return False
 
     code, out = await _git(root, "status", "--porcelain")
-    if not out:
-        return True
-
-    code, out = await _git(root, "commit", "-m", message)
-    if code:
-        log.warning("git commit failed: %s", out[:300])
-        return False
+    if out:
+        code, out = await _git(root, "commit", "-m", message)
+        if code:
+            log.warning("git commit failed: %s", out[:300])
+            return False
+    else:
+        code, ahead = await _git(root, "rev-list", "--count", "@{upstream}..HEAD")
+        if code == 0 and ahead == "0":
+            return True
 
     code, out = await _git(root, "push", "origin", "HEAD")
     if code == 0:
@@ -119,6 +170,9 @@ async def commit_push(root: Path, message: str) -> bool:
     code, out = await _git(root, "pull", "--rebase", "--autostash", "origin", "HEAD")
     if code:
         log.error("rebase failed: %s", out[:300])
+        # left half done, the next `add -A` would take the conflict markers
+        # for the text of a note
+        await _git(root, "rebase", "--abort")
         return False
     code, out = await _git(root, "push", "origin", "HEAD")
     if code:
@@ -128,6 +182,6 @@ async def commit_push(root: Path, message: str) -> bool:
 
 async def publish(state, kind: str, names: list[str]) -> None:
     """The notes on disk changed: show it on the site and send it to the repo."""
-    state.index.load()
+    state.index.set_hidden(hidden.all_urls(state.conn))
     if VAULT_REPO:
         await commit_push(state.vault, f"{kind}: {', '.join(names[:3])}")

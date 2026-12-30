@@ -1,6 +1,7 @@
 """A gift in the vault: one note, no names, and a member who may take it back."""
 
 import asyncio
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import httpx
@@ -284,7 +285,9 @@ def test_a_slow_page_is_read_once(site, monkeypatch):
     wish = asyncio.run(give(site))
     assert (len(calls), site.fetched) == (1, [URL])
     got = answer(site, wish)
-    assert (got["status"], got["title"], got["vault"]) == ("ready", "shop.example", None)
+    assert (got["status"], got["title"], got["vault"]) == ("ready", "Shoes", None)
+    # what the page had said before the model ran out of time is still good
+    assert (got["price"], got["image"]) == ("90 EUR", "https://shop.example/a.jpg")
 
 
 def test_a_gift_does_not_take_over_an_older_note(site, monkeypatch):
@@ -416,3 +419,159 @@ def test_a_link_does_not_inherit_an_entry_left_without_links(site):
     cluster = pipeline.store_link(site.conn, CHAT, URL)
     row = site.conn.execute("SELECT url FROM entry WHERE cluster_id = ?", (cluster,)).fetchone()
     assert row["url"] == URL
+
+
+def test_a_gift_is_not_an_old_page_because_of_a_reused_id(site):
+    pipeline.store_link(site.conn, CHAT, "https://other.example/ear-cuff")
+    asyncio.run(pipeline.process_entry(site.conn, 1, site.vault))
+    site.conn.execute("DELETE FROM link")
+    wish = asyncio.run(give(site))
+    assert site.conn.execute("SELECT raw_url FROM link").fetchone()["raw_url"] == URL
+    assert answer(site, wish)["vault"] is True and site.pushed == ["link: Red shoes"]
+
+
+def test_a_gift_that_takes_in_a_newer_cluster_does_not_own_its_note(site, monkeypatch):
+    """A restart left the gift's link without a note, and the owner's link got one."""
+    private = {**CHAT, "chat_id": 777, "author": "Sasha", "private": True}
+
+    async def allowed(*args):
+        return True, ""
+
+    async def go():
+        monkeypatch.setattr(triage, "keep", allowed)
+        short = "https://shop.example/s/123"
+        wish = wishes.add(site.conn, 1, site.mine["id"], short)
+        pipeline.store_link(site.conn, {
+            "chat_id": pipeline.SITE_CHAT, "msg_id": wish["id"], "sent_at": wish["added_at"]}, short)
+        await posted(site, private)
+        monkeypatch.setattr(enrich, "final_url", lambda url, meta: URL)
+        await settle(site, wish)
+        return wish
+
+    wish = asyncio.run(go())
+    note, = notes(site)
+    assert "source: saved" in note
+    assert (answer(site, wish)["title"], answer(site, wish)["vault"]) == ("Red shoes", None)
+    assert site.conn.execute("SELECT status FROM entry").fetchone()[0] == "ok"
+
+
+@pytest.mark.parametrize("whole_list", [False, True])
+def test_a_hidden_note_goes_even_when_a_restart_came_first(site, monkeypatch, whole_list):
+    async def go():
+        owner = await member(site, monkeypatch)
+        other = wishes.create(site.conn, 1, "Other")
+        wish = await give(site)
+        wishes.choose_vault(site.conn, wishes.wish_by_id(site.conn, wish["id"]), False)
+        base = f"/wishlists/{site.mine['id']}"
+        await site.writes.acquire()
+        await owner.post(f"{base}/delete" if whole_list else f"{base}/wish/{wish['id']}/remove")
+        for task in wishfetch._leaving:
+            task.cancel()
+        await asyncio.gather(*wishfetch._leaving, return_exceptions=True)
+        site.writes.release()
+        assert len(notes(site)) == 1
+        # any list will do: the one the gift was on may be gone
+        await owner.get(f"/w/{other['token']}/state")
+        await asyncio.gather(*wishfetch._leaving)
+
+    asyncio.run(go())
+    assert notes(site) == [] and site.pushed[-1] == "remove: Red shoes"
+    assert wishes.leaving(site.conn) == []
+
+
+def test_a_card_gives_its_price_and_a_whole_picture(site):
+    async def go():
+        await posted(site)
+        path, = (site.vault / "links").rglob("*.md")
+        # a note from before the pictures were stored whole
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            "https://shop.example/a.jpg", "/a.jpg"), encoding="utf-8")
+        site.index.load()
+        return await give(site)
+
+    got = answer(site, asyncio.run(go()))
+    assert (got["price"], got["image"]) == ("90 EUR", "https://shop.example/a.jpg")
+
+
+@pytest.mark.parametrize("url", [URL, "https://paypal.com/x"])
+@pytest.mark.parametrize("answered", [
+    {"http_status": 429},
+    {"http_status": 200, "title": "Just a moment...", "image": "/challenge.jpg"},
+])
+def test_a_refused_page_is_asked_again_later(site, monkeypatch, url, answered):
+    good, asked = enrich.enrich, []
+
+    async def refused(url, preview=None):
+        asked.append(url)
+        return enrich.Meta(url=url, **answered)
+
+    async def go():
+        monkeypatch.setattr(enrich, "enrich", refused)
+        wish = await give(site, url)
+        got = answer(site, wish)
+        assert (got["status"], got["image"]) == ("ready", "") and "moment" not in got["title"]
+        assert notes(site) == []
+        # not at every look: that is how a shop comes to refuse for good
+        await settle(site, wish)
+        assert asked == [url]
+        site.conn.execute("UPDATE wish SET retry_at = '2020-01-01T00:00:00'")
+        await settle(site, wish)
+        assert len(asked) == 2 and not wishfetch.due(wishes.wish_by_id(site.conn, wish["id"]))
+
+        monkeypatch.setattr(enrich, "enrich", good)
+        site.conn.execute("UPDATE wish SET retry_at = '2020-01-01T00:00:00'")
+        await settle(site, wish)
+        return wish
+
+    wish = asyncio.run(go())
+    got = answer(site, wish)
+    assert (got["title"], got["price"]) == ("Red shoes", "90 EUR")
+    assert got["image"].endswith("/a.jpg") and len(notes(site)) == (1 if url == URL else 0)
+    assert wishes.wish_by_id(site.conn, wish["id"])["retry_at"] == ""
+
+
+@pytest.mark.parametrize("answered", [
+    {"http_status": 403},
+    {"http_status": 200, "title": "Just a moment..."},
+])
+def test_a_refusal_does_not_switch_a_gift_out_of_the_vault(site, monkeypatch, answered):
+    good, asked = enrich.enrich, []
+
+    async def refused(url, preview=None):
+        asked.append(url)
+        return enrich.Meta(url=url, **answered)
+
+    def asked_again():
+        site.conn.execute("UPDATE wish SET retry_at = '2020-01-01T00:00:00'")
+
+    async def go():
+        wish = await give(site)
+        # an old gift: a wait as long as its age would never end
+        site.conn.execute("UPDATE wish SET added_at = '2020-01-01T00:00:00'")
+        await switch(site, wish, False)
+        monkeypatch.setattr(enrich, "enrich", refused)
+        await switch(site, wish, True)
+        assert answer(site, wish)["vault"] is True and notes(site) == []
+        now = wishes.wish_by_id(site.conn, wish["id"])
+        assert asked == [URL] and not wishfetch.due(now)
+        assert now["retry_at"] < (datetime.now() + timedelta(days=2)).isoformat()
+        asked_again()
+        await settle(site, wish)
+        # one question each time, and the gift is still what it was
+        assert asked == [URL, URL] and answer(site, wish)["title"] == "Red shoes"
+        # off and on again is asking for it now, whatever the wait was
+        site.conn.execute("UPDATE wish SET kept_out = 1, retry_at = '2099-01-01T00:00:00'")
+        await switch(site, wish, True)
+        assert asked == [URL] * 3
+
+        monkeypatch.setattr(enrich, "enrich", good)
+        asked_again()
+        site.fetched.clear()
+        await settle(site, wish)
+        assert site.fetched == [URL]
+        return wish
+
+    wish = asyncio.run(go())
+    assert len(notes(site)) == 1 and answer(site, wish)["vault"] is True
+    now = wishes.wish_by_id(site.conn, wish["id"])
+    assert (now["kept_out"], now["retry_at"]) == (0, "")

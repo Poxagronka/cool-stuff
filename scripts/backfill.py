@@ -223,25 +223,19 @@ async def process(conn, vault_root, limit):
     ).fetchall()
     print(f"To process: {len(rows)}", flush=True)
 
-    # most of the wall clock is network wait, so run a few at a time. sqlite
-    # writes stay safe: asyncio is single threaded and each entry commits once
-    gate = asyncio.Semaphore(4)
+    # one at a time, slow as it is: a cluster can fold into another while that
+    # one waits for the model, and then both write a note for the same page
     done = 0
-
-    async def one(i: int, cluster_id: int) -> None:
-        nonlocal done
-        async with gate:
-            try:
-                path = await pipeline.process_entry(conn, cluster_id, vault_root)
-            except Exception as exc:
-                print(f"  [{i}] failed on cluster {cluster_id}: {exc}", file=sys.stderr,
-                      flush=True)
-                return
-            done += 1
-            if path:
-                print(f"  [{done}/{len(rows)}] {path.name}", flush=True)
-
-    await asyncio.gather(*(one(i, r["cluster_id"]) for i, r in enumerate(rows, 1)))
+    for i, row in enumerate(rows, 1):
+        try:
+            path = await pipeline.process_entry(conn, row["cluster_id"], vault_root)
+        except Exception as exc:
+            print(f"  [{i}] failed on cluster {row['cluster_id']}: {exc}", file=sys.stderr,
+                  flush=True)
+            continue
+        done += 1
+        if path:
+            print(f"  [{done}/{len(rows)}] {path.name}", flush=True)
     print(f"Done: {done} of {len(rows)}.", flush=True)
 
 

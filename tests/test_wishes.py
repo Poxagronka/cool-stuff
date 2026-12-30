@@ -120,6 +120,25 @@ def test_the_same_product_is_added_once(conn, mine):
     assert len(wishes.wishes_of(conn, mine["id"])) == 1
 
 
+def test_the_save_menu_knows_the_product_by_another_address(conn, mine):
+    add(conn, mine, f"{URL}?utm_source=mail")
+    assert wishes.holding(conn, 1, URL) == {mine["id"]}
+    assert wishes.holding(conn, 2, URL) == wishes.holding(conn, 1, "http://[x") == set()
+
+
+def test_a_database_from_before_the_retries_opens(conn, mine):
+    """Its empty gifts get one more reading, and only once."""
+    wish = add(conn, mine, known={"title": "shop.example"})
+    full = add(conn, mine, f"{URL}/2", known={"title": "Shoes"})
+    conn.execute("ALTER TABLE wish DROP COLUMN retry_at")
+    wishes.setup(conn)
+    assert wishfetch.due(wishes.wish_by_id(conn, wish["id"]))
+    assert not wishfetch.due(wishes.wish_by_id(conn, full["id"]))
+    wishes.finish(conn, wish["id"], {})
+    wishes.setup(conn)
+    assert not wishfetch.due(wishes.wish_by_id(conn, wish["id"]))
+
+
 def test_a_list_has_a_ceiling(conn, mine, monkeypatch):
     monkeypatch.setattr(wishes, "WISHES_MAX", 1)
     add(conn, mine)

@@ -269,3 +269,81 @@ def test_a_zero_interval_turns_the_schedule_off(conn, monkeypatch):
     """The trigger route still works; nothing fires on a wake any more."""
     monkeypatch.setattr(saved, "SAVED_EVERY_MINUTES", 0)
     assert not saved.due(conn)
+
+
+# what is inside a list, and what a chat link left behind --------------------
+
+
+def test_a_saved_list_is_opened_and_stays_private(conn, tmp_path, monkeypatch, no_pipeline):
+    page = "https://mywishlist.online/w/abc/mine"
+
+    async def expand(url):
+        return ["https://shop.example/a", "https://shop.example/b"] if url == page else []
+
+    monkeypatch.setattr(saved.pipeline.containers, "expand", expand)
+    pull(conn, Fake([Msg(80, page)]), tmp_path)
+    rows = conn.execute("SELECT raw_url, private FROM link ORDER BY id").fetchall()
+    assert [tuple(r) for r in rows] == [
+        ("https://shop.example/a", 1), ("https://shop.example/b", 1)]
+    assert len(no_pipeline) == 2
+
+
+def test_only_a_chat_link_without_a_note_is_unfinished(conn):
+    def link(chat, mid, url, **more):
+        return saved.pipeline.store_link(conn, {
+            "chat_id": chat, "msg_id": mid, "sent_at": "2026-01-01T10:00:00", **more}, url)
+
+    failed = link(-1001, 1, "https://a.example/x")
+    done = link(-1001, 2, "https://b.example/x")
+    conn.execute("UPDATE entry SET status = 'ok' WHERE cluster_id = ?", (done,))
+    # the gate has not said yes to this one, and a gift is its wishlist's business
+    link(424242, 3, "https://c.example/x", private=True)
+    link(saved.pipeline.SITE_CHAT, 4, "https://d.example/x")
+    # an entry whose link is gone: there is nothing to try again
+    conn.execute("INSERT INTO entry(cluster_id, url, domain) VALUES(99, 'https://e.example', 'e')")
+    assert saved.unfinished(conn) == [failed]
+
+
+def test_a_cluster_finished_while_it_stood_in_line_is_left_alone(conn, tmp_path, no_pipeline):
+    cluster = saved.pipeline.store_link(conn, {
+        "chat_id": -1001, "msg_id": 1, "sent_at": "2026-01-01T10:00:00"}, "https://a.example/x")
+
+    async def twice():
+        gate = asyncio.Lock()
+        return await asyncio.gather(*(
+            saved.write_notes(conn, tmp_path, [cluster], gate) for _ in range(2)))
+
+    asyncio.run(twice())
+    assert no_pipeline == [cluster]
+
+
+@pytest.mark.parametrize("answer, age, waited, again", [
+    (403, 60, 61, True), (503, 60, 61, True), (429, 60, 59, False),
+    # refused for a month: not before another month
+    (403, 43200, 1440, False),
+    # gone is gone, and a dead domain answers nothing at all
+    (404, 60, 600, False), (0, 60, 600, False),
+])
+def test_a_site_that_refused_is_asked_again_ever_more_rarely(
+        conn, tmp_path, no_pipeline, answer, age, waited, again):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    read = now - timedelta(minutes=waited)
+    cluster = saved.pipeline.store_link(conn, {
+        "chat_id": -1001, "msg_id": 1,
+        "sent_at": (read - timedelta(minutes=age)).isoformat(timespec="seconds") + "+00:00",
+    }, "https://a.example/x")
+    conn.execute("UPDATE entry SET status = 'dead', http_status = ?, updated_at = ?",
+                 (answer, read.isoformat(timespec="seconds")))
+    left = saved.unfinished(conn)
+    assert left == ([cluster] if again else [])
+    asyncio.run(saved.write_notes(conn, tmp_path, left, asyncio.Lock()))
+    assert no_pipeline == left
+
+
+def test_a_broken_link_does_not_hold_the_pull(conn, tmp_path, no_pipeline):
+    client = Fake([Msg(90, "http://localhost:99999/x https://[cdn]/y"),
+                   Msg(91, "https://good.example/a", 1)])
+    assert pull(conn, client, tmp_path)["seen"] == 2
+    assert db.get_state(conn, saved.MARK) == "91"
+    assert [r["raw_url"] for r in conn.execute("SELECT raw_url FROM link")] == [
+        "https://good.example/a"]

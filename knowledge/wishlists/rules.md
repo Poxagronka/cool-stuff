@@ -26,7 +26,7 @@ reservations one after another, because two first ones in parallel mint two
 cookies and the browser keeps only the last.
 
 **R5.** A gift goes to the vault through the ordinary pipeline, as a link from
-chat 0 with the wish id as its message id. One fetch, one model call, one note.
+the chat `SITE_CHAT` (R13) with the wish id as its message id. One fetch, one model call, one note.
 The note never names the member or the list. A link the vault already has makes
 no second note, and a gift that folds into an older note neither rewrites it nor
 can take it away. `vault` in the json is derived from the rows, not stored, and
@@ -35,7 +35,8 @@ only the owner gets it.
 **R6.** "Out of the collection" removes the note, the entry and the link row, so
 the chat posting the same link later makes a normal new note. The note stays in
 the git history of the vault: hiding is not erasing. A removed gift leaves its
-note, unless it was hidden.
+note, unless it was hidden. The wish to take a note away is a row in `wish_leaving`,
+written in the transaction that removes the gift, so a restart cannot forget it.
 
 **R7.** A gift has no triage gate, so the private-host check runs on every
 address the link goes through: as typed, as declared by the page, and where the
@@ -45,9 +46,18 @@ carry a payment page into the vault.
 **R8.** There is no queue. A wish that says `loading` is picked up by whoever
 opens the list next, so a restart or a suspend heals itself. One deadline covers
 the whole reading. What the owner has typed meanwhile is never overwritten.
+A refusal (silence, a challenge, 403, 429, 5xx) is not an answer: the gift keeps
+`wish.retry_at`, and whoever opens the list after that moment starts the reading
+again, the first time after ten minutes and then about twice as late each time.
+A gift on its way back into the vault stays on its way after a refusal, and there
+the wait is a day at most. It once switched itself off again without a word.
 
-**R9.** The page polls only while a card is loading, and stops 90 seconds after
-the last progress. Any endless poll keeps the machine awake (deployment R5).
+**R9.** The page polls only while a card is loading (`poll.js`): every 1.5
+seconds at first, after 90 seconds up to 30 seconds apart, and never after 15
+minutes without progress. Any endless poll keeps the machine awake (deployment
+R5). A gift can wait for the lock of the pipeline longer than its own time limit,
+so 90 seconds is not the end. A gift that waits for `retry_at` is `ready` and is
+not polled.
 Reservations of other people arrive when the tab becomes visible.
 
 **R10.** Uploaded pictures and covers are rows in the database, 1 MB each and
@@ -77,7 +87,8 @@ shop's picture is a sign of two links with one address, not of a bad page read.
 **R14.** `link.id` is reused by sqlite after the newest link is deleted, and it is
 also the cluster id. So `store_link` replaces an entry that has the id already: it
 belongs to a link that is gone, and with `INSERT OR IGNORE` the next link anybody
-posted would have been published as that one.
+posted would have been published as that one. A leftover about the same page hands
+its `note_path` on, or the page gets a second note.
 
 **R15.** The owner sets the backdrop: the coast, the time of day, the weather
 and the fog, kept as one json in `wishlist.backdrop`. By default it is dynamic
@@ -97,12 +108,5 @@ through `set()`. A destroyed scene takes the WebGL context of its canvas with
 it, so every scene gets a new canvas. One scene lives at a time (`stage.js`):
 the old one is released and destroyed before the next is built, because two at
 once may cost the page its browser process. `release()` gives the last frame and
-the dust, and the next scene starts from them. The saves go one at a time too, or a quick second click leaves an older
-choice in the database.
-
-**R16.** An open page asks for `/state` only while a gift is `loading`
-(`poll.js`): every 1.5 seconds at first, after 90 seconds up to 30 seconds
-apart, and never after 15 minutes without news. A gift may wait longer than its
-own time limit for the lock of the pipeline, so 90 seconds is not the end. A
-gift that waits for another try later must not be `loading`, or the page keeps
-the machine awake.
+the dust, and the next scene starts from them. The saves go one at a time too, or
+a quick second click leaves an older choice in the database.

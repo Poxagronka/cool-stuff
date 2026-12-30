@@ -3,6 +3,8 @@
 import sqlite3
 from pathlib import Path
 
+from . import canon
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS message (
   chat_id      INTEGER NOT NULL,
@@ -89,6 +91,23 @@ BACKFILL = [
     " (SELECT chat_id, msg_id FROM link WHERE private = 1)",
 ]
 
+# raise it whenever canon.key starts to answer differently: the keys are stored,
+# and an old one would never meet the new one of the same link
+KEYS_VERSION = 1
+
+
+def rekey(conn: sqlite3.Connection) -> None:
+    """Bring the stored keys up to date, once. Clusters stay as they are."""
+    if conn.execute("PRAGMA user_version").fetchone()[0] >= KEYS_VERSION:
+        return
+    for row in conn.execute("SELECT id, raw_url, resolved_url FROM link").fetchall():
+        conn.execute(
+            "UPDATE link SET norm_key = ?, resolved_key = ? WHERE id = ?",
+            (canon.key(row["raw_url"]),
+             canon.key(row["resolved_url"]) if row["resolved_url"] else None, row["id"]),
+        )
+    conn.execute(f"PRAGMA user_version = {KEYS_VERSION}")
+
 
 def add_columns(conn: sqlite3.Connection, later: list[tuple[str, str, str]]) -> None:
     for table, column, decl in later:
@@ -101,6 +120,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     add_columns(conn, LATER)
     for sql in BACKFILL:
         conn.execute(sql)
+    rekey(conn)
     conn.commit()
 
 

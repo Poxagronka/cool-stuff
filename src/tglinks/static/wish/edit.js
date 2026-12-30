@@ -43,6 +43,34 @@ export function start(data, items) {
     }
   });
 
+  // the form works without this too, but its answer is the whole page again
+  const door = document.querySelector(".wish-dock form"), knob = door.elements.on;
+  function opened(on) {
+    data.public = on;
+    knob.value = on ? "0" : "1";
+    knob.title = on ? "Make private" : "Make public";
+    const state = on ? "Public" : "Private";
+    knob.ariaLabel = `${state}. ${knob.title}`;
+    knob.querySelector("span").textContent = state;
+    knob.querySelector(".wish-switch").classList.toggle("wish-on", on);
+    document.querySelector(".board-label").replaceChildren(
+      ...(on ? [] : [knob.querySelector("svg").cloneNode(true)]), `${state} wishlist`);
+  }
+  let turning = false;
+  door.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (turning) return;
+    turning = true;
+    const on = knob.value === "1";
+    opened(on);
+    const answer = await send(door.action, new Blob([`on=${+on}`]),
+      "application/x-www-form-urlencoded");
+    turning = false;
+    if (!answer.ok) opened(!on);
+    say(answer.ok ? on ? "Anyone with the link can open this list." : "Only you can open this list."
+      : why(answer));
+  });
+
   $("wish-delete").addEventListener("submit", event => {
     const held = [...items.values()].filter(item => item.reserved).length;
     const also = held ? ` ${held} of its gifts ${held === 1 ? "is" : "are"} reserved.` : "";
