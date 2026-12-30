@@ -15,7 +15,8 @@ uniform sampler2D uDepth;
 uniform mat4 uInv;
 uniform vec2 uRes;
 uniform vec3 uEye;
-uniform float uSteps, uVeil;
+uniform vec2 uSteps; // over the valley, under it
+uniform float uVeil;
 uniform vec4 uPtr;
 out vec4 o;
 
@@ -134,7 +135,7 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
     float mass = 0.0, moment = 0.0, radiance = 0.0;
     // a short ray on the beach can end after just a few samples.
     // integrate the last fraction so a changing step count never pops.
-    float n = uSteps - ceil(0.25 * uSteps), span = end.x - start.x;
+    float n = uSteps.x, span = end.x - start.x;
     n -= room * max(0.0, n - ${slope ? "max(3.0, span * max(12.0, 58.0 * abs(dy)))" : "max(4.0, span * max(14.0, 76.0 * abs(dy)))"});
     float dt = span / n;
     for (int i = 0; i < int(ceil(n)); i++) {
@@ -161,12 +162,13 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
   }
   // the lower bank is always behind the water for an eye above sea level
   if (end.y > start.y && T > 0.022) {
-    float n = ceil(0.25 * uSteps), dt = (end.y - start.y) / n;
-    for (int i = 0; i < int(n); i++) {
-      vec3 p = uEye + rd * (start.y + (float(i) + mix(0.5, j, 0.21)) * dt);
+    float n = uSteps.y, dt = (end.y - start.y) / n;
+    for (int i = 0; i < int(ceil(n)); i++) {
+      float part = min(1.0, n - float(i));
+      vec3 p = uEye + rd * (start.y + (float(i) + mix(0.5, j, 0.21) * part) * dt);
       vec2 fog = bank(p);
       float rim = smoothstep(BOX_MIN.y, BOX_MIN.y + 0.35, p.z) * (1.0 - smoothstep(BOX_MAX.y - 0.38, BOX_MAX.y, p.z));
-      float al = 1.0 - exp(-fog.x * dt * rim);
+      float al = 1.0 - exp(-fog.x * dt * part * rim);
       L += T * al * fog.y;
       T *= 1.0 - al;
     }

@@ -236,4 +236,5 @@ void main() {
   sprite((0.69 + 0.43 * white) * (1.0 - 0.2 * gas), a);
   vA = min(1.0, a) * smoothstep(0.0, 0.25, g);
   if (left > 0.0) landPoint(aPos, aMeta.y, left, lead, vA);
+  vA *= part(gl_VertexID);
 }`;

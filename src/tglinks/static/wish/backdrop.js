@@ -27,21 +27,27 @@ export function start(data) {
   async function save() {
     if (saving) return;
     saving = true;
-    while (wanted !== saved) {
-      const look = wanted;
-      const answer = await send(`/wishlists/${data.id}/backdrop`, look);
-      if (answer.ok) saved = look;
-      else if (look === wanted) {
-        wanted = saved;
-        for (const [name, value] of Object.entries(saved)) form.elements[name].value = value;
-        show();
-        const text = `The backdrop was not saved. ${why(answer)}`;
-        // the open panel lies over the toast
-        if (panel.matches(":popover-open")) error.textContent = text;
-        else say(text);
+    try {
+      while (wanted !== saved) {
+        const look = wanted;
+        const post = () => send(`/wishlists/${data.id}/backdrop`, look);
+        let answer = await post();
+        // the choice may be saved and only the answer lost, and saving it twice is harmless
+        if (answer.status === 0) answer = await post();
+        if (answer.ok) saved = look;
+        else if (look === wanted) {
+          wanted = saved;
+          for (const [name, value] of Object.entries(saved)) form.elements[name].value = value;
+          show();
+          const text = `The backdrop was not saved. ${why(answer)}`;
+          // the open panel lies over the toast. an old browser has no popover and throws here
+          if (panel.popover && panel.matches(":popover-open")) error.textContent = text;
+          else say(text);
+        }
       }
+    } finally {
+      saving = false;
     }
-    saving = false;
   }
 
   // a slider says "input" all the way and "change" when it is let go

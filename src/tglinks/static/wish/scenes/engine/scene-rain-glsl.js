@@ -40,7 +40,7 @@ void streak() {
   vec2 pass = airShadow(p);
   float sky = 0.52 * ambientSky() + 0.51 * pass.x * uKey.w;
   float alpha = (density * sky * (1.0 + 0.49 * uSquall.x) + 0.26 * electric(p) * pass.y) * rim;
-  vRain = vec3(side, tail, min(0.45, alpha) * smoothstep(0.0, 0.09, uRain) * room(c) * uVeil);
+  vRain = vec3(side, tail, min(0.45, alpha) * smoothstep(0.0, 0.09, uRain) * room(c) * uVeil * part(gl_InstanceID));
 }
 // land on the moving surface without reading depth back to the cpu
 void splash() {
@@ -59,7 +59,7 @@ void splash() {
   gl_Position.z -= 0.0016 * gl_Position.w;
   float a = (0.64 * lighting(0.60, 0.54, 0.0) + 0.41 * electric(p)) * room(gl_Position) * splashMask(p) * (1.0 - t * t);
   sprite(0.57 + 0.32 * h, a);
-  vRain.z = depth < 1.0 ? a * uVeil * smoothstep(0.0, 0.12, uRain) : 0.0;
+  vRain.z = depth < 1.0 ? a * uVeil * smoothstep(0.0, 0.12, uRain) * part(gl_VertexID / 3) : 0.0;
 }
 void snow() {
   float id = float(gl_VertexID);
@@ -70,7 +70,7 @@ void snow() {
   gl_Position = uVP * vec4(p, 1.0);
   gl_PointSize = max(1.0, uDpr * (1.1 + 4.5 * nearEye * nearEye));
   float lit = lighting(0.39, 0.39, electric(p));
-  vRain.z = uVeil * (lit + 0.28 + 0.61 * uLift) * room(gl_Position) * fade(p.xz) * smoothstep(0.0, 0.15, uFlakes);
+  vRain.z = uVeil * (lit + 0.28 + 0.61 * uLift) * room(gl_Position) * fade(p.xz) * smoothstep(0.0, 0.15, uFlakes) * part(gl_VertexID);
 }
 void main() {
   vRain = vec3(0.0);

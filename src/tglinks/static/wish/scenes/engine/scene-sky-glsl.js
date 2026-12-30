@@ -122,7 +122,7 @@ ${BANKS}
     vec2 d = (p - project(uFlash.xyz)) * vec2(1.0, 1.7);
     float glow = uFlash.w * exp(-dot(d, d) * 4.7);
     vec3 probe = uFlash.xyz + vec3(d.x, d.y / 1.7, 0.0);
-    float pass = visibility(probe, uLine[2].xyz - probe, 0.09, 3 + int(2.0 * uQuality));
+    float pass = visibility(probe, uLine[2].xyz - probe, 0.09, 3.0 + 2.0 * uQuality);
     float source = exp(-dot(d, d) * (65.0 + 85.0 * (1.0 - n)));
     vec2 span = (project(uImpact.xyz) - project(uFlash.xyz)) * vec2(1.0, 1.7);
     float along = clamp(dot(d, span) / max(0.0001, dot(span, span)), 0.0, 1.0);

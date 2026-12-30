@@ -7,6 +7,7 @@ import { FLY } from "./scene-scatter.js";
 export const FIR_VS = `${HEAD}${VIEW}${SPRITE}${AIR}${FLY}${SHARDS}
 uniform bool uDepthOnly;
 uniform ivec2 uTwigs;
+uniform vec2 uGrove;
 uniform vec4 uCuts[4]; // tree, seconds since the strike, how split, strength
 layout(location = 0) in vec4 aTwig;
 layout(location = 1) in vec4 aRoot;
@@ -19,10 +20,12 @@ void main() {
   float phase = 4.7 * uTime - 9.0 * aRoot.x + 3.1 * aRoot.z + 2.0 * aForm.w;
   float bow = h * (0.046 + uWind.x * (0.129 + 0.045 * sin(phase) + 0.024 * sin(1.71 * phase)));
   vec3 p = aRoot.xyz + vec3(r.x + t * (aForm.z + t * bow), t * h, r.y - 0.32 * t * t * bow);
+  float whole = clamp((uGrove.x - float(gl_InstanceID)) / uGrove.y, 0.0, 1.0);
   float heat = 0.0, coal = 0.0, ember = 0.0, melt = 1.0;
   for (int i = 0; i < 4; i++) {
     vec4 cut = uCuts[i];
     if (float(gl_InstanceID) != cut.x) continue;
+    whole = max(whole, step(0.5, cut.z));
     float open = smoothstep(0.12, 0.73, cut.y) * step(0.5, cut.z);
     melt = smoothstep(0.0, 0.8, abs(2.0 * cut.z - 1.0));
     float right = aTwig.w < 0.0 ? step(0.00001, aTwig.x) : step(2.0, aTwig.w);
@@ -36,6 +39,8 @@ void main() {
     ember = (1.0 - 0.7 * smoothstep(8.0, 15.0, cut.y)) * (0.6 + 0.2 * sin(2.3 * uTime + 11.0 * t));
     coal = open * smoothstep(0.26, 0.52, t);
   }
+  // the last trees of the forest grow and sink
+  if (whole < 1.0) p = mix(aRoot.xyz, p, whole);
   float g = edgeWeight(aRoot.xz);
   p.y = p.y * g - (1.0 - g) * 0.5;
   float gas;
@@ -60,7 +65,7 @@ void main() {
   if (aTwig.w < 0.0) {
     gl_Position.z -= 0.00055 * gl_Position.w;
     float a = (light * 0.61 + 0.15 * uLight.w + 0.45 * heat) * g;
-    a *= (1.0 - 0.5 * gas) * cover;
+    a *= (1.0 - 0.5 * gas) * cover * whole * part(gl_VertexID - 3 * uTwigs.x);
     sprite((0.69 + 0.28 * t) * (1.0 - 0.2 * gas), a);
     vTree = vec3(1.0, min(0.91, a), heat);
   } else {

@@ -3,7 +3,7 @@
 import { ARC_VERTICES, CHIPS, Storm } from "./scene-storm.js";
 import { ARC_VS, ARC_FS, CHIP_VS, CHIP_FS } from "./scene-storm-glsl.js";
 import { FALL_VS, FALL_FS } from "./scene-rain-glsl.js";
-import { vertexArray } from "./scene-gl.js";
+import { crowd, vertexArray } from "./scene-gl.js";
 import { PARTICLES } from "./scene-moods.js";
 import { FIR } from "./scene-coast.js";
 
@@ -77,18 +77,18 @@ export class WeatherPass {
     if (rain || warm) {
       const amount = rain * f.extra, small = f.vw < 760;
       gl.uniform1i(u.uType, 0);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, warm ? 1 : Math.ceil((small ? PARTICLES.lightRain : PARTICLES.rain) * amount));
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, warm ? 1 : crowd(gl, u.uCrowd, small ? PARTICLES.lightRain : PARTICLES.rain, amount));
       if (warm) {
         gl.uniform1i(u.uType, 2);
         gl.drawArrays(gl.POINTS, 0, 1);
         return;
       }
       gl.uniform1i(u.uType, 1);
-      gl.drawArrays(gl.POINTS, 0, Math.ceil((small ? PARTICLES.lightSplash : PARTICLES.splash) * amount) * 3);
+      gl.drawArrays(gl.POINTS, 0, crowd(gl, u.uCrowd, small ? PARTICLES.lightSplash : PARTICLES.splash, amount) * 3);
     }
     if (snow) {
       gl.uniform1i(u.uType, 2);
-      gl.drawArrays(gl.POINTS, 0, Math.ceil(PARTICLES.snow * f.extra * snow));
+      gl.drawArrays(gl.POINTS, 0, crowd(gl, u.uCrowd, PARTICLES.snow, f.extra * snow));
     }
   }
 
@@ -105,15 +105,15 @@ export class WeatherPass {
     return bolt.vao;
   }
 
-  stroke(painter, f, name, count = 1) {
+  stroke(painter, f, name, count = 1, share = 1) {
     const { gl, empty } = painter;
-    painter.use(name, f);
+    const u = painter.use(name, f);
     if (name === "arc") {
       gl.bindVertexArray(this.ribbon(gl, f.storm.model));
       gl.drawArrays(gl.TRIANGLES, 0, count * 6);
     } else {
       gl.bindVertexArray(empty);
-      gl.drawArraysInstanced(gl.POINTS, 0, count, 3);
+      gl.drawArraysInstanced(gl.POINTS, 0, crowd(gl, u.uCrowd, count, share), 3);
     }
   }
 
@@ -122,7 +122,7 @@ export class WeatherPass {
     if (!model || !p.arc || !p.chip) return;
     if (model.ready && this.bolt?.source !== model.source) this.ribbon(gl, model);
     if (arc) this.stroke(painter, f, "arc", arc.written);
-    if (kinds[0] >= 0 || kinds[1] >= 0 || smoke[3] >= 0) this.stroke(painter, f, "chip", Math.ceil(CHIPS * f.extra));
+    if (kinds[0] >= 0 || kinds[1] >= 0 || smoke[3] >= 0) this.stroke(painter, f, "chip", CHIPS, f.extra);
   }
 
   dispose(gl) {

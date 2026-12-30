@@ -80,40 +80,11 @@ export function idle() {
     ? new Promise(go => requestIdleCallback(go, { timeout: 90 })) : pause(16);
 }
 
-// sample one complete frame in eight. only collect a result once available,
-// so the cpu never waits for the gpu. the fallback is the refresh ladder.
-export class FrameCost {
-  constructor(gl, baked) {
-    this.gl = gl;
-    this.ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
-    if (this.ext?.TIME_ELAPSED_EXT) this.query = gl.createQuery();
-    this.reserve = baked ? 0 : 0.5;
-    this.frame = 0;
-  }
-
-  begin(strike) {
-    if (!this.query || this.pending || this.frame++ % 8) return false;
-    this.limit = (strike ? 9 : 6) - this.reserve;
-    this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, this.query);
-    return true;
-  }
-
-  end() {
-    this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
-    this.pending = true;
-  }
-
-  read() {
-    const { gl, query, ext } = this;
-    if (!this.pending || !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return 0;
-    this.pending = false;
-    if (gl.getParameter(ext.GPU_DISJOINT_EXT)) return 0;
-    return gl.getQueryParameter(query, gl.QUERY_RESULT) / (this.limit * 1e6);
-  }
-
-  dispose() {
-    if (this.query) this.gl.deleteQuery(this.query);
-  }
+// the last of a crowd shrink away instead of going one by one: see part() in the shaders
+export function crowd(gl, at, count, share) {
+  const full = count * share, soft = 0.06 * full + 0.001;
+  gl.uniform2f(at, full + soft, soft);
+  return Math.min(count, Math.ceil(full + soft));
 }
 
 /** a vertex array out of `[location, typed array, size, options]` rows */

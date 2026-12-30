@@ -12,7 +12,8 @@ vec4 readWorld(vec2 p) {
 }
 
 ${VAULT}
-float visibility(vec3 p, vec3 delta, float softness, int steps) {
+// a broken number of steps gives the last one that much weight
+float visibility(vec3 p, vec3 delta, float softness, float steps) {
   float len = length(delta);
   vec3 dir = delta / max(len, 0.0001);
   float span = min(1.46, len * 0.974);
@@ -22,8 +23,9 @@ float visibility(vec3 p, vec3 delta, float softness, int steps) {
     vis = smoothstep(-w, w, vault(p + dir * at) + 0.004);
   }
   for (int i = 0; i < 9; i++) {
-    if (i >= steps || vis < 0.022) break;
-    float t = (float(i) + 0.71) / float(steps);
+    float part = steps - float(i);
+    if (part <= 0.0 || vis < 0.022) break;
+    float t = min(1.0, (float(i) + 0.71) / steps);
     float s = span * t * (0.18 + 0.82 * t);
     vec3 q = p + s * dir;
     if (q.y > uCell.y + 0.07 && dir.y > 0.0) break;
@@ -32,12 +34,13 @@ float visibility(vec3 p, vec3 delta, float softness, int steps) {
     vec4 h = readWorld(q.xz);
     float w = 0.006 + s * softness;
     float y = q.y + 0.011;
-    vis = min(vis, smoothstep(-w, w, y - h.r));
-    vis = min(vis, 1.0 - 0.81 * smoothstep(0.01, 0.063, h.g) * smoothstep(-w, w, h.g - y));
+    float low = min(vis, smoothstep(-w, w, y - h.r));
+    low = min(low, 1.0 - 0.81 * smoothstep(0.01, 0.063, h.g) * smoothstep(-w, w, h.g - y));
+    vis = mix(vis, low, min(1.0, part));
   }
   return vis;
 }
-float keyShadow(vec3 p, int steps) {
+float keyShadow(vec3 p, float steps) {
   if (uKey.w <= 0.0) return 1.0;
   float vis = visibility(p, uKey.xyz * 1.39, mix(0.015, 0.104, uCloud.x), steps);
   return mix(1.0, vis, uKey.w / uExposure);
@@ -45,7 +48,7 @@ float keyShadow(vec3 p, int steps) {
 // air uses one occlusion ray to the lower channel and one to the sky
 // at each occupied layer, never one march per density sample.
 vec2 airShadow(vec3 p) {
-  int n = 3 + int(3.0 * uQuality);
+  float n = 3.0 + 3.0 * uQuality;
   float lamp = 1.0;
   if (uFlash.w > 0.0)
     lamp = visibility(p, mix(uLine[0].xyz, uLine[1].xyz, 0.59) - p, 0.07, n);
@@ -62,14 +65,15 @@ vec3 conductor(int i) {
 float lightning(vec3 p, vec3 n) {
   if (uFlash.w <= 0.0) return 0.0;
   float total = 0.0;
-  int count = 2 + int(uQuality * 2.0);
+  float count = 2.0 + uQuality * 2.0;
   for (int i = 0; i < 4; i++) {
-    if (i >= count) break;
+    float part = min(1.0, count - float(i));
+    if (part <= 0.0) break;
     vec3 d = conductor(i) - p;
     float lambert = max(0.0, dot(n, d) * inversesqrt(dot(d, d) + 0.0004));
-    int steps = 4 + int(5.0 * uQuality) - i;
+    float steps = 4.0 + 5.0 * uQuality - float(i);
     float light = visibility(p, d, 0.036 + 0.021 * float(i), steps);
-    total += energy(d, i) * (0.067 + (0.22 + 0.79 * lambert) * light);
+    total += part * energy(d, i) * (0.067 + (0.22 + 0.79 * lambert) * light);
   }
   return total * uFlash.w;
 }
@@ -102,10 +106,11 @@ float reflection(vec3 p, vec3 n, vec3 eye, float wet) {
     cover = 1.0 - smoothstep(-0.011, 0.013, vault(p + rd * arch));
     if (cover > 0.0) { stop = mix(stop, arch, cover); value = 0.049; }
   }
-  int steps = 3 + int(5.0 * uQuality);
+  float steps = 3.0 + 5.0 * uQuality;
   for (int i = 0; i < 8; i++) {
-    if (i >= steps) break;
-    float t = (float(i) + 0.97) / float(steps);
+    float part = steps - float(i);
+    if (part <= 0.0) break;
+    float t = min(1.0, (float(i) + 0.97) / steps);
     float s = 1.34 * t * t + 0.019;
     vec3 q = p + rd * s;
     if (s >= stop || q.y > uCell.y + 0.07) break;
@@ -115,7 +120,7 @@ float reflection(vec3 p, vec3 n, vec3 eye, float wet) {
     float hit = smoothstep(-0.002 - 0.012 * smoothstep(0.04, 0.16, s), 0.038 + 0.056 * s, top - q.y);
     vec2 uv = (q.xz - uBox.xy) * uBox.zw;
     vec2 rim = min(uv, 1.0 - uv);
-    hit *= smoothstep(0.0, 0.063, min(rim.x, rim.y)) * (1.0 - smoothstep(1.02, 1.39, s));
+    hit *= min(1.0, part) * smoothstep(0.0, 0.063, min(rim.x, rim.y)) * (1.0 - smoothstep(1.02, 1.39, s));
     value = mix(value, 0.027 + 0.075 * h.b + 0.16 * h.a, hit);
     cover += hit * (1.0 - cover);
     stop = mix(stop, s, hit);
@@ -157,7 +162,7 @@ void main() {
   float sky = mix(0.43, 1.0, world.b);
   sky = mix(sky, 0.96, smoothstep(0.056, 0.23, p.y - world.r));
   sky *= 0.51 + 0.49 * smoothstep(0.0, 0.124, vault(p + vec3(0.0, 0.085, 0.0)));
-  float key = keyShadow(origin, 3 + int(6.0 * uQuality));
+  float key = keyShadow(origin, 3.0 + 6.0 * uQuality);
   vec2 d = vec2(0.057, 0.031);
   float bounce = 0.5 * (readWorld(p.xz + d).a + readWorld(p.xz - d).a);
   // reserve crisp shadows for a visible sun. the same horizon still

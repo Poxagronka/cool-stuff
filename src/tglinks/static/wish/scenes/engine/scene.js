@@ -4,22 +4,12 @@ import { Camera, CELL, heroHeight, MOVE, rngOf, sky } from "./scene-coast.js";
 import { Moods } from "./scene-moods.js";
 import { stepWeather } from "./scene-weather.js";
 import { Motes } from "./scene-motes.js";
+import { Pace } from "./scene-pace.js";
 import { programs } from "./scene-gl.js";
 import { Stir } from "./scene-scatter.js";
 import { Gather, raise, release, STRIKE } from "./scene-gather.js";
 
-// a slow machine walks down this ladder: share of the points, fog steps, fog
-// pixels and the most device pixels per css pixel.
-const LADDER = [
-  { share: 1, extra: 1, steps: 18, fog: 0.9, dpr: 2 },
-  { share: 0.95, extra: 0.65, steps: 15, fog: 0.74, dpr: 2 },
-  { share: 0.68, extra: 0.46, steps: 12, fog: 0.58, dpr: 2 },
-  { share: 0.46, extra: 0.32, steps: 10, fog: 0.48, dpr: 2 },
-  { share: 0.34, extra: 0.24, steps: 8, fog: 0.43, dpr: 1.5 },
-  { share: 0.2, extra: 0.16, steps: 6, fog: 0.38, dpr: 1.25 },
-];
 const PIXELS = 1440 * 900 * 4; // a big screen is drawn softer than a small one
-const SLOW = 1 / 56; // seconds a frame may take before the scene gives something up
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -64,13 +54,12 @@ class Scene {
     this.cam = new Camera();
     this.moods = new Moods(options);
     this.air = new Motes(this.small ? 110 : 260, rnd);
-    this.level = 0;
     this.time = 40; // the noise starts well inside its field
     this.pointer = { x: 0, y: 0, seen: false, moved: false };
     this.mouse = { x: innerWidth / 2, y: innerHeight / 2, vx: 0, vy: 0 };
     this.wind = { x: 0, z: 0, vx: 0, vz: 0, force: 0 };
     this.stir = new Stir(MOVE);
-    this.pace = { frames: 0, sum: 0, samples: 0, gpu: 0, slow: false, good: 0, best: 0 };
+    this.pace = new Pace();
     this.dead = true; // until there is something to draw
     this.events = [];
     this.squall = 99; // seconds since the last reservation
@@ -82,7 +71,7 @@ class Scene {
     this.still = from.still;
     this.cam.tilt = from.tilt;
     Object.assign(this.gather, from.dust);
-    for (const key of ["time", "mouse", "wind", "pointer"]) this[key] = from[key];
+    for (const key of ["time", "mouse", "wind", "pointer", "pace"]) this[key] = from[key];
   }
 
   activate(paint) {
@@ -104,7 +93,7 @@ class Scene {
     cancelAnimationFrame(this.frame);
     this.frame = this.last = 0;
     this.dead = true;
-    this.paint = this.cost = null;
+    this.paint = null;
   }
 
   listen() {
@@ -114,6 +103,7 @@ class Scene {
       [window, "scroll", () => this.wake(), passive],
       [document, "visibilitychange", () => {
         if (document.hidden) this.gather?.resume();
+        else this.settle();
         this.last = 0;
         this.wake();
       }],
@@ -133,11 +123,18 @@ class Scene {
     // the box of the canvas and not the window's: a classic scrollbar takes 15px
     this.vw = this.canvas.clientWidth || innerWidth;
     this.vh = this.canvas.clientHeight || innerHeight;
-    const q = LADDER[this.level];
+    const q = this.rung = this.pace.rung;
     this.dpr = Math.min(devicePixelRatio || 1, q.dpr, this.small ? 1.5 : 2, Math.max(1.25, Math.sqrt(PIXELS / (this.vw * this.vh))));
     const w = Math.round(this.vw * this.dpr), h = Math.round(this.vh * this.dpr);
     if (this.canvas.width !== w || this.canvas.height !== h) Object.assign(this.canvas, { width: w, height: h });
     this.paint?.size(w, h, Math.min(q.fog, Math.max(0.75, this.dpr / 2)) / this.dpr);
+  }
+
+  // the size of the targets cannot glide. it follows the pace when the page comes back, and
+  // in the light of a stroke
+  settle(hidden = true) {
+    if (hidden) this.pace.jump();
+    if (this.rung !== this.pace.rung) this.resize();
   }
 
   wake() {
@@ -165,12 +162,10 @@ class Scene {
     // all weather programs have linked and had their first draw.
     const warm = this.linking || this.paint?.queue.length;
     this.moods.step(warm ? 0 : real, dt, this.storm?.wind[0]);
-    this.step(dt, scroll, real, away);
+    this.step(dt, scroll, real, away || warm);
     if (this.gather?.flight < 0) this.gather.draw(this, scroll);
     else {
-      const sample = !away && !this.push && !this.gather && this.cost?.begin(this.strike);
       this.render(scroll, !away, dt);
-      if (sample) this.cost.end();
       if (this.deferred && !this.gather) this.later();
     }
     this.still?.remove();
@@ -188,63 +183,19 @@ class Scene {
     this.deferred = null;
   }
 
-  // a stir and its return say nothing about the steady cost of the scene
-  measure(real) {
-    const p = this.pace, gpu = this.cost.read();
-    if (real <= 0) {
-      p.frames = p.sum = p.good = p.gpu = p.samples = 0;
-      p.slow = false;
-      return;
-    }
-    if (gpu > 0) {
-      p.gpu += Math.min(gpu, 3);
-      p.samples++;
-    }
-    p.sum += Math.min(real, 0.25);
-    if (++p.frames < 50 && p.sum < 2) return;
-    const pressure = p.samples >= 3 ? SLOW * p.gpu / p.samples : 0;
-    const mean = Math.max(pressure, p.sum / p.frames);
-    p.frames = p.sum = p.gpu = p.samples = 0;
-    if (mean < SLOW) {
-      p.capped = p.slow = false;
-      p.first = null;
-      if (mean > 1 / 58) return void (p.good = 0);
-      if (++p.good < 4) return;
-      p.trial = null;
-      p.good = 0;
-      if (this.level <= p.best) return;
-      p.trial = --this.level;
-    } else {
-      p.good = 0;
-      p.slow = !p.slow;
-      if (p.slow || p.capped) return;
-      // try a lost step once after recovery. remember an unsuccessful climb
-      // for this visit, including across webgl context restoration.
-      if (p.trial === this.level) p.best = this.level + 1;
-      p.trial = null;
-      p.first ||= { mean, level: this.level };
-      if (this.level < LADDER.length - 1) this.level++;
-      else {
-        // a fixed refresh cap cannot be cured by throwing away detail
-        if (mean <= p.first.mean * 0.92) return;
-        this.level = Math.max(p.best, p.first.level);
-        p.capped = true;
-      }
-    }
-    this.resize();
-  }
-
-  step(dt, scroll, real, away) {
+  step(dt, scroll, real, busy) {
     this.time += dt;
     this.blow(dt);
     this.cam.update(this.vw, this.vh, scroll, this.time);
-    const busy = away || this.push || (this.strike && !this.cost?.query);
     this.push = this.stir.step(dt, this.cam);
-    if (this.gather?.flight < 0) return;
-    if (!this.reduced && !this.gather) this.measure(busy || this.push ? 0 : real);
+    if (this.gather?.flight < 0) return this.pace.probe(real);
+    if (!this.reduced && !this.gather) {
+      const cut = this.pace.step(real, busy || this.push || this.strike || this.moods.weather.remaining, this.rung === this.pace.rung);
+      if (cut) this.settle(false);
+    }
     this.squall += dt;
     this.clear += dt;
-    this.trees = Math.ceil(this.mesh.trees.count * LADDER[this.level].extra);
+    this.trees = Math.floor(this.mesh.trees.count * this.pace.look.extra);
     this.mood = this.moods.frame(scroll, this.vw);
     const { weather } = this.moods;
     this.storm.request(!!weather.to.storm, weather.remaining);
@@ -252,6 +203,7 @@ class Scene {
     if (this.gather?.strike) this.storm.waitForCue = false;
     const ready = !(this.gather?.flight < STRIKE) && this.paint.weather.ready(this.paint);
     this.strike = stepWeather(this.storm, this.mood, dt, this.squall, this.cam, this.trees, this.time, ready);
+    if (this.storm.light[3] > 0.4) this.settle(false);
     this.trees = this.storm.retain(this.trees);
     const moving = Math.hypot(this.mouse.vx, this.mouse.vy) > 4 && this.pointer.seen;
     // two half steps keep the springs steady on a late frame
@@ -285,11 +237,11 @@ class Scene {
   }
 
   render(scroll, near, dt) {
-    const { cam, vw, vh, dpr } = this, q = LADDER[this.level], t = this.squall, c = this.clear;
+    const { cam, vw, vh, dpr } = this, t = this.squall, c = this.clear;
     this.paint.draw({
       cam, vw, vh, dpr, scroll, near, dt, push: this.push,
-      trees: this.trees, storm: this.storm, extra: q.extra,
-      time: this.time, share: q.share, steps: q.steps, whole: this.reduced, air: this.wind, mouse: this.mouse, motes: this.specks,
+      trees: this.trees, storm: this.storm, ...this.pace.look,
+      time: this.time, whole: this.reduced, air: this.wind, mouse: this.mouse, motes: this.specks,
       mood: this.mood, gather: this.gather?.frame(this, scroll, this.mood), sky: sky(cam, this.land, this.moods.light.value),
       squall: [
         smooth(0, 0.7, t) * (1 - smooth(2.1, 3.6, t)), t < 30 ? t : -1, // the sand dries that long
@@ -331,7 +283,6 @@ class Scene {
     cancelAnimationFrame(this.frame);
     for (const [on, name, fn, opt] of this.events) on.removeEventListener(name, fn, opt);
     this.storm?.stopWorker();
-    this.cost?.dispose();
     this.paint?.dispose();
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
