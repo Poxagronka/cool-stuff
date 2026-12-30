@@ -239,28 +239,33 @@ ornament(async () => {
   root.style.setProperty("--fog", `url("${fogUrl()}")`);
 });
 ornament(async () => { ({ burst } = await import("./burst.js")); });
-const sceneOf = key => import(`./scenes/${key}/scene.js`)
-  .catch(() => import("./scene.js")); // until every backdrop has its folder
+const sceneOf = coast => import(`./scenes/${coast}/scene.js`)
+  .catch(() => import("./scene.js")); // until every coast has its folder
+const airOf = ({ light, weather, fog }) => ({ light, weather, fog });
 
 let canvas = $("wish-scene"), wanted, shown, building = false;
 
-/** Puts a backdrop behind the page. One is built at a time, the old one stays until
-    the new one is ready, and of several quick choices only the last is kept. */
-export async function setBackdrop(key) {
-  wanted = key;
+/** Puts a backdrop behind the page. Only another coast is another scene. One is built
+    at a time, the old one stays until the new one is ready, and the last choice wins. */
+export async function setBackdrop(look) {
+  wanted = look;
+  scene?.set?.(airOf(look));
   if (building) return;
   building = true;
-  while (shown !== wanted) {
-    const next = wanted;
+  while (shown !== wanted.coast) {
+    const asked = wanted;
     // a destroyed scene takes the context of its canvas with it, so each gets its own
     const fresh = canvas.cloneNode();
     canvas.after(fresh);
-    const made = await ornament(async () =>
-      (await sceneOf(next)).createScene(fresh, { seed: data.token, reduced }));
-    const [old, unused] = next === wanted ? [scene, canvas] : [made, fresh];
-    if (next === wanted) [scene, canvas, shown] = [made, fresh, next];
+    const made = await ornament(async () => (await sceneOf(asked.coast))
+      .createScene(fresh, { seed: data.token, reduced, ...airOf(asked) }));
+    const keep = asked.coast === wanted.coast;
+    const [old, unused] = keep ? [scene, canvas] : [made, fresh];
+    if (keep) [scene, canvas, shown] = [made, fresh, asked.coast];
     old?.destroy();
     unused.remove();
+    // what was set while it was being built
+    if (keep && asked !== wanted) scene?.set?.(airOf(wanted));
     root.classList.toggle("wish-flat", !scene);
   }
   building = false;

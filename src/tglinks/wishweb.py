@@ -142,26 +142,25 @@ def _dock(row, share: str) -> str:
     )
 
 
-def _choice(name: str, value: str, label: str, picture: str, chosen: bool) -> str:
-    # a background and not an <img>: a picture that is not there leaves a plain tile
-    return (
-        f'<label class="wish-choice"><input type="radio" name="{name}" value="{value}" '
-        f'autocomplete="off"{" checked" if chosen else ""}>'
-        f'<i style="background-image:url(/static/wish/scenes/{picture}.jpg)"></i>{label}</label>'
-    )
-
-
-def _backdrop(row) -> str:
-    """The coast and its weather. The browser opens and closes the panel by itself."""
-    here, now = row["backdrop"].split("-")
-    coasts = "".join(_choice("coast", coast, label, f"{coast}-{now}", coast == here)
-                     for coast, label in wishes.COASTS.items())
-    weathers = "".join(_choice("weather", weather, label, f"{here}-{weather}", weather == now)
-                       for weather, label in wishes.WEATHERS.items())
+def _backdrop(look: dict) -> str:
+    """The four settings. The browser opens and closes the panel by itself."""
+    groups = ""
+    for name, (title, options) in wishes.SCENE.items():
+        choices = "".join(
+            f'<label><input type="radio" name="{name}" value="{value}" autocomplete="off"'
+            f'{" checked" if value == look[name] else ""}>'
+            # a background and not an <img>: a picture that is not there leaves a plain tile
+            + (f'<i style="background-image:url(/static/wish/scenes/{value}.jpg)"></i>'
+               if name == "coast" else "")
+            + f"<span>{label}</span></label>" for value, label in options.items())
+        groups += (f'<fieldset class="wish-pick wish-pick-{name}"><legend>{title}</legend>'
+                   f"<div>{choices}</div></fieldset>")
+    fog = f'{look["fog"]}%' if look["fog"] else "Off"
     return (
         '<div class="wish-panel" id="wish-backdrop" popover role="dialog" aria-label="Backdrop">'
-        f"<form><fieldset><legend>Coast</legend>{coasts}</fieldset>"
-        f'<fieldset class="wish-weathers"><legend>Weather</legend>{weathers}</fieldset>'
+        f'<form>{groups}<label class="wish-haze">Fog<input type="range" name="fog" min="0" '
+        f'max="100" value="{look["fog"]}" aria-valuetext="{fog}" autocomplete="off">'
+        f'<b aria-hidden="true">{fog}</b></label>'
         '<p class="wish-bad" role="alert"></p></form></div>'
     )
 
@@ -200,13 +199,13 @@ DIALOG = f"""<dialog class="wish-dialog" id="wish-dialog" aria-labelledby="wish-
 def list_page(row, owner_name: str, items: list[dict], mine: bool, share: str,
               taken: bool = False, member: bool = False, cover: str = "") -> str:
     """`member` is any signed-in viewer: only they get a link into the site."""
-    token = row["token"]
+    token, look = row["token"], json.loads(row["backdrop"])
     back = (f'<a class="board-back" href="{authweb.user_href(owner_name)}">&larr; '
             f'{_e(owner_name)}</a>') if mine or member else ""
     cards = "".join(_card(token, wish, mine) for wish in items)
     island = {"id": row["id"] if mine else None, "token": token, "public": bool(row["public"]),
               "mine": mine, "taken": taken, "cover": cover, "items": items,
-              "backdrop": row["backdrop"]}
+              "backdrop": look}
     box = cover_box([cover] if cover else [i["image"] for i in items],
                     f'/wishlists/{row["id"]}/cover' if mine else "")
     under = (
@@ -227,7 +226,7 @@ def list_page(row, owner_name: str, items: list[dict], mine: bool, share: str,
     # fixed elements are placed in
     after = (
         '<canvas class="wish-scene" id="wish-scene" aria-hidden="true"></canvas>'
-        + (_dock(row, share) + _backdrop(row) + DIALOG if mine else "")
+        + (_dock(row, share) + _backdrop(look) + DIALOG if mine else "")
         + '<div class="wish-toast" id="wish-toast" role="status"></div>'
         # a title holding "</script>" would end the block, so no "<" survives in it
         '<script type="application/json" id="wish-data">'

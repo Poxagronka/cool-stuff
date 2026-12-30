@@ -60,17 +60,21 @@ CREATE TABLE IF NOT EXISTS wish_image (
 CREATE INDEX IF NOT EXISTS ix_link_cluster ON link(cluster_id);
 """
 
-# what can stand behind a wishlist: any coast in any weather, and this is the only
-# list of them. a backdrop is stored as "<coast>-<weather>", which is also the name
-# of its folder in static/wish/scenes
-COASTS = {"headland": "Headland", "cove": "Cove"}
-WEATHERS = {"storm": "Storm", "fog": "Sea of fog", "surf": "Surf",
-            "night": "Moonlit night", "sun": "Low sun"}
-BACKDROPS = [f"{coast}-{weather}" for coast in COASTS for weather in WEATHERS]
-BACKDROP = "cove-storm"
+# what the owner sets behind a wishlist, and this is the only list of it. the coast is
+# also the name of its folder in static/wish/scenes. the fourth setting is the fog,
+# a whole number from 0 to 100
+SCENE = {
+    "coast": ("Coast", {"cove": "Cove", "headland": "Headland"}),
+    "light": ("Time of day", {
+        "dawn": "Dawn", "day": "Sunny day", "overcast": "Overcast", "sunset": "Sunset",
+        "night": "Night", "moon": "Moonlit night"}),
+    "weather": ("Weather", {
+        "calm": "Calm", "windy": "Windy", "rain": "Rain", "storm": "Storm", "snow": "Snow"}),
+}
+BACKDROP = {"coast": "cove", "light": "overcast", "weather": "storm", "fog": 40}
 
 # added after the first wishlists existed. a new database gets it here as well
-LATER = [("wishlist", "backdrop", f"TEXT NOT NULL DEFAULT '{BACKDROP}'")]
+LATER = [("wishlist", "backdrop", f"TEXT NOT NULL DEFAULT '{json.dumps(BACKDROP)}'")]
 
 LISTS_MAX = 50
 WISHES_MAX = 200
@@ -199,10 +203,19 @@ def set_public(conn: sqlite3.Connection, owner: int, list_id: int, on: bool) -> 
     return bool(done)
 
 
-def set_backdrop(conn: sqlite3.Connection, owner: int, list_id: int, key: str) -> bool:
-    done = conn.execute(
-        "UPDATE wishlist SET backdrop = ? WHERE id = ? AND owner = ?", (key, list_id, owner)
-    ).rowcount
+def clean_backdrop(raw: dict) -> dict | None:
+    """All four settings out of a request, or None when one is missing or unknown."""
+    fog = raw.get("fog")
+    # a bool is an int too, and `list` because a json value may have no hash
+    if type(fog) is not int or not 0 <= fog <= 100 or any(
+            raw.get(name) not in list(options) for name, (_, options) in SCENE.items()):
+        return None
+    return {name: raw[name] for name in BACKDROP}
+
+
+def set_backdrop(conn: sqlite3.Connection, owner: int, list_id: int, look: dict) -> bool:
+    done = conn.execute("UPDATE wishlist SET backdrop = ? WHERE id = ? AND owner = ?",
+                        (json.dumps(look), list_id, owner)).rowcount
     conn.commit()
     return bool(done)
 

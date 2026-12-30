@@ -12,6 +12,7 @@ from tglinks import (
 )
 
 URL = "https://shop.example/red-shoes"
+LOOK = {"coast": "headland", "light": "moon", "weather": "snow", "fog": 0}
 
 
 @pytest.fixture
@@ -57,20 +58,31 @@ def test_an_old_database_gets_the_default_backdrop(tmp_path):
     conn = db.connect(tmp_path / "old.db")
     wishes.setup(conn)
     row = wishes.list_by_id(conn, 1)
-    assert (row["name"], row["backdrop"]) == ("Old", "cove-storm")
-    wishes.set_backdrop(conn, 1, 1, "headland-fog")
+    assert (row["name"], json.loads(row["backdrop"])) == ("Old", wishes.BACKDROP)
+    wishes.set_backdrop(conn, 1, 1, LOOK)
     # the next start finds the column and leaves the choice alone
     wishes.setup(conn)
-    assert wishes.list_by_id(conn, 1)["backdrop"] == "headland-fog"
+    assert json.loads(wishes.list_by_id(conn, 1)["backdrop"]) == LOOK
 
 
 def test_only_the_owner_sets_the_backdrop(conn, mine):
-    assert mine["backdrop"] == wishes.BACKDROP == "cove-storm"
-    assert len(set(wishes.BACKDROPS)) == 10 and wishes.BACKDROP in wishes.BACKDROPS
-    assert not wishes.set_backdrop(conn, 2, mine["id"], "cove-sun")
-    assert wishes.list_by_id(conn, mine["id"])["backdrop"] == "cove-storm"
-    assert wishes.set_backdrop(conn, 1, mine["id"], "cove-sun")
-    assert wishes.list_by_id(conn, mine["id"])["backdrop"] == "cove-sun"
+    def stored():
+        return json.loads(wishes.list_by_id(conn, mine["id"])["backdrop"])
+    assert stored() == wishes.BACKDROP == wishes.clean_backdrop(wishes.BACKDROP)
+    assert not wishes.set_backdrop(conn, 2, mine["id"], LOOK)
+    assert stored() == wishes.BACKDROP
+    assert wishes.set_backdrop(conn, 1, mine["id"], LOOK)
+    assert stored() == LOOK
+
+
+@pytest.mark.parametrize("bad", [
+    {"coast": "bay"}, {"coast": "../x"}, {"light": "storm"}, {"light": None}, {"weather": ["rain"]},
+    {"weather": {}}, {"fog": -1}, {"fog": 101}, {"fog": "40"}, {"fog": 4.5}, {"fog": True},
+    {"fog": None}])
+def test_a_backdrop_is_known_values_only(bad):
+    assert wishes.clean_backdrop(LOOK | {"extra": 1}) == LOOK
+    assert wishes.clean_backdrop(LOOK | bad) is None
+    assert wishes.clean_backdrop({k: v for k, v in LOOK.items() if k not in bad}) is None
 
 
 @pytest.mark.parametrize("raw", [

@@ -29,10 +29,9 @@ back. `boards` keeps each member's boards of cards in the database and
 `wishes` keeps the wishlists: gifts by any link and their anonymous
 reservations; `wishfetch` sends a new gift through the pipeline in the
 background, `wishroutes` holds the routes, `wishweb` draws `/w/<token>`, and
-`static/wish/` is its script and the WebGL landscape behind it, one of ten that
-the owner picks (a coast and a weather out of `wishes`, a folder each in
-`static/wish/scenes/`). `covers` keeps the uploaded covers of boards and
-wishlists.
+`static/wish/` is its script and the WebGL landscape behind it, which the
+owner sets (`wishes.SCENE`, a folder for each coast in `static/wish/scenes/`).
+`covers` keeps the uploaded covers of boards and wishlists.
 You arrive on an invite link and pick a name and a password; you
 come back through `/signin`. `brand` holds the favicon and the header glyph.
 `saved` is the scheduled pull of the owner's Saved Messages: the Telethon

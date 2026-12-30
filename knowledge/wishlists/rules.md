@@ -67,11 +67,13 @@ the first compile (1.7 s in one block became 86 ms), and a fixed canvas sized by
 `100%` rescales the picture each time a phone's address bar moves, so it is
 `100lvh`.
 
-**R17.** The owner chooses the backdrop, stored as `<coast>-<weather>`. `COASTS`
-and `WEATHERS` in `wishes` are the only list of them, any coast in any weather:
-the panel is drawn from it, the route refuses what is not in it, and the script
-reads the choices off the panel. A key is also a folder,
-`static/wish/scenes/<key>/`, with its small picture `<key>.jpg` beside it. A
-destroyed scene takes the WebGL context of its canvas with it, so every scene
-gets a new canvas. Scenes are built one at a time and so are the saves, or a
-quick second click leaves two scenes, or an older choice in the database.
+**R17.** The owner sets the backdrop: the coast, the time of day, the weather
+and the fog, kept as one json in `wishlist.backdrop`. `wishes.SCENE` is the only
+list of the choices: the panel is drawn from it, the route refuses what is not
+in it, and the script reads them off the panel. The coast is also a folder,
+`static/wish/scenes/<coast>/`, with its small picture `<coast>.jpg` beside it.
+Only another coast builds another scene, the rest goes into the living one
+through `set()`. A destroyed scene takes the WebGL context of its canvas with
+it, so every scene gets a new canvas. Scenes are built one at a time and so are
+the saves, or a quick second click leaves two scenes, or an older choice in the
+database.

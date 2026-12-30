@@ -1,6 +1,7 @@
 """The wishlist routes over real http: the door, the guests, the owner."""
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -172,15 +173,21 @@ async def test_the_owner_chooses_the_backdrop_and_a_guest_sees_it(conn):
     owner, guest = browser(conn, "Darina"), browser()
     token, list_id = await new_list(owner)
     path = f"/wishlists/{list_id}/backdrop"
-    assert '"backdrop": "cove-storm"' in (await guest.get(f"/w/{token}")).text
-    assert (await owner.post(path, json={"backdrop": "cove-night"})).status_code == 200
-    for bad in ("cove-rain", "../x", "", None, 7, ["cove-sun"], {}):
-        refused = await owner.post(path, json={"backdrop": bad})
+    look = {"coast": "headland", "light": "moon", "weather": "snow", "fog": 0}
+
+    async def seen():
+        text = (await guest.get(f"/w/{token}")).text
+        return json.loads(text.split('id="wish-data">')[1].split("</script>")[0])["backdrop"]
+
+    assert await seen() == wishes.BACKDROP
+    assert (await owner.post(path, json=look)).status_code == 200
+    for bad in ({}, [], look | {"fog": 101}, look | {"light": ["moon"]}):
+        refused = await owner.post(path, json=bad)
         assert refused.status_code == 400 and refused.json()["detail"]
-    assert (await guest.post(path, json={"backdrop": "cove-sun"})).status_code == 403
-    other = await browser(conn, "Oleg").post(path, json={"backdrop": "cove-sun"})
+    assert (await guest.post(path, json=wishes.BACKDROP)).status_code == 403
+    other = await browser(conn, "Oleg").post(path, json=wishes.BACKDROP)
     assert other.status_code == 404
-    assert '"backdrop": "cove-night"' in (await guest.get(f"/w/{token}")).text
+    assert await seen() == look
 
 
 @scenario

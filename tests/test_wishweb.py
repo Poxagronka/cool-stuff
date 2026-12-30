@@ -26,9 +26,9 @@ def wish(**over):
     } | over
 
 
-def page(*items, public=1, mine=False, name="Birthday", backdrop="cove-storm", **rest):
+def page(*items, public=1, mine=False, name="Birthday", backdrop=wishes.BACKDROP, **rest):
     row = {"id": 3, "owner": 1, "name": name, "public": public, "token": "tok-1",
-           "backdrop": backdrop}
+           "backdrop": json.dumps(backdrop)}
     return wishweb.list_page(row, "Darina", list(items), mine, SHARE, **rest)
 
 
@@ -93,17 +93,17 @@ def test_the_dock_says_what_the_list_is():
     assert f'data-copy="{SHARE}"' in public and f'data-copy="{SHARE}"' in private
 
 
-def test_the_backdrop_panel_offers_every_scene_and_marks_the_chosen_one():
-    text = page(mine=True, backdrop="headland-fog")
+def test_the_backdrop_panel_offers_every_choice_and_marks_the_chosen_ones():
+    look = {"coast": "headland", "light": "moon", "weather": "snow", "fog": 0}
+    text = page(mine=True, backdrop=look)
     panel = text.split('id="wish-backdrop"')[1].split("</form>")[0]
-    for name, choices in (("coast", wishes.COASTS), ("weather", wishes.WEATHERS)):
-        assert re.findall(rf'name="{name}" value="(\w+)"', panel) == list(choices)
-    assert re.findall(r'value="(\w+)"[^>]* checked', panel) == ["headland", "fog"]
-    # a picture is its choice together with the other one as it stands
-    assert re.findall(r"scenes/([\w-]+)\.jpg", panel) == [
-        "headland-fog", "cove-fog", *(key for key in wishes.BACKDROPS if "headland" in key)]
+    for name, (_, options) in wishes.SCENE.items():
+        assert re.findall(rf'name="{name}" value="(\w+)"', panel) == list(options)
+    assert re.findall(r'value="(\w+)"[^>]* checked', panel) == ["headland", "moon", "snow"]
+    assert re.search(r'type="range" name="fog"[^>]* value="0" aria-valuetext="Off"', panel)
+    assert '>40%<' in page(mine=True)
     for mine in (True, False):
-        assert island(page(mine=mine, backdrop="headland-fog"))["backdrop"] == "headland-fog"
+        assert island(page(mine=mine, backdrop=look))["backdrop"] == look
 
 
 def test_only_a_public_list_has_a_link_preview():

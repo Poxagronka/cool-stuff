@@ -218,11 +218,11 @@ async def publish_list(list_id: Id, request: Request) -> Response:
 @router.post("/wishlists/{list_id}/backdrop")
 async def choose_backdrop(list_id: Id, request: Request) -> dict:
     row = own_list(request, list_id)
-    key = (await json_body(request)).get("backdrop")
-    if key not in wishes.BACKDROPS:
+    look = wishes.clean_backdrop(await json_body(request))
+    if look is None:
         raise HTTPException(status_code=400, detail="There is no such backdrop.")
-    wishes.set_backdrop(request.app.state.conn, row["owner"], list_id, key)
-    return {"backdrop": key}
+    wishes.set_backdrop(request.app.state.conn, row["owner"], list_id, look)
+    return {"backdrop": look}
 
 
 @router.post("/wishlists/{list_id}/delete")
