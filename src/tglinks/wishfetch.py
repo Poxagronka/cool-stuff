@@ -6,7 +6,8 @@ has already, or one the member keeps out of it, is only read.
 
 There is no queue and no startup code. The database says what is still to be
 done, and whoever looks at the list next starts it again if this process is not
-already on it, so a restart or a suspend in the middle heals itself.
+already on it, so a restart or a suspend in the middle heals itself. A page that
+turned us away is asked again the same way, once its `retry_at` has passed.
 """
 
 import asyncio
@@ -25,17 +26,23 @@ PATIENCE = 75
 
 # the loop holds a bare task only weakly, so the reference is kept here
 _running: dict[int, asyncio.Task] = {}
-# apart from the above, or a note on its way out would wait for nobody: the
-# page of the same wish can still be being read
+# the one task that takes away the notes of removed wishes
 _leaving: set[asyncio.Task] = set()
 # each one is several fetches and a model call, on a machine with little memory
 _slots = asyncio.Semaphore(2)
 
 
+def unread(wish: sqlite3.Row) -> bool:
+    return wish["status"] == "loading" or "" < wish["retry_at"] <= wishes._now()
+
+
+def moving(wish: sqlite3.Row) -> bool:
+    return wish["kept_out"] == 2 or bool(wish["kept_out"] and wish["linked"])
+
+
 def due(wish: sqlite3.Row) -> bool:
     """Is there a page to read, a note to put back, or a note to take away?"""
-    return (wish["status"] == "loading" or wish["kept_out"] == 2
-            or bool(wish["kept_out"] and wish["linked"]))
+    return unread(wish) or moving(wish)
 
 
 def ensure(state, wish: sqlite3.Row) -> None:
@@ -52,30 +59,35 @@ def ensure(state, wish: sqlite3.Row) -> None:
     task.add_done_callback(forget)
 
 
-def let_go(state, wish: sqlite3.Row) -> None:
-    """The wish has been removed. A note its owner had hidden goes, any other stays.
-
-    `wish` is the row from before the removal: nothing else remembers the hiding.
-    """
-    if wish["kept_out"] == 1:
-        task = asyncio.create_task(_leave(state, wish["id"]))
+def let_go(state) -> None:
+    """Take away the notes that removed wishes had hidden. Any other note stays."""
+    if not _leaving and wishes.leaving(state.conn):
+        task = asyncio.create_task(_leave(state))
         _leaving.add(task)
         task.add_done_callback(_leaving.discard)
 
 
-async def _leave(state, wish_id: int) -> None:
+async def _leave(state) -> None:
     try:
-        await _take_out(state, wish_id)
+        # asked again after each one: more can be removed during the wait
+        while left := wishes.leaving(state.conn):
+            await _take_out(state, left[0])
+            wishes.left(state.conn, left[0])
     except Exception:
-        log.exception("wish %s: removed, and its note may still be there", wish_id)
+        log.exception("the note of a removed wish may still be there")
 
 
 def from_card(state, url: str) -> dict | None:
     """The fields of the card the site already shows for this link."""
     note = pipeline.note_of(state.conn, url)
     card = state.index.by_url.get(url) or (note and state.index.by_url.get(note["url"]))
+    if card is None:
+        return None
     return {"title": card.title or card.domain, "description": card.description,
-            "image": card.image, "tags": card.tags} if card else None
+            # notes from before 2026-12-30 can name the picture relative to the page
+            "image": card.image and urljoin(card.url, card.image), "tags": card.tags,
+            # the index does not carry the price
+            "price": note["price"] or "" if note else ""}
 
 
 async def _work(state, wish_id: int) -> None:
@@ -84,10 +96,10 @@ async def _work(state, wish_id: int) -> None:
         async with _slots:
             # it may have been removed while it stood in line
             now = wishes.wish_by_id(conn, wish_id)
-            if now and now["status"] == "loading":
+            if now and unread(now):
                 await _fill(state, now)
             # the member can flip the switch at any moment, this one included
-            while (now := wishes.wish_by_id(conn, wish_id)) and due(now):
+            while (now := wishes.wish_by_id(conn, wish_id)) and moving(now):
                 if now["kept_out"] == 1:
                     await _take_out(state, wish_id)
                 else:
@@ -105,7 +117,7 @@ async def _fill(state, wish: sqlite3.Row) -> None:
     if not wish["kept_out"]:
         _, deadline = await _put_in(state, wish)
         wish = wishes.wish_by_id(state.conn, wish["id"])
-        if wish is None or wish["status"] == "ready":
+        if wish is None or not unread(wish):
             return
     # another gift with the same link may have become a card in the meantime
     found = from_card(state, wish["url"]) or {}
@@ -114,9 +126,11 @@ async def _fill(state, wish: sqlite3.Row) -> None:
         try:
             async with asyncio.timeout_at(deadline):
                 await _read(wish["url"], found)
+        except pipeline.Refused:
+            log.info("wish %s: refused for now", wish["id"])
         except Exception:
             log.exception("wish %s: the page could not be read", wish["id"])
-    wishes.finish(state.conn, wish["id"], found)
+    wishes.finish(state.conn, wish["id"], found, again=not found)
 
 
 async def _put_in(state, wish: sqlite3.Row) -> tuple[bool, float]:
@@ -136,24 +150,30 @@ async def _put_in(state, wish: sqlite3.Row) -> tuple[bool, float]:
         if (pipeline.note_of(conn, url) or url in state.index.by_url
                 or not state.index.hidden.isdisjoint((url, canon.normalise(url)))):
             return True, deadline
-        noted = {row["cluster_id"] for row in conn.execute(
-            "SELECT cluster_id FROM entry WHERE note_path <> ''")}
+        # by the note and not by the cluster: a merge can move a note into the
+        # gift's cluster, and the id of a cluster without links is used again
+        noted = {(row["note_path"], row["url"]) for row in conn.execute(
+            "SELECT note_path, url FROM entry e WHERE note_path <> ''"
+            " AND EXISTS (SELECT 1 FROM link l WHERE l.cluster_id = e.cluster_id)")}
         pipeline.store_link(conn, {
             "chat_id": pipeline.SITE_CHAT, "msg_id": wish_id,
             "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }, url)
         conn.commit()
-        path = None
+        path, refused = None, False
         try:
             async with asyncio.timeout_at(deadline):
                 # read back rather than taken from store_link: after a restart
                 # the row is there already and storing it again says nothing
                 path = await pipeline.process_entry(conn, _entry(conn, wish_id)["cluster_id"],
                                                     state.vault)
+        except pipeline.Refused:
+            refused = True
+            log.info("wish %s: refused for now", wish_id)
         except Exception:
             log.exception("wish %s: no note came of it", wish_id)
         entry = _entry(conn, wish_id)
-        if entry["cluster_id"] in noted:
+        if (entry["note_path"], entry["url"]) in noted:
             # another address of a page the vault had before this gift. the note
             # is not the gift's, so its row goes and can never take the note along
             conn.execute("DELETE FROM link WHERE chat_id = ? AND msg_id = ?",
@@ -161,6 +181,12 @@ async def _put_in(state, wish: sqlite3.Row) -> tuple[bool, float]:
             wishes.finish(conn, wish_id, _fields(entry))
             return True, deadline
         if path is None:
+            if refused:
+                # a second reading right away would only be refused again
+                wishes.finish(conn, wish_id, {}, again=True)
+            elif entry["title"]:
+                # the page was read, and only the model did not answer in time
+                wishes.finish(conn, wish_id, _fields(entry))
             pipeline.retract(conn, pipeline.SITE_CHAT, wish_id, state.vault)
             return False, deadline
         # before the push, which is slow and may fail. it fills a wish that is
@@ -192,8 +218,8 @@ def _fields(entry: sqlite3.Row) -> dict:
     if enrich.Meta(entry["url"], found["title"], found["description"]).blocked():
         # "just a moment" is the title of the challenge, not of the thing
         found["title"] = found["description"] = ""
-    if entry["image"]:
-        # a page is free to name its picture relative to itself
+    elif entry["image"]:
+        # entries from before 2026-12-30 can name it relative to the page
         found["image"] = urljoin(entry["url"], entry["image"])
     return {**found, "tags": json.loads(entry["tags"] or "[]")}
 
@@ -201,13 +227,13 @@ def _fields(entry: sqlite3.Row) -> dict:
 async def _read(url: str, found: dict) -> None:
     """Fill `found` step by step, so running out of time keeps what is in already."""
     meta = await enrich.enrich(url)
-    if meta.blocked():
-        meta.title = meta.description = meta.image = ""
+    if pipeline.refused(meta):
+        raise pipeline.Refused(url)
     resolved = enrich.final_url(url, meta)
     found.update(title=meta.title, description=meta.description, price=meta.price)
     page = await pipeline.fill_gaps(meta, resolved)
     if meta.image:
-        found["image"] = urljoin(resolved, meta.image)
+        found["image"] = urljoin(meta.landed or resolved, meta.image)
     result = await categorize.classify(resolved, pipeline.facts(meta, resolved, page), [])
     found.update(title=result["title"], tags=result["tags"],
                  description=result["description"] or meta.description)

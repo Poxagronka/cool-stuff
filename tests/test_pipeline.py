@@ -834,3 +834,130 @@ def test_an_undecided_link_is_asked_once_per_run(tmp_path, monkeypatch):
     assert asked == [1]
     # and the next run finds it waiting
     assert saved.waiting(conn) == [cluster]
+
+
+GROUP = {"chat_id": -5, "msg_id": 9, "sent_at": "2025-03-01T10:00:00",
+         "author": "Dima", "text": "look at this", "reply_to": None}
+
+
+@pytest.mark.parametrize("out", ["gate", "model"])
+def test_a_merge_keeps_the_note_until_the_next_one_is_written(tmp_path, monkeypatch, out):
+    """The older cluster has no note, the newer one does, and a provider is down."""
+    conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
+    older = saved_cluster(conn)
+    private = {**GROUP, "chat_id": 777, "msg_id": 2, "private": True}
+    pipeline.store_message(conn, private)
+    newer = pipeline.store_link(conn, private, "https://shop.com/item")
+
+    async def allow(*args):
+        return True, ""
+
+    async def undecided(*args):
+        return None, ""
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("no model")
+
+    stub_enrichment(monkeypatch, title="Old name", resolved="https://shop.com/item")
+    monkeypatch.setattr(triage, "keep", allow)
+    note = asyncio.run(pipeline.process_entry(conn, newer, root))
+    if out == "gate":
+        monkeypatch.setattr(triage, "keep", undecided)
+        assert asyncio.run(pipeline.process_entry(conn, older, root)) is None
+    else:
+        monkeypatch.setattr(categorize, "classify", down)
+        with pytest.raises(RuntimeError):
+            asyncio.run(pipeline.process_entry(conn, older, root))
+    row, = conn.execute("SELECT * FROM entry").fetchall()
+    assert note.exists() and str(note.relative_to(root)) == row["note_path"]
+    # and what the older link has to add is still waiting for its turn
+    assert (row["cluster_id"], row["status"]) == (older, "new")
+
+    stub_enrichment(monkeypatch, title="New name", resolved="https://shop.com/item")
+    monkeypatch.setattr(triage, "keep", allow)
+    asyncio.run(pipeline.process_entry(conn, older, root))
+    assert [p.name for p in root.rglob("*.md")] == ["New name.md"]
+
+
+def test_a_public_note_does_not_name_the_private_saver(tmp_path, monkeypatch):
+    conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
+    cluster = saved_cluster(conn)
+    pipeline.store_message(conn, GROUP)
+    pipeline.store_link(conn, GROUP, "https://shop.com/jacket")
+    stub_enrichment(monkeypatch)
+    note = asyncio.run(pipeline.process_entry(conn, cluster, root)).read_text(encoding="utf-8")
+    assert "shared_by: Dima" in note and "2025-03-01" in note
+    assert "Sasha" not in note and "2025-02-01" not in note
+
+
+def test_a_leftover_entry_of_the_same_page_keeps_its_note(tmp_path, monkeypatch, caplog):
+    """sqlite hands the id of a deleted link out again."""
+    conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
+    stub_enrichment(monkeypatch, title="Old name")
+    first = pipeline.store_link(conn, GROUP, "https://shop.com/item")
+    asyncio.run(pipeline.process_entry(conn, first, root))
+    conn.execute("DELETE FROM link")
+    assert pipeline.store_link(conn, GROUP, "https://shop.com/item?utm_source=x") == first
+    stub_enrichment(monkeypatch, title="New name")
+    asyncio.run(pipeline.process_entry(conn, first, root))
+    assert [p.name for p in root.rglob("*.md")] == ["New name.md"]
+
+    conn.execute("DELETE FROM link")
+    pipeline.store_link(conn, GROUP, "https://other.com/x")
+    assert "New name.md" in caplog.text
+    assert conn.execute("SELECT note_path FROM entry").fetchone()[0] is None
+
+
+def refusing(monkeypatch, how):
+    async def refused(url, preview=None):
+        if how == "challenge":
+            return enrich.Meta(url=url, title="Just a moment...", image="/challenge.jpg",
+                               site_name="Guard", http_status=200)
+        return enrich.Meta(url=url, http_status=429)
+
+    async def plain(url, meta, context, chain=""):
+        return {**categorize.FALLBACK, "title": meta["title"] or meta["domain"],
+                "description": meta["description"]}
+
+    monkeypatch.setattr(enrich, "enrich", refused)
+    monkeypatch.setattr(categorize, "classify", plain)
+
+
+@pytest.mark.parametrize("how", ["challenge", "429"])
+def test_a_refusal_puts_nothing_of_its_own_on_a_card(tmp_path, monkeypatch, how):
+    conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
+    stub_enrichment(monkeypatch)
+    refusing(monkeypatch, how)
+    pipeline.store_message(conn, GROUP)
+    cluster = pipeline.store_link(conn, GROUP, "https://shop.com/item")
+    note = asyncio.run(pipeline.process_entry(conn, cluster, root)).read_text(encoding="utf-8")
+    assert "title: shop.com" in note and "look at this" in note
+    assert "moment" not in note and "challenge" not in note
+
+
+@pytest.mark.parametrize("how", ["challenge", "429"])
+def test_a_refusal_does_not_wipe_what_the_note_said(tmp_path, monkeypatch, how):
+    conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
+    stub_enrichment(monkeypatch)
+    cluster = pipeline.store_link(conn, GROUP, "https://shop.com/item")
+    asyncio.run(pipeline.process_entry(conn, cluster, root))
+    refusing(monkeypatch, how)
+    pipeline.store_link(conn, {**GROUP, "msg_id": 10}, "https://shop.com/item")
+    note = asyncio.run(pipeline.process_entry(conn, cluster, root)).read_text(encoding="utf-8")
+    assert "title: Jacket" in note and "status: ok" in note
+
+
+def test_a_relative_picture_is_stored_whole(tmp_path, monkeypatch):
+    """Against the page that was read, which a redirect can put somewhere else."""
+    conn, root = db.connect(tmp_path / "t.db"), tmp_path / "vault"
+    stub_enrichment(monkeypatch)
+
+    async def enriched(url, preview=None):
+        return enrich.Meta(url=url, title="Jacket", image="/a.jpg", http_status=200,
+                           landed="https://shop.com/item")
+
+    monkeypatch.setattr(enrich, "enrich", enriched)
+    cluster = pipeline.store_link(conn, GROUP, "https://bit.ly/x")
+    note = asyncio.run(pipeline.process_entry(conn, cluster, root)).read_text(encoding="utf-8")
+    assert "image: https://shop.com/a.jpg" in note
+    assert conn.execute("SELECT image FROM entry").fetchone()[0] == "https://shop.com/a.jpg"
