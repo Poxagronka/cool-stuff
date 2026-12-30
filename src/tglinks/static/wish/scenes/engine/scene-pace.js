@@ -74,7 +74,7 @@ export class Pace {
     }
     if (++this.slow < HOLD) return;
     this.slow = 0;
-    this.failed = this.tried; // one climb that did not last is enough for a visit
+    this.failed ||= this.tried; // one climb that did not last is enough for a visit
     this.first ??= { mean, level: this.level };
     if (this.level < LAST) this.go(Math.min(LAST, this.level + (mean > 2 * SLOW ? 2 : 1)));
     else if (!sized) return true;
