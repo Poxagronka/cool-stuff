@@ -16,7 +16,7 @@ EVIL = '</script><img src=x onerror="alert(1)">'
 # anything that would let a guest see that the page has an owner's side
 OWNER_ONLY = ("wish-dock", "wish-tools", "wish-pencil", "wish-dialog", "/wishlists/", "<dialog",
               "data-cover",
-              "Rename", "Delete list")
+              "Rename", "Delete list", "wish-backdrop")
 
 
 def wish(**over):
@@ -26,8 +26,9 @@ def wish(**over):
     } | over
 
 
-def page(*items, public=1, mine=False, name="Birthday", **rest):
-    row = {"id": 3, "owner": 1, "name": name, "public": public, "token": "tok-1"}
+def page(*items, public=1, mine=False, name="Birthday", backdrop="cove-storm", **rest):
+    row = {"id": 3, "owner": 1, "name": name, "public": public, "token": "tok-1",
+           "backdrop": backdrop}
     return wishweb.list_page(row, "Darina", list(items), mine, SHARE, **rest)
 
 
@@ -90,6 +91,18 @@ def test_the_dock_says_what_the_list_is():
     assert 'name="on" value="0" title="Make private" aria-label="Public. Make private"' in public
     assert 'name="on" value="1" title="Make public" aria-label="Private. Make public"' in private
     assert f'data-copy="{SHARE}"' in public and f'data-copy="{SHARE}"' in private
+
+
+def test_the_backdrop_panel_offers_every_scene_and_marks_the_chosen_one():
+    text = page(mine=True, backdrop="headland-fog")
+    panel = text.split('id="wish-backdrop"')[1].split("</form>")[0]
+    assert re.findall(r'name="backdrop" value="([\w-]+)"', panel) == list(wishes.BACKDROPS)
+    assert re.findall(r'value="([\w-]+)"[^>]* checked', panel) == ["headland", "headland-fog"]
+    # only the weather of the chosen coast is on show
+    assert re.findall(r'data-coast="(\w+)"( hidden)?', panel) == [
+        ("headland", ""), ("cove", " hidden")]
+    for mine in (True, False):
+        assert island(page(mine=mine, backdrop="headland-fog"))["backdrop"] == "headland-fog"
 
 
 def test_only_a_public_list_has_a_link_preview():
@@ -164,7 +177,8 @@ def test_no_placeholder_is_left_unfilled():
 
 
 def test_the_page_asks_only_for_static_files_that_exist():
-    for name in re.findall(r"/static/wish/([\w.-]+)", page(mine=True)):
+    # a scene that is not drawn yet has no small picture, and its tile stays plain
+    for name in re.findall(r"/static/wish/(?!scenes/)([\w.-]+)", page(mine=True)):
         assert (STATIC / name).is_file()
 
 
@@ -172,6 +186,7 @@ def test_the_page_asks_only_for_static_files_that_exist():
 def test_the_scripts_parse(tmp_path):
     inline = tmp_path / "boards.js"
     inline.write_text(re.search(r"<script>(.*)</script>", boardstyle.SCRIPT, re.S)[1])
-    for path in (STATIC / "page.js", STATIC / "edit.js", STATIC.parent / "upload.js", inline):
+    for path in (STATIC / "page.js", STATIC / "edit.js", STATIC / "backdrop.js",
+                 STATIC.parent / "upload.js", inline):
         done = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
         assert done.returncode == 0, done.stderr

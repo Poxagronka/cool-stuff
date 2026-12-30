@@ -12,7 +12,7 @@ import json
 
 from . import authweb, boards, boardstyle, wishes
 from .boardweb import (
-    CROSS, LINK, LOCK, OUT, PENCIL, TRASH, WIDTH, _badge, _count, _e, _editor, _frame, _grid,
+    COAST, CROSS, LINK, LOCK, OUT, PENCIL, TRASH, WIDTH, _badge, _count, _e, _editor, _frame, _grid,
     _heading, _href, _src, bare_cover, cover_box, masthead, section_heading, tile,
 )
 
@@ -136,7 +136,36 @@ def _dock(row, share: str) -> str:
         # the wanted state and not a flip: a double press or a stale tab changes nothing
         f'<button name="on" value="{int(not public)}" title="{flip}" aria-label="{state}. {flip}">'
         f'{"" if public else LOCK}<span>{state}</span>'
-        f'<i class="wish-switch{" wish-on" if public else ""}"></i></button></form>{copy}</div>'
+        f'<i class="wish-switch{" wish-on" if public else ""}"></i></button></form>'
+        '<button type="button" class="wish-look" popovertarget="wish-backdrop" '
+        f'aria-label="Backdrop" title="Backdrop">{COAST}<span>Backdrop</span></button>{copy}</div>'
+    )
+
+
+def _choice(name: str, value: str, label: str, picture: str, chosen: bool) -> str:
+    # a background and not an <img>: a picture that is not there leaves a plain tile
+    return (
+        f'<label class="wish-choice"><input type="radio" name="{name}" value="{value}" '
+        f'autocomplete="off"{" checked" if chosen else ""}>'
+        f'<i style="background-image:url(/static/wish/scenes/{picture}.jpg)"></i>{label}</label>'
+    )
+
+
+def _backdrop(row) -> str:
+    """The coast, then its weather. The browser opens and closes the panel by itself."""
+    here = row["backdrop"].split("-")[0]
+    coasts = "".join(_choice("coast", coast, label, f"{coast}-{next(iter(kinds))}", coast == here)
+                     for coast, (label, kinds) in wishes.COASTS.items())
+    weathers = "".join(
+        f'<fieldset data-coast="{coast}"{"" if coast == here else " hidden"}>'
+        "<legend>Weather</legend>"
+        + "".join(_choice("backdrop", key, label, key, key == row["backdrop"])
+                  for kind, label in kinds.items() for key in [f"{coast}-{kind}"])
+        + "</fieldset>" for coast, (_, kinds) in wishes.COASTS.items())
+    return (
+        '<div class="wish-panel" id="wish-backdrop" popover role="dialog" aria-label="Backdrop">'
+        f"<form><fieldset><legend>Coast</legend>{coasts}</fieldset>{weathers}"
+        '<p class="wish-bad" role="alert"></p></form></div>'
     )
 
 
@@ -179,7 +208,8 @@ def list_page(row, owner_name: str, items: list[dict], mine: bool, share: str,
             f'{_e(owner_name)}</a>') if mine or member else ""
     cards = "".join(_card(token, wish, mine) for wish in items)
     island = {"id": row["id"] if mine else None, "token": token, "public": bool(row["public"]),
-              "mine": mine, "taken": taken, "cover": cover, "items": items}
+              "mine": mine, "taken": taken, "cover": cover, "items": items,
+              "backdrop": row["backdrop"]}
     box = cover_box([cover] if cover else [i["image"] for i in items],
                     f'/wishlists/{row["id"]}/cover' if mine else "")
     under = (
@@ -200,7 +230,7 @@ def list_page(row, owner_name: str, items: list[dict], mine: bool, share: str,
     # fixed elements are placed in
     after = (
         '<canvas class="wish-scene" id="wish-scene" aria-hidden="true"></canvas>'
-        + (_dock(row, share) + DIALOG if mine else "")
+        + (_dock(row, share) + _backdrop(row) + DIALOG if mine else "")
         + '<div class="wish-toast" id="wish-toast" role="status"></div>'
         # a title holding "</script>" would end the block, so no "<" survives in it
         '<script type="application/json" id="wish-data">'

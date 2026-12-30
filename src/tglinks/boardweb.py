@@ -45,6 +45,7 @@ CROSS = _icon("M5 5l14 14M19 5 5 19")
 LINK = _icon("M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2")
 LOCK = _icon("M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3")
 OUT = _icon("M5 19 18 6M6 6h12v12")
+COAST = _icon("M3 14 9 6l4 5 2-2 6 5M3 19c3-2 6 2 9 0s6-2 9 0")
 
 
 def _img(src: str) -> str:

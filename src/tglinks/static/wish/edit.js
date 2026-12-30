@@ -2,6 +2,7 @@
 // checks every request again: this file is a convenience and not a permission.
 
 import { coverPicker, send, shrink, why } from "/static/upload.js";
+import { start as backdrop } from "./backdrop.js";
 import { forget, picture, safe, say, update } from "./page.js";
 
 const root = document.documentElement;
@@ -30,6 +31,7 @@ export function start(data, items) {
   if (data.taken || location.hash === "#edit") editing(true);
 
   coverPicker(say);
+  backdrop(data);
 
   copy?.addEventListener("click", async () => {
     try {

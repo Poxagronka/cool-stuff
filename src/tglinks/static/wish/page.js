@@ -239,13 +239,33 @@ ornament(async () => {
   root.style.setProperty("--fog", `url("${fogUrl()}")`);
 });
 ornament(async () => { ({ burst } = await import("./burst.js")); });
-ornament(async () => {
-  const { createScene } = await import("./scene.js");
-  return createScene($("wish-scene"), { seed: data.token, reduced });
-}).then(made => {
-  scene = made;
-  root.classList.toggle("wish-flat", !scene);
-});
+const sceneOf = key => import(`./scenes/${key}/scene.js`)
+  .catch(() => import("./scene.js")); // until every backdrop has its folder
+
+let canvas = $("wish-scene"), wanted, shown, building = false;
+
+/** Puts a backdrop behind the page. One is built at a time, the old one stays until
+    the new one is ready, and of several quick choices only the last is kept. */
+export async function setBackdrop(key) {
+  wanted = key;
+  if (building) return;
+  building = true;
+  while (shown !== wanted) {
+    const next = wanted;
+    // a destroyed scene takes the context of its canvas with it, so each gets its own
+    const fresh = canvas.cloneNode();
+    canvas.after(fresh);
+    const made = await ornament(async () =>
+      (await sceneOf(next)).createScene(fresh, { seed: data.token, reduced }));
+    const [old, unused] = next === wanted ? [scene, canvas] : [made, fresh];
+    if (next === wanted) [scene, canvas, shown] = [made, fresh, next];
+    old?.destroy();
+    unused.remove();
+    root.classList.toggle("wish-flat", !scene);
+  }
+  building = false;
+}
+setBackdrop(data.backdrop);
 
 watch();
 if (data.mine) import("./edit.js").then(edit => edit.start(data, items));
