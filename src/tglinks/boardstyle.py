@@ -63,8 +63,6 @@ STYLE = """<style>
   .board-actions button {
     background: transparent; color: var(--muted); border: none; padding: 0 9px;
     white-space: nowrap; min-width: 36px;
-  }
-  .board-actions button:not([hidden]) {
     display: flex; align-items: center; justify-content: center; gap: 6px;
   }
   .board-actions button:hover, .board-editor summary:not(.board-new):hover {
@@ -73,6 +71,7 @@ STYLE = """<style>
   .board-actions [data-delete] button:hover { color: #e29b9b; }
   .board-actions [data-copy] { color: var(--text); min-width: 94px; }
   .board-actions a { color: var(--text); }
+  .cover-remove:empty { display: none; }
 
   /* the head of a board or a wishlist: a square cover, and the name beside it */
   .board-head {
@@ -117,9 +116,8 @@ STYLE = """<style>
     background: rgb(11 11 12 / .68); color: var(--text); font-weight: 500;
   }
   .sheet .cover-change svg { width: 26px; height: 26px; }
-  .sheet .cover-change:is(:hover, :focus-visible, :disabled) { opacity: 1; transform: none; }
+  .sheet .cover-change:is(:hover, :focus-visible, [aria-busy]) { opacity: 1; transform: none; }
   .cover-change:focus-visible { outline-offset: -4px; }
-  .cover-change[hidden] { display: none; }
   /* no hover on a phone, so the pencil sits in the corner for good */
   @media (hover: none) {
     .sheet .cover-change {
@@ -127,6 +125,10 @@ STYLE = """<style>
     }
     .cover-change span { display: none; }
     .sheet .cover-change svg { width: 18px; height: 18px; }
+  }
+  /* these two do nothing without a script */
+  @media (scripting: none) {
+    .sheet .cover-change, .board-actions [data-copy] { display: none; }
   }
 
   .board-tiles {
@@ -197,63 +199,60 @@ STYLE = """<style>
 
 SCRIPT = """
 <script>
-// a member's page holds two of these, one for wishlists and one for boards
-document.querySelectorAll(".board-editor").forEach(editor => {
-  const form = editor.querySelector("form");
-  const cancel = form.querySelector("a");
-  const field = form.elements.namedItem("name");
-  function startEditing() {
-    field.focus();
-    field.select();
+// inplace.js replaces parts of the page, so everything here listens on the document.
+// a member's page holds two editors, one for wishlists and one for boards
+function startEditing(editor) {
+  const field = editor.querySelector("input");
+  field.focus();
+  field.select();
+}
+function cancelEditing(editor) {
+  const field = editor.querySelector("input");
+  editor.querySelector("form").reset();
+  editor.open = false;
+  editor.querySelector("summary").focus();
+  if (field.hasAttribute("aria-invalid")) {
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-describedby");
+    document.getElementById("name-error").remove();
+    history.replaceState(null, "", editor.querySelector("a").href);
   }
-  function cancelEditing() {
-    form.reset();
-    editor.open = false;
-    editor.querySelector("summary").focus();
-    if (field.hasAttribute("aria-invalid")) {
-      field.removeAttribute("aria-invalid");
-      field.removeAttribute("aria-describedby");
-      document.getElementById("name-error").remove();
-      history.replaceState(null, "", cancel.href);
-    }
-  }
-  editor.addEventListener("toggle", () => {
-    if (editor.open) startEditing();
-  });
-  cancel.addEventListener("click", event => {
-    event.preventDefault();
-    cancelEditing();
-  });
-  document.addEventListener("keydown", event => {
-    if (editor.open && event.key === "Escape" && !event.isComposing) cancelEditing();
-  });
-  if (editor.open) startEditing();
+}
+// a toggle does not bubble
+document.addEventListener("toggle", event => {
+  if (event.target.matches(".board-editor[open]")) startEditing(event.target);
+}, true);
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || event.isComposing) return;
+  document.querySelectorAll(".board-editor[open]").forEach(cancelEditing);
+});
+document.querySelectorAll(".board-editor[open]").forEach(startEditing);
+
+document.addEventListener("submit", event => {
+  if (event.target.matches("[data-delete]")
+    && !confirm("Delete this board? The cards stay on the site.")) event.preventDefault();
 });
 
-const deletion = document.querySelector("[data-delete]");
-if (deletion) {
-  deletion.addEventListener("submit", event => {
-    if (!confirm("Delete this board? The cards stay on the site.")) event.preventDefault();
-  });
-}
-
-import("/static/upload.js").then(upload => upload.coverPicker(alert));
-
-const copy = document.querySelector("[data-copy]");
-if (copy) {
+let timer;
+document.addEventListener("click", async event => {
+  const cancel = event.target.closest(".board-editor a");
+  if (cancel) {
+    event.preventDefault();
+    cancelEditing(cancel.closest(".board-editor"));
+  }
+  const copy = event.target.closest("[data-copy]");
+  if (!copy) return;
   const label = copy.querySelector("span");
-  let timer;
-  copy.hidden = false;
-  copy.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(copy.dataset.copy);
-      label.textContent = "Copied";
-      clearTimeout(timer);
-      timer = setTimeout(() => { label.textContent = "Copy link"; }, 1400);
-    } catch {
-      prompt("Copy this board link", copy.dataset.copy);
-    }
-  });
-}
+  try {
+    await navigator.clipboard.writeText(copy.dataset.copy);
+    label.textContent = "Copied";
+    clearTimeout(timer);
+    timer = setTimeout(() => { label.textContent = "Copy link"; }, 1400);
+  } catch {
+    prompt("Copy this board link", copy.dataset.copy);
+  }
+});
+
+import("/static/inplace.js").then(page => page.start());
 </script>
 """

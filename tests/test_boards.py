@@ -53,6 +53,17 @@ def site(conn, tmp_path):
     return root
 
 
+def swapped(page: str) -> set[str]:
+    """What the small actions of a page replace. Each part is on the page exactly once,
+    in every state it can be drawn in: inplace.js reads it there and in the answer."""
+    named = {part for row in re.findall(r'data-swap="([^"]*)"', page) for part in row.split(", ")}
+    for part in named:
+        held = "id" if part[0] == "#" else "class"
+        values = re.findall(rf'<[^>]*\b{held}="([^"]*)"', page)
+        assert sum(part[1:] in value.split() for value in values) == 1, part
+    return named
+
+
 def account(conn, name):
     row, _ = accounts.join(conn, accounts.mint(conn, None), name, PASS)
     return accounts.by_id(conn, row["id"])
@@ -123,7 +134,7 @@ def test_the_api_refuses_someone_elses_board(conn, site):
     with pytest.raises(HTTPException) as refused:
         run(app_module.pin_card(Ask(sasha, {"board": board["id"], "url": JACKET})))
     assert refused.value.status_code == 404
-    for handler in (app_module.flip_board, app_module.delete_board):
+    for handler in (app_module.publish_board, app_module.delete_board):
         with pytest.raises(HTTPException):
             run(handler(board["id"], Ask(sasha)))
     with pytest.raises(HTTPException):
@@ -135,6 +146,39 @@ def test_the_api_refuses_someone_elses_board(conn, site):
     listed = run(app_module.my_boards(Ask(darina), url=JACKET))
     assert listed == [{"id": board["id"], "name": "Shoes", "public": False,
                        "count": 1, "has": True}]
+
+
+def test_a_board_is_told_which_state_to_take(conn, site):
+    """A second press, or a tab that has not heard of the first one, changes nothing."""
+    darina = account(conn, "Darina")
+    board = boards.create(conn, darina["id"], "Shoes")
+    page = html_of(run(app_module.board_page("Darina", board["id"], Ask(darina))))
+    assert 'name="on" value="1"' in page
+    links = set()
+    for on in ("1", "1", "0", "0"):
+        run(app_module.publish_board(board["id"], Ask(darina, form={"on": on})))
+        row = boards.board_by_id(conn, board["id"])
+        assert row["public"] == int(on)
+        links.add(row["token"])
+    assert len(links) == 1
+    for form in ({}, {"on": ""}, {"on": "2"}):
+        with pytest.raises(HTTPException) as refused:
+            run(app_module.publish_board(board["id"], Ask(darina, form=form)))
+        assert refused.value.status_code == 400
+
+
+@pytest.mark.parametrize("public", [0, 1])
+@pytest.mark.parametrize("cover", ["", "/b/tok/cover?v=ab12"])
+@pytest.mark.parametrize("cards", [[], [portal.Item(url=JACKET, title="Beta Jacket")]])
+@pytest.mark.parametrize("taken", [False, True])
+def test_a_board_changes_in_place(public, cover, cards, taken):
+    row = {"id": 3, "name": "Shoes", "public": public, "token": "tok"}
+    page = boardweb.board_page(row, "Darina", cards, True, "https://x.test/b/tok", taken, cover)
+    assert swapped(page) >= {".board-words", ".board-label", ".board-actions", ".board-cover",
+                             ".cover-remove"}
+    # it leads to another page
+    assert "data-swap" not in page.split('/delete"')[1].split(">")[0]
+    assert "data-swap" not in boardweb.board_page(row, "Darina", cards, False, "", cover=cover)
 
 
 def test_a_new_board_from_the_menu_holds_the_card(conn, site):
@@ -185,7 +229,7 @@ def test_a_public_board_opens_by_its_link_and_stays_safe(conn, site):
     board = boards.create(conn, darina["id"], "Odd things")
     for url in (JACKET, HOSTILE):
         boards.toggle_pin(conn, darina["id"], board["id"], url)
-    run(app_module.flip_board(board["id"], Ask(darina)))
+    run(app_module.publish_board(board["id"], Ask(darina, form={"on": "1"})))
     # publishing mints the token the link carries
     board = boards.board_by_id(conn, board["id"])
 
@@ -217,7 +261,7 @@ def test_a_public_board_opens_by_its_link_and_stays_safe(conn, site):
     assert "<form" not in other and "<details" not in other and "<button" not in other
     assert "already has it" not in other
     # making it private again is how a leaked link is revoked
-    run(app_module.flip_board(board["id"], Ask(darina)))
+    run(app_module.publish_board(board["id"], Ask(darina, form={"on": "0"})))
     assert run(app_module.shared_board(board["token"])).status_code == 404
 
 

@@ -131,6 +131,9 @@ Details in `research/` and `PLAN.md`, the state of the environment in
 - A board resolves its pins through the visible index only, and every board
   change checks the owner in sql → [knowledge/portal/rules.md](knowledge/portal/rules.md)
   R20
+- A small action swaps parts of the page in place, so a handler bound to a node
+  inside `data-swap` dies after the first press: listen on the document →
+  [knowledge/portal/rules.md](knowledge/portal/rules.md) R21
 - `/w/<token>` is one page for the owner and for a guest, and its handlers do
   their own access check because `/w` is past the door →
   [knowledge/wishlists/rules.md](knowledge/wishlists/rules.md) R1

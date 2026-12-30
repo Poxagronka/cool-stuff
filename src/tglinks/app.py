@@ -397,9 +397,13 @@ async def new_board_form(request: Request) -> Response:
 
 
 @app.post("/boards/{board_id}/public")
-async def flip_board(board_id: int, request: Request) -> Response:
+async def publish_board(board_id: int, request: Request) -> Response:
+    """The form says which state it wants, the same as for a wishlist."""
     row = own_board(request, board_id)
-    boards.set_public(app.state.conn, row["owner"], board_id, not row["public"])
+    on = (await fields(request)).get("on", [""])[0]
+    if on not in ("0", "1"):
+        raise HTTPException(status_code=400, detail="Say whether to open or close the board.")
+    boards.set_public(app.state.conn, row["owner"], board_id, on == "1")
     return RedirectResponse(board_href(request, board_id), status_code=303)
 
 

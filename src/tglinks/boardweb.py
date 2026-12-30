@@ -15,6 +15,9 @@ WEB_URL = re.compile(r"^https?://", re.I)
 # a picture a member uploaded is served by the site itself, all others are web urls
 OWN_PICTURE = re.compile(r"/(w/[\w-]+/(img/\d+|cover)|b/[\w-]+/cover)(\?v=\w+)?")
 WIDTH = "1100px"
+# data-swap names the parts of a page that a small action changes, for inplace.js.
+# this is what a new cover changes, on a board and on a wishlist
+COVER = ".board-cover, .cover-remove"
 
 
 def _e(text) -> str:
@@ -81,16 +84,19 @@ def cover_box(pictures: list[str], change: str = "") -> str:
     cells = "".join(f"<i>{_img(src)}</i>" for src in good)
     button = (
         f'<button type="button" class="cover-change" data-cover="{change}" '
-        f'aria-label="Change cover" hidden>{PENCIL}<span>Change cover</span></button>'
+        f'data-swap="{COVER}" data-done="Cover changed." '
+        f'aria-label="Change cover">{PENCIL}<span>Change cover</span></button>'
     ) if change else ""
     many = " board-collage" if len(good) == 4 else ""
     return f'<div class="board-cover{many}">{brand.GLYPH}{cells}{button}</div>'
 
 
-def bare_cover(act: str) -> str:
-    """The way back to the collage. A plain form, so it works without script."""
-    return (f'<form method="post" action="{act}/cover/remove">'
-            '<button class="ghost">Remove cover</button></form>')
+def bare_cover(act: str, cover: str) -> str:
+    """The way back to the collage. The place of the form stays when there is no cover."""
+    form = (f'<form method="post" action="{act}/cover/remove" data-swap="{COVER}" '
+            'data-done="Cover removed."><button class="ghost">Remove cover</button></form>'
+            ) if cover else ""
+    return f'<div class="cover-remove">{form}</div>'
 
 
 def card(item: Item, board_id: int | None = None) -> str:
@@ -103,7 +109,8 @@ def card(item: Item, board_id: int | None = None) -> str:
     remove = ""
     if board_id is not None:
         remove = (
-            f'<form class="pin-remove" method="post" action="/boards/{board_id}/unpin">'
+            f'<form class="pin-remove" method="post" action="/boards/{board_id}/unpin" '
+            'data-swap=".board-cover, .board-by, #board-cards" data-done="Removed from the board.">'
             f'<input type="hidden" name="url" value="{_e(item.url)}">'
             f'<button aria-label="Remove {title} from board" title="Remove from board">'
             f'{CROSS}</button></form>'
@@ -115,10 +122,12 @@ def card(item: Item, board_id: int | None = None) -> str:
     )
 
 
-def _grid(cards: list[str], empty: str, kind: str = "board-grid") -> str:
+def _grid(cards: list[str], empty: str, kind: str = "board-grid", part: str = "") -> str:
+    """`part` is an id that the grid and the words for an empty one share."""
+    name = f' id="{part}"' if part else ""
     if not cards:
-        return f'<p class="board-empty">{_e(empty)}</p>'
-    return f'<div class="{kind}">{"".join(cards)}</div>'
+        return f'<p class="board-empty"{name}>{_e(empty)}</p>'
+    return f'<div class="{kind}"{name}>{"".join(cards)}</div>'
 
 
 def visible(urls: list[str], by_url: dict[str, Item]) -> list[Item]:
@@ -168,15 +177,16 @@ def _editor(back: str, row: sqlite3.Row | None = None, taken: bool = False,
             noun: str = "board") -> str:
     """A native disclosure and a plain cancel link also work without script."""
     if row is None:
-        action, name, submit = f"/{noun}s/new", "", "Create"
+        action, name, submit, swap = f"/{noun}s/new", "", "Create", ""
         trigger = f'<summary class="board-new">+ New {noun}</summary>'
     else:
         action, name, submit = f'/boards/{row["id"]}/rename', row["name"], "Save"
+        swap = ' data-swap=".board-words" data-done="Renamed."'
         trigger = f'<summary aria-label="Rename" title="Rename">{PENCIL}</summary>'
     error = ' aria-invalid="true" aria-describedby="name-error"' if taken else ""
     return (
         f'<details class="board-editor"{" open" if taken else ""}>{trigger}'
-        f'<form method="post" action="{action}">'
+        f'<form method="post" action="{action}"{swap}>'
         f'<input name="name" type="text" maxlength="{boards.NAME_MAX}" value="{_e(name)}" '
         f'placeholder="{noun.capitalize()} name" aria-label="{noun.capitalize()} name" required{error}>'
         f'<button>{submit}</button><a href="{back}">Cancel</a></form></details>'
@@ -206,16 +216,21 @@ def user_page(conn: sqlite3.Connection, by_url: dict[str, Item],
 
 def _actions(row: sqlite3.Row, share: str, custom: str) -> str:
     act = f"/boards/{row['id']}"
-    flip = "Make private" if row["public"] else "Make public"
-    link = _href(share) if row["public"] else ""
+    public = bool(row["public"])
+    flip, done = (("Make private", "Only you can open this board.") if public else
+                  ("Make public", "Anyone with the link can open this board."))
+    link = _href(share) if public else ""
     copy = (
-        f'<button type="button" data-copy="{link}" hidden>{LINK}'
+        f'<button type="button" data-copy="{link}">{LINK}'
         '<span aria-live="polite">Copy link</span></button>'
         f'<noscript><a href="{link}">Share link</a></noscript>'
     ) if link else ""
     return (
         f'<div class="board-actions">{copy}'
-        f'<form method="post" action="{act}/public"><button>{flip}</button></form>{bare_cover(act) if custom else ""}'
+        f'<form method="post" action="{act}/public" data-swap=".board-label, .board-actions" '
+        # the wanted state and not a flip: a double press or a stale tab changes nothing
+        f'data-done="{done}"><input type="hidden" name="on" value="{int(not public)}">'
+        f'<button>{flip}</button></form>{bare_cover(act, custom)}'
         f'<form method="post" action="{act}/delete" data-delete>'
         f'<button aria-label="Delete board" title="Delete board">{TRASH}</button></form></div>'
     )
@@ -241,7 +256,7 @@ def board_page(row: sqlite3.Row, owner: str, items: list[Item], mine: bool,
         + masthead(box, "board", bool(row["public"]), _heading(row["name"], editor) + error,
                    f'<p class="board-by"><b>{_e(owner)}</b> &middot; {_count(len(items))}</p>')
         + actions
-        + _grid(cards, empty)
+        + _grid(cards, empty, part="board-cards")
     )
     return authweb.page(f"cool stuff — {_e(row['name'])}", body, width=WIDTH,
                         script=boardstyle.SCRIPT if mine else "")
