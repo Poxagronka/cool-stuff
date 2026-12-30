@@ -73,7 +73,9 @@ async function cliffs(solid, { n, grit, W, cell }, look, rest) {
   const near = (a, b, c) => {
     // the highest corner counts: a wall may stand with one foot on the seabed
     const y = Math.max(from[a * 4 + 1], from[b * 4 + 1], from[c * 4 + 1]), z = from[a * 4 + 2];
-    if (from[a * 4 + 3] || from[b * 4 + 3] || from[c * 4 + 3] || z < -0.5) return false;
+    if (from[a * 4 + 3] || from[b * 4 + 3] || from[c * 4 + 3]) return false;
+    // behind the arch only the foot: a shelf there is one row too, and a pale patch with straight sides
+    if (z < -0.5 && (z < -0.72 || y > 0.12)) return false;
     // flat ground by the sand stays ground, or its edge would show where the sand begins
     const lies = level(a, b, c), most = lies < 0.6 ? 40 : 2;
     if ([a, b, c].some((v) => sandAt(from[v * 4], from[v * 4 + 2]) > most)) return false;

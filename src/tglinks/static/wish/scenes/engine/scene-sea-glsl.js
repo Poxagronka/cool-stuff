@@ -15,7 +15,7 @@ float foamSky() { return 0.53 * min(1.0, 1.2 * uExposure) + uLift; }
 float pathLight(vec2 p) {
   if (uLight.z == 0.0) return 0.0;
   vec2 q = p - uArch.xy;
-  float x = lightLane(p, uLight.xy);
+  float x = lightLane(p);
   return uLight.z * exp(-1.57 * x * x - 0.42 * q.y * q.y);
 }
 // warp the moving surface in both directions before breaking the reflection
