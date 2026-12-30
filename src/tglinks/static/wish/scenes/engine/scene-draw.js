@@ -66,11 +66,12 @@ export class Painter {
     this.motes = vertexArray(gl, [[0, new Float32Array(motes * 4), 4, { dynamic: true }]]);
   }
 
-  // the programs that come later have a rehearsal of their own, one look a frame
+  // the programs that come later have a rehearsal of their own, one look a frame. the clouds
+  // are there again: a scene that began in a fog has not had their look for clear air
   learn(late) {
     this.late = late;
     this.rehearsal = new Rehearsal(this.gl);
-    for (const made of Object.entries(late)) this.rehearsal.add(made);
+    for (const made of Object.entries({ clouds: this.p.clouds, ...late })) this.rehearsal.add(made);
   }
 
   rehearse() {
