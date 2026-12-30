@@ -179,10 +179,17 @@ def unfinished(conn: sqlite3.Connection) -> list[int]:
     Telegram does not send the message again, so nothing else comes back for
     them. A gift is not here: its wishlist retries it, and its owner may have
     taken it out of the vault. Nor is an entry whose link is gone.
+
+    A page that refused us is asked again once as much time has passed since
+    the last reading as had passed before it, so the waits double by themselves.
     """
     rows = conn.execute(
         "SELECT DISTINCT e.cluster_id FROM entry e JOIN link l ON l.cluster_id = e.cluster_id"
-        " WHERE e.status = 'new' AND l.private = 0 AND l.chat_id <> ? ORDER BY e.cluster_id",
+        " WHERE l.private = 0 AND l.chat_id <> ? AND (e.status = 'new' OR e.status = 'dead'"
+        "  AND (e.http_status IN (403, 429) OR e.http_status >= 500)"
+        "  AND julianday('now') - julianday(e.updated_at)"
+        "   >= julianday(e.updated_at) - julianday(l.first_seen_at))"
+        " ORDER BY e.cluster_id",
         (pipeline.SITE_CHAT,),
     ).fetchall()
     return [r["cluster_id"] for r in rows]
@@ -246,7 +253,7 @@ async def write_notes(
         async with writes:
             row = conn.execute(
                 "SELECT status FROM entry WHERE cluster_id = ?", (cluster_id,)).fetchone()
-            if row is None or row["status"] != "new":
+            if row is None or row["status"] in ("ok", "skipped"):
                 # somebody else got to it while this run waited for the lock
                 continue
             try:

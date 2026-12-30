@@ -17,6 +17,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urljoin
 
 import yaml
 
@@ -171,6 +172,12 @@ def parse(path: Path) -> Item | None:
     keywords = data.get("keywords") or []
     if isinstance(keywords, str):
         keywords = [keywords]
+    image = str(data.get("image") or "")
+    try:
+        # a page is free to name its picture relative to itself
+        image = image and urljoin(str(data["url"]), image)
+    except ValueError:
+        image = ""
     item = Item(
         url=str(data["url"]),
         title=str(data.get("title") or ""),
@@ -180,7 +187,7 @@ def parse(path: Path) -> Item | None:
         tags=[str(t) for t in tags],
         keywords=[str(k) for k in keywords],
         confidence=str(data.get("confidence") or ""),
-        image=str(data.get("image") or ""),
+        image=image,
         shared_by=str(data.get("shared_by") or ""),
         source=str(data.get("source") or "chat"),
         shared_at=str(data.get("shared_at") or ""),

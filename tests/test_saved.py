@@ -315,3 +315,26 @@ def test_a_cluster_finished_while_it_stood_in_line_is_left_alone(conn, tmp_path,
 
     asyncio.run(twice())
     assert no_pipeline == [cluster]
+
+
+@pytest.mark.parametrize("answer, age, waited, again", [
+    (403, 60, 61, True), (503, 60, 61, True), (429, 60, 59, False),
+    # refused for a month: not before another month
+    (403, 43200, 1440, False),
+    # gone is gone, and a dead domain answers nothing at all
+    (404, 60, 600, False), (0, 60, 600, False),
+])
+def test_a_site_that_refused_is_asked_again_ever_more_rarely(
+        conn, tmp_path, no_pipeline, answer, age, waited, again):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    read = now - timedelta(minutes=waited)
+    cluster = saved.pipeline.store_link(conn, {
+        "chat_id": -1001, "msg_id": 1,
+        "sent_at": (read - timedelta(minutes=age)).isoformat(timespec="seconds") + "+00:00",
+    }, "https://a.example/x")
+    conn.execute("UPDATE entry SET status = 'dead', http_status = ?, updated_at = ?",
+                 (answer, read.isoformat(timespec="seconds")))
+    left = saved.unfinished(conn)
+    assert left == ([cluster] if again else [])
+    asyncio.run(saved.write_notes(conn, tmp_path, left, asyncio.Lock()))
+    assert no_pipeline == left
