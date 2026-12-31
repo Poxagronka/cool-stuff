@@ -78,4 +78,8 @@ def test_nothing_is_built_again_on_a_context_that_is_lost(opening):
 
 
 def test_a_canvas_that_was_taken_from_a_hidden_page_may_come_back(opening):
-    assert opening["taken"] == {"given": 0, "drawn": True}
+    assert opening["taken"]["given"] == 0 and opening["taken"]["drawn"]
+
+
+def test_a_worker_builds_the_pipelines_again_for_a_canvas_that_came_back(opening):
+    assert opening["taken"]["asked"] == 2

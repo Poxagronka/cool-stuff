@@ -138,7 +138,12 @@ async function stubborn(name, times, build = refuses => play({ weather: "storm",
  *  it runs a late one first and tells the page after that. then it gives the canvas back */
 async function taken() {
   const timer = globalThis.setTimeout, late = [];
-  let given = 0, drawn = 0;
+  let given = 0, drawn = 0, asked = 0;
+  Object.assign(globalThis, { OffscreenCanvas: class {}, Worker: class {
+    constructor(url) { if (!url.pathname.endsWith("scene-warm.js")) throw new Error("only one worker here"); }
+    postMessage() { asked++; timer(() => this.onmessage({})); }
+    terminate() {}
+  } });
   const tell = (canvas, name) => canvas.heard.forEach(([what, f]) => what === name && f({ preventDefault() {} }));
   globalThis.setTimeout = (f, ms = 0, ...rest) => ms === 5000 ? late.push(f) : timer(f, ms, ...rest);
   await play({ weather: "calm", frames: 60, failed() { given++; }, heard() { drawn++; }, at: { 20(_, move, canvas) {
@@ -153,7 +158,9 @@ async function taken() {
     tell(canvas, "webglcontextrestored");
   } } });
   globalThis.setTimeout = timer;
-  return { given, drawn: drawn > 0 };
+  delete globalThis.OffscreenCanvas;
+  delete globalThis.Worker;
+  return { given, drawn: drawn > 0, asked };
 }
 const lost = refuses => programs(notes({ lost: true, refuses }), { whirl: WHIRL }, () => {}).catch(() => ({ alive: false }));
 

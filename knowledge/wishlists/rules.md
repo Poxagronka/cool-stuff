@@ -130,6 +130,10 @@ the programs of the opening on a context of its own and draws each look once
 frame under reduced motion. A haze in css breathes there meanwhile. It comes after
 half a second, so a second visit never shows it. Without an OffscreenCanvas, after an
 error or after 8 seconds the page builds the programs itself while the grains whirl.
+The worker comes again after a lost context. On a driver that has forgotten the programs
+the first frame took 1.06 s, all pipelines at once, and when the context comes back in
+the background that frame falls on the return of the guest. On a driver that has them the
+scene is back 50 ms later because of the worker (2026-12-31).
 A new pass needs a row in the rehearsal, and `tests/test_wishscene.py` plays the
 opening to find a missing one. What the flight does not need goes through `later()` in
 `scene.js`, also the look that the clouds take when the fog slider reaches 0. Only the
