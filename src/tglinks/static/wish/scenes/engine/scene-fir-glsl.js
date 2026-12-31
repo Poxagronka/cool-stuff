@@ -8,7 +8,8 @@ export const FIR_VS = `${HEAD}${VIEW}${SPRITE}${AIR}${FLY}${SHARDS}
 uniform bool uDepthOnly;
 uniform ivec2 uTwigs;
 uniform vec2 uGrove;
-uniform vec4 uCuts[4]; // tree, seconds since the strike, how split, strength
+uniform vec4 uCuts[4]; // tree, opening, how much is left, heat
+uniform vec4 uEmbers;
 layout(location = 0) in vec4 aTwig;
 layout(location = 1) in vec4 aRoot;
 layout(location = 2) in vec4 aForm;
@@ -26,17 +27,16 @@ void main() {
     vec4 cut = uCuts[i];
     if (float(gl_InstanceID) != cut.x) continue;
     whole = max(whole, step(0.5, cut.z));
-    float open = smoothstep(0.12, 0.73, cut.y) * step(0.5, cut.z);
+    float open = cut.y * step(0.5, cut.z);
     melt = smoothstep(0.0, 0.8, abs(2.0 * cut.z - 1.0));
     float right = aTwig.w < 0.0 ? step(0.00001, aTwig.x) : step(2.0, aTwig.w);
-    float hinge = h * max(0.0, t - 0.38) * open * smoothstep(0.0, 0.42, cut.w);
+    float hinge = h * max(0.0, t - 0.38) * open;
     p.x += mix(-0.021, 0.62, right) * hinge;
     p.y -= 0.34 * right * hinge;
     p.z += 0.13 * right * hinge;
     float scar = smoothstep(0.29, 0.8, t) * (0.36 + 0.77 * max(0.0, 1.0 - length(r) * 13.0 / h));
-    heat = scar * smoothstep(0.0, 0.142, cut.y) * (1.0 - smoothstep(0.25, 5.56, cut.y)) * cut.w;
-    // the split wood keeps an ember that breathes in the wind
-    ember = (1.0 - 0.7 * smoothstep(8.0, 15.0, cut.y)) * (0.6 + 0.2 * sin(2.3 * uTime + 11.0 * t));
+    heat = scar * cut.w;
+    ember = uEmbers[i] * (0.83 + 0.17 * sin(2.3 * uTime + 11.0 * t));
     coal = open * smoothstep(0.26, 0.52, t);
   }
   // the last trees of the forest grow and sink
@@ -90,10 +90,10 @@ void main() {
     // long shreds of dark bark. pale wood shows only along the break, and its edge glows
     vec2 bark = nz(vec3(vWood.x * 13.0, vWood.y * 1.9, vNeedle.z * 3.1)), chip = nz(vec3(vWood.x * 31.0, vWood.y * 5.3, 0.4));
     float shred = smoothstep(0.34, 0.66, 0.6 * bark.r + 0.4 * chip.g);
-    float gap = abs(vWood.x) - 0.016 * (bark.g + chip.r - 0.62);
-    float wood = 1.0 - smoothstep(0.0, 0.004, gap), rim = exp(-pow(gap / 0.0045, 2.0));
+    float gap = abs(vWood.x) - 0.03 * (bark.g + chip.r - 0.58);
+    float wood = 1.0 - smoothstep(0.0, 0.009, gap), rim = exp(-pow(abs(gap) / 0.008, 2.0));
     v *= mix(1.0, 0.28 + 1.15 * shred, vWood.z);
-    v += vWood.z * (0.13 * wood * (0.4 + shred) + 0.75 * rim * vWood.w * smoothstep(0.35, 0.7, chip.g));
+    v += vWood.z * (0.36 * wood * (0.4 + shred) + 0.83 * rim * vWood.w * smoothstep(0.35, 0.7, chip.g));
     heat *= mix(1.0, 0.25 + 1.2 * shred, vWood.z);
   }
   v += heat;

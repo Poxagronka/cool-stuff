@@ -1,6 +1,7 @@
-import { AIR, HEAD, SPRITE } from "./scene-glsl.js";
-import { PIN, SCREEN, TRACES } from "./scene-weather-glsl.js";
+import { HEAD, NOISE } from "./scene-glsl.js";
+import { FLASH, PIN, SCREEN } from "./scene-weather-glsl.js";
 import { LEADER } from "./scene-discharge.js";
+import { TITLE } from "./scene-coast.js";
 
 export const ARC_VS = `${HEAD}${SCREEN}${PIN}
 layout(location = 0) in vec4 aPoint;
@@ -45,159 +46,168 @@ void main() {
   o = vec4(v);
 }`;
 
-export const CHIP_VS = `${HEAD}${SPRITE}${AIR}${TRACES}${SCREEN}${PIN}
+export const CHIP_VS = `${HEAD}${FLASH}${SCREEN}${PIN}
+layout(location = 0) in vec2 aCorner;
+layout(location = 1) in vec4 aPlace;
+layout(location = 2) in vec4 aShape;
+layout(location = 3) in vec4 aLife;
 uniform mat4 uVP;
-uniform vec4 uSmoke;
-flat out vec4 vChip;
-// the wound of a split fir: thin smoke and a few sparks, each grain again and again
-void smoulder() {
-  float id = float(gl_VertexID), age = uSmoke.w;
-  float a = grain(vec2(id, 5.31)), b = grain(vec2(3.9, id)), c = grain(vec2(id, 27.7));
-  bool smoke = b < 0.17;
-  float t = age - 3.7 * c, life = smoke ? 2.9 : 0.62 + 0.5 * a;
-  if (b > 0.29 || t < 0.0) return;
-  t = mod(t, 3.7);
-  if (t >= life) return;
-  float alpha = smoothstep(0.0, 0.16, t / life) * (1.0 - smoothstep(0.4, 1.0, t / life));
-  alpha *= smoothstep(0.3, 2.6, age) * (1.0 - smoothstep(8.0, 14.0, age));
-  vec3 p = uSmoke.xyz + 0.016 * vec3(a - 0.5, 1.4 * c, 0.0);
-  if (smoke) {
-    p.x += (0.021 + 0.055 * uWind.x) * t + 0.011 * t * sin(t * 3.7 + a * 6.0);
-    p.y += t * (0.058 + 0.026 * a);
-  } else p += vec3((a - 0.5) * 0.09 + 0.05 * uWind.x, 0.11 + 0.07 * c, 0.02) * t - vec3(0.0, 0.12 * t * t, 0.0);
-  gl_Position = uVP * vec4(p, 1.0);
-  gl_Position.z -= 0.0018 * gl_Position.w;
-  alpha *= part(gl_VertexID) * room(gl_Position) * (smoke ? 0.15 : 0.8);
-  if (smoke) gl_PointSize = (0.026 + 0.05 * t) * uUnit * 3.6 / gl_Position.w;
-  else sprite(0.62 + 0.5 * c, alpha);
-  vChip = vec4(smoke ? 0.72 : 1.0, min(1.0, alpha), smoke ? 2.0 : 0.0, 0.0);
-}
+uniform float uFocal, uDpr, uCoarse;
+out vec2 vUv, vRoll;
+flat out vec4 vChip, vLight;
+flat out vec3 vLife;
 void main() {
-  int slot = gl_InstanceID;
-  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-  gl_PointSize = 1.0;
-  vChip = vec4(0.0);
-  if (slot == 2) {
-    if (uSmoke.w > 0.0) smoulder();
-    return;
+  float shape = aShape.w, turn = aShape.z, t = aLife.y;
+  vec3 p = aPlace.xyz;
+  float held = shape == 3.0 || shape == 4.0 || shape == 7.0 ? 1.0 : 1.0 - smoothstep(0.0, 0.32, t);
+  if (held > 0.0) p += held * pin(aLife.w, p);
+  vec4 c = uVP * vec4(p, 1.0);
+  if (c.w <= 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float alpha = aPlace.w * room(c);
+  // keep the full shade under the words, with a shorter falloff towards the first fir
+  if (uHero.x >= 760.0) {
+    vec2 uv = 0.5 + 0.5 * c.xy / c.w;
+    float down = ((1.0 - uv.y) * uHero.y + uHero.w) / uHero.z;
+    float page = 1.0 - smoothstep(${TITLE[0]}, ${TITLE[0]} + 0.08, uv.x);
+    alpha *= 1.0 - 0.88 * page * smoothstep(${TITLE[2]}, ${TITLE[3]}, down);
   }
-  vec4 hit = uTrace[slot];
-  float kind = uKinds[slot], age = hit.w;
-  if (kind < 0.0 || age <= 0.0) return;
-  float id = float(gl_VertexID);
-  // a swaying tip must not reseed the particles in flight
-  float seed = kind == 0.0 ? 73.1 * hit.y : dot(hit.xyz, vec3(93.7, 74.4, 17.1));
-  float a = grain(vec2(id, seed + 3.57)), b = grain(vec2(8.7 + seed, id)), c = grain(vec2(id, 19.51));
-  float angle = a * 6.2832;
-  vec2 dir = vec2(cos(angle), sin(angle));
-  vec3 p = hit.xyz + pin(uPins[slot], hit.xyz);
-  float t = age - 0.16 * c, life = 0.69 + b * 0.42;
-  float tone = 1.0, shape = 0.0, size = 0.72 + c, alpha = 1.0;
-  float rise = smoothstep(0.0, 0.114, age);
-  vec3 v = vec3(dir.x, 0.0, dir.y) * (0.068 + 0.32 * b);
-  v.y = 0.11 + 0.53 * c;
-  if (id == 0.0) {
-    // one hot core, cooling continuously into the residual trace
-    shape = 1.0;
-    size = kind == 0.0 ? 0.232 : 0.193;
-    life = kind == 0.0 ? 5.52 : 1.86;
-    t = age;
-    alpha = 0.83 * exp(-2.87 * t) + 0.47 * (1.0 - smoothstep(0.3, life, t));
-  } else if (kind == 0.0) {
-    if (b < 0.19) {
-      // a thread of smoke drifts from the tip as the fir bows
-      t = age - 4.12 * c;
-      life = 1.56;
-      p.x += (0.087 + 0.088 * uWind.x) * t + sin(t * 9.0 + a * 4.0) * 0.018 * t;
-      p.z += 0.016 - 0.034 * t;
-      p.y += t * (0.108 + 0.078 * a);
-      shape = 2.0;
-      alpha = 0.233 * (1.0 - smoothstep(2.0, 5.52, age));
-      size = 0.037 + t * 0.088;
-      tone = 0.75;
-    } else {
-      t = age - 1.79 * a * a * c;
-      p.y -= 0.085 * b;
-      p.x += smoothstep(0.12, 0.73, age) * 0.068 * step(0.55, a);
-      if (c < 0.39) {
-        shape = 3.0;
-        size = 3.51 + a;
-        v.y += 0.31;
-        life += 0.33;
-      }
+  vec2 size = aShape.xy * uFocal / c.w;
+  vec2 d = aCorner * size;
+  mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+  vUv = aCorner;
+  vRoll = spin * aCorner;
+  vLife = aLife.xyz;
+  vLight = vec4(0.0);
+  float flash = electric(p);
+  if (shape == 0.0 || shape == 6.0) {
+    if (shape == 6.0) {
+      // project the velocity as well as the position. even a falling speck can fly towards the eye.
+      vec4 v = uVP * vec4(aShape.yz, aLife.z, 0.0);
+      vec2 trail = (v.xy - c.xy * (v.w / c.w)) * (0.5 * uHero.xy / c.w);
+      float span = length(trail);
+      vec2 axis = span > 0.001 ? trail / span : vec2(0.0, 1.0);
+      spin = mat2(axis.y, -axis.x, axis);
+      size.y = size.x + span;
     }
-  } else if (kind == 1.0) {
-    if (b < 0.68) {
-      // samples of a widening avalanche follow the actual forward slope
-      t = age - 1.31 * a;
-      life = 1.15 + c * 1.98;
-      float run = min(0.46, 0.104 * t * t + 0.047 * t);
-      p.xz += vec2((b - 0.31) * 0.78, 1.0) * run;
-      p.y = land(p.xz).r + 0.024 + 0.037 * c;
-      shape = 2.0;
-      alpha = 0.115;
-      size = 0.038 + 0.17 * run;
-      tone = 0.91;
-    } else {
-      tone = 0.081 + c * 0.28;
-      size += 0.72;
-      v.z = abs(v.z);
-    }
-  } else if (kind == 2.0) {
-    // falling stone and sparks pass through the light in the vault
-    t = age - 1.94 * c * c;
-    v *= 0.39;
-    v.z = 0.079 + a * 0.12;
-    if (c > 0.32) {
-      p.y -= 0.084;
-      v.y = -0.024;
-      v.x *= 0.59;
-    }
-    if (a < 0.21) { tone = 0.104; size *= 1.32; }
-  } else if (kind == 3.0) {
-    p.y = 0.035;
-    p.xz += dir * 0.056;
-    t = age - c * c * 0.68;
-    if (b < 0.38) {
-      t = age - c * 1.36;
-      life = 1.46;
-      p.xz += dir * 0.075 * t + vec2(0.13, -0.043) * t * t * uWind.x;
-      p.y += (0.4 + b * 0.38) * t;
-      alpha = 0.16;
-      shape = 2.0;
-      size = 0.042 + t * 0.125;
-    } else {
-      v.y = 0.67 + 0.68 * c;
-      v.xz *= 0.72;
-      life += 0.59;
-    }
+    // keep the light of a subpixel spark as it dies
+    size *= uCoarse * uDpr;
+    alpha *= min(1.0, size.x + 0.12);
+    d = spin * (aCorner * max(vec2(1.0), size)) / uDpr;
+    if (shape == 0.0) vLife.x = expose(vLife.x * (0.32 + 0.68 * uExposure), flash);
+  } else if (shape == 7.0) {
+    // a seam runs between two places on the same half of the split
+    c += (0.5 + 0.5 * aCorner.y) * (uVP * vec4(aShape.yz, aLife.x, 0.0));
+    d = vec2(aCorner.x * max(4.0 / uDpr, size.x), 0.0);
+  } else if (shape == 3.0) {
+    // shear about the root, so the flame cannot slip off the wood
+    d.y += size.y;
+    d.x += turn * d.y;
   } else {
-    v.xz *= vec2(1.33, 0.76);
-    v.y *= 0.71;
-    tone = 0.081 + 0.82 * c;
-    size += 0.33;
+    // a close beach can fill the frame. keep the drifting haze off the title.
+    float limit = (shape == 2.0 || shape == 4.0 ? 0.23 : 0.14) * uHero.z;
+    d *= min(1.0, limit / max(0.001, max(size.x, size.y)));
+    if (shape == 2.0) d.x += turn * d.y;
+    vec3 front = vec3(uVP[0].w, uVP[1].w, uVP[2].w);
+    vec3 right = vec3(-front.z, 0.0, front.x);
+    right /= max(length(right), 0.001);
+    vec3 up = cross(right, front), bolt = uFlash.xyz - p;
+    bolt /= max(length(bolt), 0.001);
+    vLight = vec4(dot(right, uKey.xyz), dot(up, uKey.xyz), dot(right, bolt), dot(up, bolt));
+    flash += 0.28 * uFlash.w;
   }
-  if (t <= 0.0 || t >= life) return;
-  if (shape == 0.0 || shape == 3.0) {
-    p += v * t + vec3(0.132 * uWind.x, -0.91, -0.04) * t * t;
-    if (p.y < -0.02) return;
-  }
-  gl_Position = uVP * vec4(p, 1.0);
-  gl_Position.z -= 0.0018 * gl_Position.w;
-  alpha *= part(gl_VertexID) * rise * (1.0 - smoothstep(0.36, 1.0, t / life)) * uStrength[slot] * room(gl_Position);
-  if (shape == 1.0 || shape == 2.0) gl_PointSize = size * uUnit * 3.6 / gl_Position.w;
-  else sprite(size, alpha);
-  vChip = vec4(tone, min(1.0, alpha), shape, angle + 7.3 * t);
+  c.xy += d * c.w / uHero.xy;
+  float bias = shape == 3.0 || shape == 7.0 ? 0.005 : shape == 0.0 ? 0.0009 : 0.002;
+  c.z -= bias * c.w;
+  gl_Position = c;
+  vChip = vec4(shape, alpha, flash, max(0.001, aShape.x * 0.056));
 }`;
 
-export const CHIP_FS = `${HEAD}
-flat in vec4 vChip;
+export const CHIP_FS = `${HEAD}${NOISE}${FLASH}
+uniform sampler2D uDepth, uFog;
+uniform mat4 uInv;
+uniform vec4 uHero;
+uniform float uDpr, uVeil;
+in vec2 vUv, vRoll;
+flat in vec4 vChip, vLight;
+flat in vec3 vLife;
 out vec4 o;
+
+// the coarse folds roll with each expanding parcel. their slope lights the
+// smaller curls from either sky, without another probe along each light.
+vec2 smoke(vec2 d, float r) {
+  float lift = vLife.y, seed = vLife.z;
+  vec3 q = vec3(0.25 * vRoll, 0.073 * lift) + seed;
+  vec2 fold = nz(q) - 0.5;
+  vec2 fray = nz(2.81 * q + vec3(0.12 * fold, 0.093 * lift)) - 0.5;
+  vec2 edge = d + 0.39 * fold + 0.17 * fray;
+  float h = 1.0 - dot(edge, edge) + 0.46 * fold.g + 0.31 * fray.r;
+  float body = smoothstep(-0.02, 0.79, h) * (1.0 - smoothstep(0.54, 1.0, r));
+  body *= 0.84 + 0.53 * fold.r + 0.32 * fray.g;
+  vec2 slope = vec2(dFdx(h), dFdy(h)) / max(0.0001, fwidth(d.x));
+  vec2 n = -slope * inversesqrt(2.0 + dot(slope, slope));
+  float lit = clamp(0.5 + 0.76 * dot(n, vLight.xy), 0.0, 1.0);
+  float flash = vChip.z * (0.58 + 0.48 * dot(n, vLight.zw));
+  // soot is dark against the bank. sky catches its folds above the trees.
+  float high = smoothstep(0.22, 0.84, lift + 0.39 * d.y + 0.22 * fold.g);
+  float rim = 1.0 - smoothstep(0.38, 0.88, h);
+  float sky = vChip.x == 5.0 ? 0.66 : mix(0.025, 0.63, high);
+  float v = (sky + 0.21 * fold.r + 0.13 * fray.g) * uExposure;
+  v += (0.041 + 0.22 * high + 0.76 * rim) * lit * uKey.w;
+  float below = vLife.x * (0.12 + 0.61 * rim - 0.11 * d.y);
+  return vec2(expose(max(0.024, v), below + flash), body);
+}
+
+// two streams rise at different speeds. a thin neck tears before the tip goes dark.
+vec2 flame(vec2 d) {
+  float y = d.y * 0.5 + 0.5, t = vLife.y, seed = vLife.z;
+  vec3 q = vec3(0.21 * d.x, 0.33 * y - 0.52 * t, 0.077 * t) + seed;
+  vec2 fold = nz(q) - 0.5, tear = nz(q * 2.71 + vec3(0.16 * fold, 0.21 * t)) - 0.5;
+  float x = abs(d.x + (0.23 + y) * fold.r + 0.49 * y * tear.r);
+  float width = 0.59 - 0.61 * y + (0.13 + 0.61 * y) * (fold.g + 0.62 * tear.g);
+  float edge = width - x;
+  float cover = smoothstep(-0.23, 0.13, edge) * smoothstep(0.0, 0.083, y)
+    * (1.0 - smoothstep(0.63, 1.0, max(y, abs(d.x))));
+  float core = smoothstep(-0.21, 0.29, edge + 0.13 - 0.59 * y);
+  return vec2(0.38 + 0.62 * core, cover);
+}
+
 void main() {
-  vec2 d = gl_PointCoord * 2.0 - 1.0;
-  float r = dot(d, d), a = vChip.y;
-  if (vChip.z == 1.0) a *= min(1.0, exp(-103.0 * r) + 0.51 * exp(-5.3 * r));
-  if (vChip.z == 2.0) a *= exp(-4.7 * r) * (1.0 - smoothstep(0.74, 1.0, r));
-  if (vChip.z == 3.0) a *= 1.0 - smoothstep(0.12, 0.47, abs(dot(d, vec2(cos(vChip.w), sin(vChip.w)))));
-  o = vec4(vec3(vChip.x) * a, a);
+  float shape = vChip.x, a = vChip.y, v = vLife.x;
+  vec2 d = vUv;
+  float r = dot(d, d);
+  if (shape == 0.0 || shape == 6.0) {
+    float side = abs(d.x) + 0.24 * d.y;
+    a *= 1.0 - smoothstep(0.57, 1.0, max(abs(d.y), side));
+    if (shape == 0.0) v *= mix(0.52, 1.18, smoothstep(-0.3, 0.05, d.x + 0.31 * d.y));
+    else a *= 0.34 + 0.66 * smoothstep(-1.0, 0.18, d.y);
+  } else if (shape == 3.0) {
+    vec2 fire = flame(d);
+    v = fire.x;
+    a *= fire.y;
+  } else if (shape == 7.0) {
+    vec2 chip = nz(vec3(d.y * 0.56, vLife.z, 0.38)) - 0.5;
+    float line = abs(d.x + 0.64 * chip.x);
+    float pulse = 0.77 + 0.19 * sin(3.1 * vLife.y + 9.0 * d.y + vLife.z);
+    a *= (1.0 - smoothstep(0.8, 1.0, abs(d.y))) * smoothstep(-0.41, 0.08, chip.y);
+    a *= (1.0 - smoothstep(0.12, 0.42, line)) * pulse + 0.31 * exp(-4.5 * line * line);
+    v = 1.0;
+  } else {
+    vec2 uv = gl_FragCoord.xy / (uHero.xy * uDpr);
+    // the lamp already sees the ground, the waves and the trees. convert a
+    // small difference in device depth to distance at the sprite.
+    float wall = textureLod(uDepth, uv, 0.0).r;
+    float gap = 2.0 * (gl_FragCoord.z - wall) * uInv[2].w / (gl_FragCoord.w * gl_FragCoord.w);
+    a *= smoothstep(0.0, vChip.w, gap);
+    if (shape == 1.0) {
+      a *= min(1.0, exp(-94.0 * r) + 0.64 * exp(-6.0 * r));
+    } else if (shape == 4.0) {
+      float fog = uLayer.x > 0.0 && uVeil > 0.0 ? textureLod(uFog, uv, 0.0).a : 0.0;
+      a *= (0.63 + 0.64 * fog) * exp(-3.2 * r) * (1.0 - smoothstep(0.61, 1.0, r));
+    } else {
+      vec2 layer = smoke(d, r);
+      v = layer.x;
+      a *= layer.y;
+    }
+  }
+  o = vec4(vec3(clamp(v, 0.0, 1.0)), 1.0) * clamp(a, 0.0, 1.0);
 }`;

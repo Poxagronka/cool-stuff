@@ -14,18 +14,28 @@ COASTS = sorted(land.parent for land in SCENES.glob("*/scene-coast.js"))
 
 
 @pytest.fixture(scope="module", params=COASTS, ids=lambda coast: coast.name)
-def opening(request, tmp_path_factory):
-    """one opening of a coast, with the engine beside it, as the site serves them"""
+def scene(request, tmp_path_factory):
+    """a coast with the engine beside it, as the site serves them"""
     if not shutil.which("node"):
         pytest.skip("no node here")
     folder = tmp_path_factory.mktemp("scene")
     shutil.copytree(SCENES / "engine", folder, dirs_exist_ok=True)
     shutil.copytree(request.param, folder, dirs_exist_ok=True)
-    shutil.copy(Path(__file__).parent / "fixtures" / "scene_opening.mjs", folder)
+    for script in ("scene_opening.mjs", "scene_impact.mjs"):
+        shutil.copy(Path(__file__).parent / "fixtures" / script, folder)
     (folder / "package.json").write_text('{"type": "module"}')
-    done = subprocess.run(["node", "scene_opening.mjs"], cwd=folder, capture_output=True, text=True, timeout=120)
+    return folder
+
+
+@pytest.fixture(scope="module")
+def opening(scene):
+    done = subprocess.run(["node", "scene_opening.mjs"], cwd=scene, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
+
+
+def test_strikes_overlap_and_fade_on_their_own_clocks(scene):
+    subprocess.run(["node", "scene_impact.mjs"], cwd=scene, check=True, timeout=30)
 
 
 def test_no_pipeline_is_built_after_the_whirl(opening):

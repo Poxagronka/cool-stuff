@@ -101,10 +101,12 @@ async function helped(kind, who = { owner: true }) {
 async function play({ frames = 260, at = {}, heard: hear, refuses, ...options }) {
   const heard = [], on = { addEventListener: (name, f) => heard.push([name, f]), removeEventListener() {} };
   const built = new Set(), late = new Set(), used = new Set();
-  let next, now = 1000, ready;
+  let next, now = 1000, ready, shaded;
   const canvas = { clientWidth: W, clientHeight: H, refuses, heard, ...on };
   canvas.getContext = () => canvas.gl ??= notes(canvas, (key, warm) => {
     hear?.(key, warm);
+    if (!warm && key.startsWith("over | canvas | ZERO,")) shaded = true;
+    if (!warm && key.startsWith("chip |") && !shaded) throw new Error("the shade behind the title would dim the fire");
     if (!warm) used.add(key);
     if (!warm && !built.has(key)) late.add(key);
     built.add(key);
@@ -122,6 +124,7 @@ async function play({ frames = 260, at = {}, heard: hear, refuses, ...options })
     at[i]?.(ready, (x, y) => heard.forEach(([name, f]) => name === "pointermove" && f({ clientX: x, clientY: y, buttons: 1 })), canvas);
     const frame = next;
     next = null;
+    shaded = false;
     frame?.(now += 1000 / 60);
   }
   await coming;

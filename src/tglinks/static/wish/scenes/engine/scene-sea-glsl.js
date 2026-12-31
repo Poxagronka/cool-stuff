@@ -180,11 +180,12 @@ void main() {
   v += 0.78 * froth * (foamSky() + 0.51 * light) * mix(1.0, 0.6 + 0.45 * max(dot(n, uKey.xyz), 0.0), storm);
   float flash = ray.g * (0.63 + 0.39 * streak + 0.42 * froth);
   float reflection = ray.b * (0.43 + 0.82 * glitter.y) * (1.0 - 0.68 * froth);
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < 3; i++) {
+    if (uKinds[i] < 0.0) break;
     if (uKinds[i] != 3.0) continue;
     vec4 hit = uTrace[i];
     float r = length(p - hit.xz);
-    float pulse = smoothstep(0.0, 0.135, hit.w);
+    float pulse = smoothstep(0.0, 0.135, hit.w) * (1.0 - smoothstep(4.0, 5.5, hit.w));
     float ring = (r - 0.055 - hit.w * 0.25) / (0.011 + 0.016 * hit.w);
     float glow = exp(-31.0 * r * r - 2.0 * hit.w);
     flash += uStrength[i] * pulse * (1.77 * glow + exp(-ring * ring - 1.04 * hit.w) * (0.42 + glitter.y));

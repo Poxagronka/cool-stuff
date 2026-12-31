@@ -1,6 +1,6 @@
-// the storm owns timing, targets and worker. the pass owns just the ribbon
-// buffers and draws after the fog with depth testing on and writes off.
-import { ARC_VERTICES, CHIPS } from "./scene-storm.js";
+// the storm owns timing, targets and worker. draw after the fog with depth writes off.
+import { ARC_VERTICES } from "./scene-storm.js";
+import { Sprites } from "./scene-impact.js";
 import { ARC_VS, ARC_FS, CHIP_VS, CHIP_FS } from "./scene-storm-glsl.js";
 import { FALL_VS, FALL_FS } from "./scene-rain-glsl.js";
 import { crowd, vertexArray } from "./scene-gl.js";
@@ -14,7 +14,7 @@ const FALL = { fall: [FALL_VS, FALL_FS] };
 // needs precipitation immediately and never needs a discharge.
 export function weatherPrograms({ reduced, moods, storm }) {
   const { rain, snow, storm: wet } = moods.weather.value;
-  const charged = !reduced && (moods.weather.to.storm || storm?.events.some(Boolean));
+  const charged = !reduced && (moods.weather.to.storm || storm?.events.length);
   const fall = reduced || charged || rain || snow || wet;
   return {
     initial: { ...(fall && FALL), ...(charged && STORM) },
@@ -40,7 +40,8 @@ export class WeatherPass {
       if (target.kind === FIR) return -(base.fir + target.i / 4 * (triangles + fir.tips) + triangles + 1);
       return target.piece == null ? 0 : base.land + target.piece + 1;
     };
-    return [pin(storm.events[0]?.target), pin(storm.events[1]?.target), pin(storm.target)];
+    for (const e of storm.events) e.pin = pin(e.target);
+    return [0, 0, pin(storm.target)];
   }
 
   fall(painter, f) {
@@ -72,32 +73,49 @@ export class WeatherPass {
       }
       bolt.source = model.source;
     }
-    return bolt.vao;
-  }
-
-  stroke(painter, f, name, count = 1, share = 1) {
-    const { gl, empty } = painter;
-    const u = painter.use(name, f);
-    if (name === "arc") {
-      gl.bindVertexArray(this.ribbon(gl, f.storm.model));
-      gl.drawArrays(gl.TRIANGLES, 0, count * 6);
-    } else {
-      gl.bindVertexArray(empty);
-      gl.drawArraysInstanced(gl.POINTS, 0, crowd(gl, u.uCrowd, count, share), 3);
-    }
   }
 
   lightning(painter, f) {
-    const { gl, p } = painter, { arc, model, kinds, smoke } = f.storm;
+    const { gl, p } = painter, { arc, model } = f.storm;
     if (!model || !p.arc || !p.chip) return;
     if (model.ready && this.bolt?.source !== model.source) this.ribbon(gl, model);
-    if (arc) this.stroke(painter, f, "arc", arc.written);
-    if (kinds[0] >= 0 || kinds[1] >= 0 || smoke[3] >= 0) this.stroke(painter, f, "chip", CHIPS, f.extra);
+    if (arc) {
+      painter.use("arc", f);
+      gl.bindVertexArray(this.bolt.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, arc.written * 6);
+    }
+  }
+
+  aftermath(painter, f) {
+    if (!painter.p.chip) return;
+    const { gl } = painter, { events, wind, targets } = f.storm;
+    const batch = this.batch ??= new Sprites();
+    batch.count = 0;
+    batch.extra = f.extra;
+    for (const e of events) e.draw(batch, wind, targets);
+    if (!batch.count) return;
+    this.chips ??= vertexArray(gl, [
+      [0, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), 2],
+      [1, batch.data, 4, { dynamic: true, divisor: 1, columns: 3 }],
+    ]);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const u = painter.use("chip", f);
+    gl.uniform1f(u.uFocal, 3.6 * (f.cam.scale || f.cam.unit));
+    gl.bindVertexArray(this.chips.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.chips.buffers[1]);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.data, 0, batch.count * 12);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, batch.count);
+    gl.bindVertexArray(null);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(true);
   }
 
   dispose(gl) {
-    if (!this.bolt) return;
-    gl.deleteVertexArray(this.bolt.vao);
-    for (const b of this.bolt.buffers) gl.deleteBuffer(b);
+    for (const a of [this.bolt, this.chips]) if (a) {
+      gl.deleteVertexArray(a.vao);
+      for (const b of a.buffers) gl.deleteBuffer(b);
+    }
   }
 }

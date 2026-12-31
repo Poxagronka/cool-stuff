@@ -1,11 +1,14 @@
-import { CELL, FIR, canStrike, origin, rngOf } from "./scene-coast.js";
+import { CELL, FIR, PEAK, canStrike, origin, rngOf } from "./scene-coast.js";
 import { Targets } from "./scene-targets.js";
+import { Impact } from "./scene-impact.js";
 import { Discharge, LEADER } from "./scene-discharge.js";
 import { pause } from "./scene-gl.js";
 import { windAt } from "./scene-wind.js";
 
 export { ARC_VERTICES } from "./scene-discharge.js";
-export const CHIPS = 384;
+// even on a quick return to storm weather, at most nine tails and three fresh scars.
+// targets alternate, so only two firs can be in flame.
+const GAP = 3.06;
 const ramp = (t) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 
 export class Storm {
@@ -15,18 +18,19 @@ export class Storm {
     this.light = [...CELL, 0];
     this.impact = [0, 0, 0, -1];
     this.motion = [0, 0, 0, 0];
-    this.traces = new Float32Array(8);
-    this.kinds = new Float32Array([-1, -1]);
-    this.strength = new Float32Array(2);
-    this.events = [null, null];
+    this.traces = new Float32Array(12);
+    this.kinds = new Float32Array(3).fill(-1);
+    this.strength = new Float32Array(3);
+    this.fires = new Float32Array(8);
+    this.events = [];
     this.wind = windAt(40);
     this.controls(mood);
     this.lastTravel = this.wind[1];
-    // the split firs stand until the storm is over: tree, seconds, how split, strength
+    // a cooled tree stays split until the storm is over
     this.cuts = new Float32Array(16).fill(-1);
+    this.embers = new Float32Array(4);
     this.stumps = [];
     this.mend = 1;
-    this.smoke = [0, 0, 0, -1]; // the wound of one of them and its age
     this.arc = null;
     if (reduced) return;
     this.targets = new Targets(mesh, land, sea);
@@ -69,7 +73,8 @@ export class Storm {
   uniforms() {
     return {
       uFlash: this.light, uImpact: this.impact, uWind: this.wind, uRain: this.rain,
-      uMotion: this.motion, uTrace: this.traces, uKinds: this.kinds, uCuts: this.cuts, uStrength: this.strength, uSmoke: this.smoke,
+      uMotion: this.motion, uTrace: this.traces, uKinds: this.kinds, uStrength: this.strength,
+      uCuts: this.cuts, uEmbers: this.embers, uFires: this.fires,
     };
   }
 
@@ -162,11 +167,49 @@ export class Storm {
     this.previous = target.kind;
     this.pending = null;
     this.age = 0;
-    this.due = 3.06 + Math.random() * 3.83;
-    this.strength[this.number % 2] = power;
-    this.events[this.number++ % 2] = { target, age: -LEADER };
-    const tree = target.kind === FIR ? target.i / 4 : -1;
-    if (tree >= 0 && !this.stumps.some(s => s.tree === tree)) this.stumps.push({ tree, age: -LEADER, power });
+    this.due = GAP + Math.random() * 3.83;
+    const e = new Impact(target, power, this.seed + "/impact/" + this.number++);
+    this.events.push(e);
+    if (target.kind !== FIR) return;
+    const old = this.stumps.findIndex(s => s.tree === e.tree);
+    e.split = old >= 0;
+    e.open = e.split ? 1 : 0;
+    this.stumps[e.split ? old : this.stumps.length] = e;
+  }
+
+  aftermath(dt, time) {
+    let trace = 0, fire = 0, hot = false;
+    this.kinds.fill(-1);
+    this.fires.fill(0);
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      const e = this.events[i];
+      e.step(dt, time, this.wind, this.rain, this.targets);
+      if (e.age >= e.life) this.events.splice(i, 1);
+      else if (e.kind === FIR) {
+        hot = true;
+        if (e.light > 0) {
+          this.fires.set(e.wound, fire);
+          this.fires[fire + 3] = e.light * e.power;
+          fire += 4;
+        }
+      } else if (e.kind !== PEAK && e.age >= 0 && e.age < e.haze) {
+        this.traces.set(e.hit, 4 * trace);
+        this.traces[4 * trace + 3] = e.age;
+        this.kinds[trace] = e.kind;
+        this.strength[trace++] = e.power;
+      }
+    }
+    // changing weather can cool the wood, but must not take it from under a fire
+    if (this.stumps.length) {
+      this.mend = Math.min(1, Math.max(0, this.mend + (this.requested || hot ? dt : -dt) / 3));
+      if (!this.mend) this.stumps.length = 0;
+    }
+    if (!this.stumps.length) this.mend = 1;
+    this.cuts.fill(-1);
+    this.stumps.forEach((s, i) => {
+      this.cuts.set([s.tree, s.open, this.mend, s.heat], 4 * i);
+      this.embers[i] = s.ember;
+    });
   }
 
   step(dt, squall, cam, count, time, ready) {
@@ -178,33 +221,7 @@ export class Storm {
     const enabled = visible && this.requested;
     this.age += dt;
     if (enabled && !this.waitForCue) this.due = Math.max(0, this.due - dt);
-    for (let i = 0; i < 2; i++) {
-      const e = this.events[i];
-      if (!e) continue;
-      e.age += dt;
-      if (e.age > 5.65) {
-        this.events[i] = null;
-        this.kinds[i] = -1;
-        continue;
-      }
-      const point = this.targets.point(e.target, time, speed);
-      this.traces.set(point, 4 * i);
-      this.traces[4 * i + 3] = e.age;
-      this.kinds[i] = e.age < 0 ? -1 : e.target.kind;
-    }
-    // in another weather they melt into the mist and come out of it whole
-    this.mend = Math.min(1, Math.max(0, this.mend + (this.requested ? dt : -dt) / 3));
-    if (!this.mend) this.stumps.length = 0;
-    this.cuts.fill(-1);
-    this.stumps.forEach((s, i) => this.cuts.set([s.tree, s.age += dt, this.mend, s.power], 4 * i));
-    // one wound smokes at a time, to its end
-    if (this.smoke[3] >= 0 && this.mend) this.smoke[3] += dt;
-    if (this.smoke[3] > 15 || !this.mend) this.smoke[3] = -1;
-    const fresh = this.stumps.at(-1);
-    if (this.smoke[3] < 0 && fresh?.age > 0 && fresh.age < 1) {
-      const { roots, forms } = this.targets.trees, k = 4 * fresh.tree, h = roots[k + 3];
-      this.smoke = [roots[k] + 0.44 * forms[k + 2], roots[k + 1] + 0.44 * h, roots[k + 2] + 0.05 * h, fresh.age];
-    }
+    if (this.events.length || (this.stumps.length && (!this.requested || this.mend < 1))) this.aftermath(dt, time);
     if (this.arc && this.age >= 1.02) {
       this.arc = null;
       this.impact[3] = -1;
@@ -219,7 +236,7 @@ export class Storm {
         const ahead = Math.max(0, this.due) + LEADER;
         if (!this.targets.safe(this.pending.target, cam, count, time + ahead, this.speed(time + ahead), squall + ahead))
           this.pending = null;
-        else if (ready && this.due === 0 && this.age >= 1.1) this.start();
+        else if (ready && this.due === 0 && this.age >= GAP) this.start();
       }
     }
     // one envelope owns all flash energy. a reservation adds wind and
