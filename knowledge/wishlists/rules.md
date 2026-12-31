@@ -150,6 +150,15 @@ probably because it takes the registers of the hungrier one. These two pairs cos
 than 0.1 ms of 8, each (2026-12-31, M3 Pro). The surfaces of the land and of the sea in
 one program cost 0.3 ms and saved a first visit almost nothing, so they stay two. The
 clouds and the fog cost 0.1 ms and saved 0.3 s of reading.
+With the two pairs the first grain comes 0.2 s earlier on the real page (median of 5
+pairs of cold visits at 1440x900 and 5 at 390x800, earlier in 9 of the 10).
+What a visit really reads and builds is in the log of the compiler service, each text
+and each pipeline with its time: `/usr/bin/log show --start "<time>" --predicate
+'process == "MTLCompilerService"'` (a bare `log` is a builtin of zsh). A cold visit of a
+guest has 26 texts and 33 pipelines there before the first grain, a warm one has none.
+Metal sometimes refuses a text that it has read before: twice in the night of
+2026-12-31, once with the pairs and once without them, why is not known. `programs()`
+throws then, and the page keeps its still picture.
 
 **R17.** Every static file has the address `/static/<hash>/`, with one hash over
 all the files (`assets.py`), and the browser keeps it for good. A page takes the
