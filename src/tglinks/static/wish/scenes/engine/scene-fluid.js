@@ -5,7 +5,7 @@ import { FOG } from "./scene-coast.js";
 import { texture, transform, UNITS } from "./scene-gl.js";
 
 const LAG = 0.06;  // seconds that the air needs to feel that the hand has slowed down
-const STEP = 0.01; // seconds, no shorter: a screen of 120 hz gets the same eddies as one of 60
+const STEP = 0.01; // seconds, no shorter: a screen of 120 hz gets the same eddies as one of 60. a phone solves 30
 const CAP = 24;    // radii of the hand a second. the fog is heavy: a faster hand slips through it
 const LOOK = 0.05; // seconds between two looks for the ground: to read an answer back holds up a frame
 const STILL = { uSeen: 0, uNear: [0, 0, 1, 0], uPlot: FOG.plot };
@@ -13,7 +13,7 @@ const MAPS = { flow: "uDraft", press: "uPress", wisp: "uWisp", bed: "uBed", wake
 
 export class Fluid {
   constructor(gl, small) {
-    Object.assign(this, { gl, small, maps: {}, quiet: LIFE, left: 0, close: 0, way: 0, wait: 0, grip: 0, push: [0, 0], shown: STILL });
+    Object.assign(this, { gl, small, maps: {}, frames: {}, quiet: LIFE, left: 0, close: 0, way: 0, wait: 0, grip: 0, push: [0, 0], shown: STILL });
     const [, , w, d] = FOG.plot, wide = small ? 160 : 256, size = [wide, Math.round(wide * d / w)];
     gl.activeTexture(gl.TEXTURE0 + UNITS.uWake);
     for (const key in MAPS) this.maps[key] = Array.from({ length: key === "bed" || key === "wake" ? 1 : 2 }, () => this.target(...size));
@@ -30,19 +30,28 @@ export class Fluid {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    return { tex, fb, w, h };
+    return { tex, fb, w, h, id: this.made = (this.made ?? 0) + 1 };
   }
 
-  /** one pass into the other half of a map */
-  pass(name, into, f, set) {
-    const { gl, paint } = this, map = this.maps[into], to = map[1] ?? map[0], u = paint.use(name, f);
+  /** one framebuffer for two maps at once */
+  both(a, b) {
+    const { gl } = this, fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    [a, b].forEach((m, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, m.tex, 0));
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    return fb;
+  }
+
+  /** one pass into the other half of a map, or of two */
+  pass(name, into, f, set, and) {
+    const { gl, paint } = this, maps = [into, ...and ? [and] : []].map(key => this.maps[key]), [to, two] = maps.map(m => m[1] ?? m[0]), u = paint.use(name, f);
     this.bind();
     gl.uniform4fv(u.uPlot, FOG.plot);
     set?.(u);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, two ? this.frames[`${to.id} ${two.id}`] ??= this.both(to, two) : to.fb);
     gl.viewport(0, 0, to.w, to.h);
     paint.quad();
-    map.reverse();
+    for (const map of maps) map.reverse();
   }
 
   bind() {
@@ -111,7 +120,7 @@ export class Fluid {
     // a page that comes back from the background has a new hand, and so has every new touch
     if (!f.dt || !goal) this.at = null;
     this.left += f.dt;
-    if (this.left < STEP) return this.bind(), this.shown;
+    if (this.left < (this.small ? 0.026 : STEP)) return this.bind(), this.shown;
     const dt = Math.min(this.left, 1 / 30), asleep = this.quiet >= LIFE;
     this.left = 0;
     if (asleep && !goal) return this.bind(), this.shown;
@@ -137,8 +146,9 @@ export class Fluid {
     // what a body sheds goes left and right by turns, once in about five widths of it
     this.way += far / r * 0.62;
     const speed = far / dt, k = speed > 1e-3 ? Math.min(speed, CAP * r) / speed / dt : 0, sway = 0.34 * Math.sin(this.way);
-    // a swing tears a wider strip out of the fog than a slow hand
-    const wide = r * (1 + 0.5 * Math.min(1, Math.max(0, speed / r - 6) / 10));
+    // a swing tears a wider strip out of the fog than a slow hand, and right before the eye a
+    // whole hand would cover the page
+    const wide = r * Math.min(1, (this.at?.far || 1) / 0.75) * (1 + 0.5 * Math.min(1, Math.max(0, speed / r - 6) / 10));
     const drive = [(move[0] - move[1] * sway) * k, (move[1] + move[0] * sway) * k];
     // a hand that has stopped lets go, or the pair that it threw would be held back by it
     this.grip = Math.max(speed > 0.6 * r ? 1 : 0.04, this.grip * Math.exp(-7 * dt));
@@ -149,20 +159,17 @@ export class Fluid {
     // the noise of the fog drifts, and the wake goes with it
     const clock = f.uniforms.uCloud[1], drift = -0.3 - 0.7 * Math.min(2, Math.max(0, (clock - (this.clock ?? clock)) / dt));
     this.clock = clock;
-    const run = (name, into, time = dt) => this.pass(name, into, f, u => {
+    const run = (name, into, and, time = dt) => this.pass(name, into, f, u => {
       gl.uniform4f(u.uPath, ...(path ?? [0, 0, 0, 0]));
       gl.uniform4f(u.uDrive, ...drive, path ? wide : 0, time);
       gl.uniform4f(u.uGrip, this.grip, ...thrown, this.way);
       gl.uniform4f(u.uHeavy, weight, high, 0.0044 * drift, -0.0052 * drift);
-    });
+    }, and);
     run("fluidMove", "flow");
-    run("fluidGap", "press");
-    for (let i = 0; i < 5; i++) run("fluidPress", "press");
-    run("fluidFree", "flow");
-    run("fluidWisp", "wisp");
+    for (let i = 0; i < 2; i++) run("fluidPress", "press");
+    run("fluidFree", "flow", "wisp");
     const shoves = Math.min(SHOVES, Math.ceil(Math.hypot(...drive) * dt / FOG.plot[2] * this.maps.wisp[0].w * 1.5) || 1);
-    for (let i = 0; i < shoves; i++) run("fluidHeap", "wisp", dt / shoves);
-    run("fluidLay", "wake");
+    for (let i = 0; i < shoves; i++) run("fluidHeap", "wisp", "wake", dt / shoves);
     // shorter steps of the march follow the hand. they come and go slowly, so that no tone jumps
     const c = this.centre ??= path?.slice(2) ?? [0, 0], lag = 1 - Math.exp(-3 * dt);
     if (path) this.centre = c.map((v, i) => v + (path[2 + i] - v) * lag);
@@ -187,6 +194,7 @@ export class Fluid {
       gl.deleteTexture(tex);
       gl.deleteFramebuffer(fb);
     }
+    for (const fb of Object.values(this.frames)) gl.deleteFramebuffer(fb);
     gl.deleteBuffer(this.back);
     if (this.asked) gl.deleteSync(this.asked);
   }

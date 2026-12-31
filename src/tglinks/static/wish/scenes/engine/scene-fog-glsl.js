@@ -27,7 +27,9 @@ vec3 unproject(vec2 ndc, float z) {
 }
 
 vec2 valley(vec3 p, float gate, ${slope ? "vec3 rise, float strength" : "float limit, float strength, float graze"}, float stride) {
-  vec4 w = wake(p.xz);
+${FOG.model ? `  // for an eye this low a heap is thinner than a step. a mean over the step does not miss it
+  vec2 part = 0.33 * stride * normalize(p - uEye).xz;
+  vec4 mid = wake(p.xz), w = (wake(p.xz - part) + mid + wake(p.xz + part)) / 3.0;` : `  vec4 w = wake(p.xz);`}
   soft = min(0.09, 1.7 * stride * min(1.0, w.w + 8.0 * abs(w.x)));
   float up = max(w.x, 0.0) + soft;
   bool basin = !outsideBasin(p.xz), inland = basin || w.x > 0.004, shore = strength > 0.0 && p.y < (basin ? 0.174 : spillTop()) + up;
@@ -48,10 +50,10 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
   vec3 pool = floorAt(p.xz, roll, uLayer.y, m);
   if (!basin) pool.y = 0.0;
   // fog that was carried to a place without any stands there on the ground, as far as there is one
-  float brought = smoothstep(0.004, 0.035, w.x);
+  float brought = smoothstep(${FOG.model ? "0.012, 0.04" : "0.004, 0.035"}, w.x);
   if (brought > 0.0) brought *= fade(p.xz);
   pool.x = mix(pool.x, max(m.r, 0.0), brought * (1.0 - smoothstep(0.0, 0.08, pool.y)));
-  pool.y = max(pool.y, ${FOG.dense.toFixed(2)} * brought);
+  pool.y = max(pool.y, ${FOG.dense.toFixed(2)} * brought${FOG.model ? " * clamp(1.0 / distance(uEye.xz, p.xz), 1.0, 2.0)" : ""});
   // where the hand has swept the ground bare, no mean of a step may bring fog back
   float left = max(0.0, pool.x + w.x - max(m.r, 0.0)), swept = w.x < 0.0 ? smoothstep(0.0, 0.035, left) : 1.0;
   if (w.x < 0.0) soft = min(soft, 0.7 * left);
@@ -71,11 +73,15 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
     v *= mix(1.0, 0.29 + 0.94 * exp(-10.2 * x * x), uSky.w);
   }
   // a heap shades its own foot and has a light crest, or it would be grey on the grey of the sand
-  v *= (1.0 + 0.44 * pool.z) * mix(1.0, 0.5 + 1.15 * lit, smoothstep(0.01, 0.05, w.x));
+  float heap = smoothstep(0.01, 0.05, w.x);
+${FOG.model ? `  // on pale sand that is not enough: the side away from the light is dark
+  float face = heap > 0.0 ? clamp(0.5 + 13.0 * (mid.x - wake(p.xz + 0.04 * normalize(uKey.xz + 1e-3)).x), 0.0, 1.0) : 1.0;
+  v *= (1.0 + 0.44 * pool.z) * mix(1.0, mix(1.35, 0.3, smoothstep(0.0, 0.9, h / (w.x + 0.02))) * (0.6 + 0.6 * face), heap);` : `  v *= (1.0 + 0.44 * pool.z) * mix(1.0, 0.5 + 1.15 * lit, heap);`}
   v *= 1.0 - 0.44 * throat * (1.0 - gate);
   float glow = (0.6 + uExposure) * (1.0 - 0.41 * uLayer.y * uExposure);
   v += throat * gate * (0.13 + 0.43 * lit) * glow * (1.0 + 0.38 * pool.z);
-  float dense = 19.5 * uLayer.x * d;
+${FOG.model ? `  v = mix(v, min(v, ${FOG.model.toFixed(2)} * uExposure), heap); // no brighter than the lightest fog at rest
+` : ""}  float dense = 19.5 * uLayer.x * d;
   // preserve the illuminated inlet where the old pool already fills the column
   float total = max(low.x, dense);
   return vec2(total, mix(low.y, v, dense / max(0.00001, total)));
