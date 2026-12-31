@@ -372,3 +372,17 @@ missing, the script takes the answer for the sign-in page and leaves (`swapped()
 `test_boards.py` checks this). A handler for something inside a part listens on the
 document, because the node it would be bound to goes away: on a board that would lose
 the question before a delete. And a form sends the state it wants, never a flip.
+
+**R22.** The pictures of the first screen are not lazy (`at_once()` in `boardweb.py`).
+WebKit decodes a picture beside the main thread only in the first paint of a layer. A
+lazy picture starts to load after that paint, so when it is in view it is decoded on the
+main thread, in the middle of the next one. The shop pictures are 1000 pixels wide in
+a cell of 90, at about 10 ms each on an M3 Pro. So a press of the link back to
+`/u/<name>`, with thirteen covers in the cache, stopped the page for 211 to 284 ms at
+1440x900 and for 118 ms at 390x800 (2026-12-31), and a phone needs longer. From the
+network they come one by one and no stop passes 26 ms, so the first visit does not show
+it. `decoding="async"` does not help a lazy picture (145 to 153 ms with it and 144 to 150
+without): for one that is in view WebKit makes the same choice with it. The numbers are
+measured. The first screen of 1440x900 holds 34 pictures of covers. At 390x800 WebKit
+loads 36 of a lazy page by itself, so 36 at once cost a phone nothing. The rest stays
+lazy, because a page can hold hundreds of pictures at full size.
