@@ -13,7 +13,7 @@ import json
 from . import assets, authweb, boards, boardstyle, wishes
 from .boardweb import (
     COAST, CROSS, LINK, LOCK, OUT, PENCIL, TRASH, WIDTH, _badge, _count, _e, _editor, _frame, _grid,
-    _heading, _href, _src, bare_cover, cover_box, masthead, section_heading, tile,
+    _heading, _href, _src, at_once, bare_cover, cover_box, masthead, section_heading, tile,
 )
 
 TAGS_SHOWN = 3
@@ -258,7 +258,8 @@ def list_page(row, owner_name: str, items: list[dict], mine: bool, share: str,
         + json.dumps(island).replace("<", "\\u003c")
         + f'</script><script type="module" src="{assets.ROOT}/wish/page.js"></script>'
     )
-    return authweb.page(f"{_e(row['name'])} — cool stuff", body, width=WIDTH, script=after,
+    # the cover and the first row of gifts are on the first screen
+    return authweb.page(f"{_e(row['name'])} — cool stuff", at_once(body, 8), width=WIDTH, script=after,
                         head=_head(row, owner_name, items, share, cover, mine))
 
 
