@@ -114,13 +114,13 @@ export const BANKS = `
 `;
 
 export const SPILL = `
-vec2 spill(vec3 p, vec4 m, vec2 gust, vec2 roll, float limit, float strength, float graze) {
+vec2 spill(vec3 p, vec4 m, vec2 gust, vec2 roll, float limit, float strength, float graze, float lift) {
   float flood = uLayer.y, wet = smoothstep(-0.035, 0.034, m.g);
   float shear = min(1.0, uSea.w + 0.38 * uFall.w + 0.48 * uSquall.x);
   float y = m.g > 0.0 ? waterHeight(p.xz) : m.r;
   float crest = wet * smoothstep(0.004, 0.043, y);
   float gap = p.y - y + 0.73 * max(0.0, y) * wet;
-  if (gap > 0.069 + 0.067 * flood || gap < -0.035) return vec2(0.0);
+  if (gap > 0.069 + 0.067 * flood + max(lift, 0.0) + soft || gap < -0.035) return vec2(0.0);
 
   // tongues run downhill. offshore the same wind draws them out flat.
   // only the spatial part turns with the shore or changes with a gust.
@@ -145,13 +145,13 @@ vec2 spill(vec3 p, vec4 m, vec2 gust, vec2 roll, float limit, float strength, fl
   density = mix(density * body, 4.7 + 4.0 * front, flood);
   float thick = mix(0.024 + 0.026 * front, 0.022 + 0.012 * tear, wet);
   thick *= (1.0 - 0.23 * shear) * (1.0 - (0.48 - 0.12 * shear) * shallow);
-  thick = mix(thick, 0.063 + 0.021 * front, flood) + 0.019 * (fold.g - 0.5);
-  float edge = 0.004 + 0.51 * limit + 0.004 * shear;
+  thick = max(0.0, mix(thick, 0.063 + 0.021 * front, flood) + 0.019 * (fold.g - 0.5) + lift);
+  float edge = 0.004 + 0.51 * limit + 0.004 * shear + soft;
   float fill = 1.0 - smoothstep(thick - edge, thick + edge, gap);
   float wash = 1.0 - smoothstep(0.0, 0.080, abs(m.g + 0.009));
   float hold = (1.0 - 0.86 * wash * (1.0 - flood)) * (1.0 - 0.94 * crest);
   float d = density * fill * hold * smoothstep(0.015, 0.18 + 0.16 * flood * (roll.g - 0.5), m.a);
-  d *= 1.0 - smoothstep(0.122, 0.174, p.y);
+  d *= 1.0 - smoothstep(0.122, 0.174, p.y - max(lift, 0.0));
   // the bottom absorbs direct light on pale sand, the upper folds catch it
   float daylight = min(1.0, uLight.x + uLight.y);
   float shade = mix(0.53 - 0.34 * daylight + 0.24 * shear, 0.33 + 0.26 * shear, wet);

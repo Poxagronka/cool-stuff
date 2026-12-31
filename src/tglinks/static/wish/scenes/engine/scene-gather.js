@@ -6,7 +6,7 @@ import { SOURCES } from "./scene-draw.js";
 import { Storm } from "./scene-storm.js";
 import { weatherPrograms } from "./scene-weather.js";
 import { Sea } from "./scene-ocean.js";
-import { SCATTER } from "./scene-scatter.js";
+import { FLUID } from "./scene-fluid-glsl.js";
 import { noiseData, pause, programs } from "./scene-gl.js";
 import { Rehearsal } from "./scene-rehearsal.js";
 import { upload } from "./scene-upload.js";
@@ -213,7 +213,7 @@ export async function raise(scene) {
       await gather.boot(gl, check);
     }
     // the pointer moves the grains only when they lie, so its programs come after the flight
-    scene.deferred = (deferred || scatter) && { ...deferred, ...(scatter && SCATTER) };
+    scene.deferred = (deferred || !reduced) && { ...deferred, ...(!reduced && FLUID) };
     scene.linking = !!deferred;
     const link = programs(gl, sources, check, { each(p) {
       linked[p[0]] = p[1];

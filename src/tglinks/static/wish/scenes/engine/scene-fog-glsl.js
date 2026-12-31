@@ -4,52 +4,58 @@ import { HEAD, AIR } from "./scene-glsl.js";
 import { DRAIN, SPILL } from "./scene-air-glsl.js";
 import { FLY } from "./scene-scatter.js";
 import { SHALLOWS, SHALLOW_SAMPLE, shallowRay } from "./scene-shallows-glsl.js";
-import { FLOOR, SHAPE } from "./scene-coast.js";
+import { FLOOR, FOG, SHAPE } from "./scene-coast.js";
 import { SHADOW } from "./scene-rays-glsl.js";
 import { BEAMS } from "./scene-sky-glsl.js";
+import { WAKE } from "./scene-wake-glsl.js";
 
 // select at assembly time so the higher camera keeps its original shader
 const slope = SHAPE.mistSlope;
 
-export const FOG_FS = `${HEAD}${FLY}${AIR}${FLOOR}${SHADOW}${DRAIN}${slope ? SHALLOWS : SPILL}${BEAMS}
+export const FOG_FS = `${HEAD}${FLY}${AIR}${FLOOR}${SHADOW}${DRAIN}${WAKE}${slope ? SHALLOWS : SPILL}${BEAMS}
 uniform mat4 uInv;
 uniform vec2 uRes;
 uniform vec3 uEye;
 uniform vec2 uSteps; // over the valley, under it
 uniform float uVeil;
-uniform vec4 uPtr;
+uniform float uFoot; // the lowest row that is drawn
 out vec4 o;
 
 vec3 unproject(vec2 ndc, float z) {
   vec4 p = uInv * vec4(ndc, z, 1.0);
   return p.xyz / p.w;
 }
-float push(vec2 p) {
-  vec2 d = p - uPtr.xy;
-  return uPtr.z * exp(-dot(d, d) * 14.0);
-}
 
-vec2 valley(vec3 p, float gate, ${slope ? "vec3 rise, float strength" : "float limit, float strength, float graze"}) {
-  bool inland = !outsideBasin(p.xz), shore = strength > 0.0 && p.y < (inland ? 0.174 : spillTop());
+vec2 valley(vec3 p, float gate, ${slope ? "vec3 rise, float strength" : "float limit, float strength, float graze"}, float stride) {
+  vec4 w = wake(p.xz);
+  soft = min(0.09, 1.7 * stride * min(1.0, w.w + 8.0 * abs(w.x)));
+  float up = max(w.x, 0.0) + soft;
+  bool inland = !outsideBasin(p.xz), shore = strength > 0.0 && p.y < (inland ? 0.174 : spillTop()) + up;
   if (!inland && !shore) return vec2(0.0);
   vec4 m = strength > 0.0 ? drainAt(p.xz) : land(p.xz);
-  inland = inland && (uLayer.y > 0.0 || p.y < poolLimit(m));
-${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, uSea.x + uSquall.x) : m.r + 0.069;
-  shore = shore && m.a > 0.015 && p.y < top + 0.067 * uLayer.y;
-  if (!inland && !shore) return vec2(0.0);
-  float k = push(p.xz);
-  vec2 gust = (uPtr.xy - p.xz) * k * 0.25;
+  inland = inland && (uLayer.y > 0.0 || p.y < poolLimit(m) + up || w.x > 0.004);
+  // the ground holds the fog and the top runs ahead, so a curl lies on the land and is no curtain
+  vec2 gust = -w.yz * (0.35 + 0.65 * clamp((p.y - max(m.r, 0.0)) / 0.10, 0.0, 1.0));
   vec2 drift = p.xz + vec2(0.0044, -0.0052) * mix(uTime, uCloud.y, 0.7) + gust;
+  float rag = w.w > 0.02 ? w.w * torn(vec3(drift.x, p.y - 0.6 * w.x, drift.y), stride) : 0.0;
+${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, uSea.x + uSquall.x) : m.r + 0.069;
+  shore = shore && m.a > 0.015 && p.y < top + 0.067 * uLayer.y + up;
+  if (!inland && !shore) return vec2(0.0);
   vec2 roll = nz(turned(vec3(drift.x * 0.35, uTime * 0.0021, drift.y * 0.48)));
   vec2 low = vec2(0.0);
-  if (shore) low = spill(p, m, gust, roll, limit, strength * (1.0 - 0.76 * k), graze);
+  if (shore) low = spill(p, m, gust, roll, limit, strength, graze, w.x + 0.07 * rag);
   if (!inland) return low;`}
   vec3 pool = floorAt(p.xz, roll, uLayer.y, m);
-  float h = pool.x - p.y;
-  if (pool.y <= 0.0 || h < -0.045) return low;
-  float ripple = nz(turned(vec3(drift.x * 0.65, p.y * 1.16, drift.y * 0.83)) + (roll.g - 0.5) * 0.24).r;
-  h += (ripple - 0.5) * mix(0.047, 0.032, uLayer.y);
-  float d = smoothstep(-0.016, 0.036 + 0.022 * uLayer.y, h) * pool.y * (1.42 + 0.48 * ripple) * (1.0 - 0.48 * k);
+  // fog that was carried to a place without any stands there on the ground, as far as there is one
+  float brought = smoothstep(0.004, 0.035, w.x);
+  if (brought > 0.0) brought *= fade(p.xz);
+  pool.x = mix(pool.x, max(m.r, 0.0), brought * (1.0 - smoothstep(0.0, 0.08, pool.y)));
+  pool.y = max(pool.y, ${FOG.dense.toFixed(2)} * brought);
+  float h = pool.x + w.x - p.y;
+  if (pool.y <= 0.0 || h < -0.045 - soft - 0.09 * w.w) return low;
+  float ripple = nz(turned(vec3(drift.x * 0.65, (p.y - 0.6 * w.x) * 1.16, drift.y * 0.83)) + (roll.g - 0.5) * 0.24).r;
+  h += (ripple - 0.5) * mix(0.047, 0.032, uLayer.y) + 0.17 * rag;
+  float d = smoothstep(-0.016 - soft, 0.036 + 0.022 * uLayer.y + soft, h) * pool.y * (1.42 + 0.48 * ripple);
   if (d <= 0.0) return low;
   vec2 q = p.xz - uArch.xy;
   float throat = inlet(q - vec2(0.0, 0.17 * uLayer.y));
@@ -80,7 +86,6 @@ vec2 bank(vec3 p) {
   float n = nz(turned(q * vec3(0.42, 0.64, 0.35)) + (big.g - 0.5) * 0.117).r;
   float rel = (-0.31 + 0.30 * (big.r - 0.4) - p.y) / 0.3 + (n - 0.5) * 1.6;
   float d = smoothstep(-0.19, 1.08, rel) * smoothstep(0.19, 0.81, n - 0.16 * (1.0 - rim)) * rim;
-  d *= max(0.0, 1.0 - 1.2 * push(p.xz));
   return vec2(2.5 * uLayer.z * d, (0.063 + 0.153 * (1.0 - n)) * uExposure);
 }
 
@@ -111,7 +116,7 @@ void main() {
   vec2 mn = min(lo, hi), mx = max(lo, hi);
   float near = max(max(mn.x, mn.y), 0.0), far = min(min(mx.x, mx.y), wall);
   float j = ${slope ? "0.5" : "mix(grain(gl_FragCoord.xy), 0.5, 0.32 * uLayer.y)"}, T = 1.0, L = 0.0;
-  vec2 top = (HI - uEye.y) / dy, bottom = (LO - uEye.y) / dy;
+  vec2 top = (HI + vec2(0.07 * uNear.w, 0.0) - uEye.y) / dy, bottom = (LO - uEye.y) / dy;
   vec2 start = max(vec2(near), min(top, bottom)), end = min(vec2(far), max(top, bottom));
   // the higher basin cannot start in front of its lip. a ray above the
   // near mist can skip straight to that lip or to the mist, whichever comes first.
@@ -137,13 +142,22 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
     // integrate the last fraction so a changing step count never pops.
     float n = uSteps.x, span = end.x - start.x;
     n -= room * max(0.0, n - ${slope ? "max(3.0, span * max(12.0, 58.0 * abs(dy)))" : "max(4.0, span * max(14.0, 76.0 * abs(dy)))"});
-    float dt = span / n;
+    // shorter steps, begun at another place in every pixel, where the hand has shaped the fog
+    vec2 n0 = (uNear.xy - uNear.z - uEye.xz) / dir, n1 = (uNear.xy + uNear.z - uEye.xz) / dir;
+    vec2 into = min(n0, n1), out_ = max(n0, n1);
+    float a = clamp(max(into.x, into.y), start.x, end.x), b = clamp(min(out_.x, out_.y), a, end.x);
+    float close = uNear.w * min(1.0, (b - a) / 0.3);
+    n += 9.0 * close;
+    float loose = mix(offset, 0.2 + 0.6 * spread(gl_FragCoord.xy), close);
+    vec3 box = vec3(a - start.x, (b - a) * (1.0 + close), 1.0 + close);
+    float dt = (span + box.y - (b - a)) / n;
     for (int i = 0; i < int(ceil(n)); i++) {
       if (T < 0.022) break;
-      float part = min(1.0, n - float(i)), at = float(i) + offset * part;
-      vec3 p = uEye + rd * (start.x + at * dt);
-      vec2 fog = valley(p, gate, ${slope ? "rise * (dt * part), room" : "abs(dy) * dt * part, strength, graze"});
-      float al = 1.0 - exp(-fog.x * dt * part);
+      float from = paced(float(i) * dt, box), len = paced(min(n, float(i + 1)) * dt, box) - from;
+      float at = from + (from + len > box.x && from < b - start.x ? loose : offset) * len;
+      vec3 p = uEye + rd * (start.x + at);
+      vec2 fog = valley(p, gate, ${slope ? "rise * len, room" : "abs(dy) * len, strength, graze"}, len);
+      float al = 1.0 - exp(-fog.x * len);
       mass += T * al;
       moment += T * al * at;
       radiance += T * al * fog.y;
@@ -151,7 +165,7 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
     }
     // one shadow and one strike probe at the optical centre of the sheet
     if (mass > 0.0001) {
-      vec3 probe = uEye + rd * (start.x + dt * moment / mass);
+      vec3 probe = uEye + rd * (start.x + moment / mass);
       vec2 pass = airShadow(probe);
       float hard = min(1.0, uLight.x + uLight.y);
       float exposure = mix(1.0, 0.15 + 0.96 * pass.x, 0.14 + 0.86 * hard);
@@ -176,7 +190,7 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
   // a beam ends as a glow in the vapour it falls into
   L += max(0.0, 1.0 - T - L) * beams(stage(ndc * 0.5 + 0.5)).x;
   o = vec4(vec3(min(L, 1.0 - T)), 1.0 - T) * (0.94 + 0.06 * uLayer.y) * uVeil
-    * smoothstep(uPtr.w, uPtr.w + 0.14 * uRes.y, gl_FragCoord.y);
+    * smoothstep(uFoot, uFoot + 0.14 * uRes.y, gl_FragCoord.y);
 }`;
 
 export const COMPOSITE_FS = `${HEAD}

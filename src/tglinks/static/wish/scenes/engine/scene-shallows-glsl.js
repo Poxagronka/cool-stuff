@@ -18,14 +18,14 @@ vec3 belowLayer(vec3 height, float radius, float edge) {
   return clamp((rampArea(c + r) - rampArea(c - r)) * (0.5 / r), 0.0, 1.0);
 }
 
-vec2 spill(vec3 p, vec4 m, vec2 gust, vec3 rise, float strength) {
+vec2 spill(vec3 p, vec4 m, vec2 gust, vec3 rise, float strength, float lift) {
   float flood = uLayer.y, wet = smoothstep(-0.032, 0.022, m.g);
-  float radius = 0.5 * abs(rise.x + (1.0 - wet) * rise.y);
+  float radius = 0.5 * abs(rise.x + (1.0 - wet) * rise.y) + soft;
   float bound = m.g > 0.0 ? 0.060 + 0.016 * min(1.0, uSea.x + uSquall.x) : m.r + 0.055;
-  if (m.a <= 0.01 || p.y >= bound + 0.064 * flood + radius) return vec2(0.0);
+  if (m.a <= 0.01 || p.y >= bound + 0.064 * flood + radius + max(lift, 0.0)) return vec2(0.0);
   float surface = m.g > 0.0 ? waterHeight(p.xz) : m.r;
   float gap = p.y - surface + wet * max(0.0, surface) * 0.68;
-  if (gap > 0.058 + 0.064 * flood + radius || gap < -0.02 - radius) return vec2(0.0);
+  if (gap > 0.058 + 0.064 * flood + radius + max(lift, 0.0) || gap < -0.02 - radius) return vec2(0.0);
 
   float shear = min(1.0, uSea.w + 0.38 * uFall.w + 0.48 * uSquall.x);
   vec2 q = p.xz - uArch.xy + gust;
@@ -45,7 +45,7 @@ vec2 spill(vec3 p, vec4 m, vec2 gust, vec3 rise, float strength) {
   float tongue = smoothstep(0.357, 0.707, vein + 0.086 * (flow - 0.60) + 0.022 * throat);
   float run = (0.54 + 0.46 * flow) * (0.38 + 0.62 * tongue) * (0.048 + 0.952 * plume);
   float top = (0.004 + 0.014 * tongue + 0.021 * plume + 0.003 * throat) * (1.0 - 0.24 * shear);
-  top = mix(top, 0.054 + 0.036 * fold.r, flood);
+  top = max(0.0, mix(top, 0.054 + 0.036 * fold.r, flood) + lift);
   float edge = 0.003 + 0.14 * top;
   if (gap >= top + radius + edge || gap <= -0.003 - radius - edge) return vec2(0.0);
   vec3 cover = belowLayer(vec3(-0.003, (0.64 - 0.17 * wet) * top, top) - gap, radius, edge);
@@ -57,7 +57,7 @@ vec2 spill(vec3 p, vec4 m, vec2 gust, vec3 rise, float strength) {
   front *= smoothstep(0.01, 0.18 + 0.24 * flood, m.a);
   float crest = 1.0 - 0.91 * wet * smoothstep(0.004, 0.044, surface);
   float depth = (8.9 - 3.3 * wet + 3.1 * pier) * run * (uCold + 0.47 * uFall.w);
-  float d = fill * mix(depth, 3.9 + 3.5 * vein, flood) * front * crest * (1.0 - smoothstep(0.122, 0.174, p.y));
+  float d = fill * mix(depth, 3.9 + 3.5 * vein, flood) * front * crest * (1.0 - smoothstep(0.122, 0.174, p.y - max(lift, 0.0)));
   float shade = 0.27 - 0.17 * min(1.0, uLight.x + uLight.y) * (1.0 - wet);
   float lit = 0.76 + 0.17 * fold.g + 0.036 * throat;
   float lum = mix(mix(lit, shade, shadow), 0.40 + 0.18 * vein + 0.10 * (1.0 - shadow), flood) * uExposure;
@@ -70,12 +70,9 @@ vec2 spill(vec3 p, vec4 m, vec2 gust, vec3 rise, float strength) {
 `;
 
 // avoid sampling the inland roll on intervals that only cross the shallows
-export const SHALLOW_SAMPLE = `  float k = push(p.xz);
-  vec2 gust = (uPtr.xy - p.xz) * k * 0.25;
-  vec2 low = vec2(0.0);
-  if (shore) low = spill(p, m, gust, rise, strength * (1.0 - 0.76 * k));
+export const SHALLOW_SAMPLE = `  vec2 low = vec2(0.0);
+  if (shore) low = spill(p, m, gust, rise, strength, w.x + 0.07 * rag);
   if (!inland) return low;
-  vec2 drift = p.xz + vec2(0.0044, -0.0052) * mix(uTime, uCloud.y, 0.7) + gust;
   vec2 roll = nz(turned(vec3(drift.x * 0.35, uTime * 0.0021, drift.y * 0.48)));`;
 
 // the last component bounds the width covered across a plume on the lower rungs

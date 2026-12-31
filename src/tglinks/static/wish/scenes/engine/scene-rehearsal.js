@@ -3,6 +3,7 @@
 // grains still whirl every program is drawn once in each of its looks, into a single pixel.
 // a pass that draws in another way needs its look here, or it stutters in the middle of the
 // flight. tests/test_wishscene.py plays the opening and finds what is missing.
+import { FLUID } from "./scene-fluid-glsl.js";
 import { texture, UNITS, vertexArray } from "./scene-gl.js";
 
 const OVER = ["ONE", "ONE_MINUS_SRC_ALPHA"], CANVAS = ["canvas", ...OVER];
@@ -16,6 +17,7 @@ const LOOKS = {
   land: [["normal"], CANVAS, ["depth", ...OVER]],
   water: [["normal"], CANVAS],
   fir: [["normal"], CANVAS],
+  ...Object.fromEntries(Object.keys(FLUID).map(name => [name, [["fog"]]])),
   sim: [["state"]],
   fade: [["trail", "ZERO", "SRC_COLOR"]],
   trail: [["trail", "ONE", "ONE"]],
