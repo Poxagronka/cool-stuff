@@ -92,7 +92,7 @@ async function play({ frames = 260, at = {}, heard: hear, refuses, ...options })
   const heard = [], on = { addEventListener: (name, f) => heard.push([name, f]), removeEventListener() {} };
   const built = new Set(), late = new Set(), used = new Set();
   let next, now = 1000, ready;
-  const canvas = { clientWidth: W, clientHeight: H, refuses, ...on };
+  const canvas = { clientWidth: W, clientHeight: H, refuses, heard, ...on };
   canvas.getContext = () => canvas.gl ??= notes(canvas, (key, warm) => {
     hear?.();
     if (!warm) used.add(key);
@@ -109,7 +109,7 @@ async function play({ frames = 260, at = {}, heard: hear, refuses, ...options })
   for (let i = 0; i < frames;) {
     await new Promise(go => setTimeout(go, i % 8 ? 0 : 1));
     if (ready) i++;
-    at[i]?.(ready, (x, y) => heard.forEach(([name, f]) => name === "pointermove" && f({ clientX: x, clientY: y, buttons: 1 })));
+    at[i]?.(ready, (x, y) => heard.forEach(([name, f]) => name === "pointermove" && f({ clientX: x, clientY: y, buttons: 1 })), canvas);
     const frame = next;
     next = null;
     frame?.(now += 1000 / 60);
@@ -134,6 +134,34 @@ async function stubborn(name, times, build = refuses => play({ weather: "storm",
   console.warn = warn;
   return { alive, links, said };
 }
+/** the canvas is taken from a hidden page. webkit holds its timers back, and when the page is seen again
+ *  it runs a late one first and tells the page after that. then it gives the canvas back */
+async function taken() {
+  const timer = globalThis.setTimeout, late = [];
+  let given = 0, drawn = 0, asked = 0;
+  Object.assign(globalThis, { OffscreenCanvas: class {}, Worker: class {
+    constructor(url) { if (!url.pathname.endsWith("scene-warm.js")) throw new Error("only one worker here"); }
+    postMessage() { asked++; timer(() => this.onmessage({})); }
+    terminate() {}
+  } });
+  const tell = (canvas, name) => canvas.heard.forEach(([what, f]) => what === name && f({ preventDefault() {} }));
+  globalThis.setTimeout = (f, ms = 0, ...rest) => ms === 5000 ? late.push(f) : timer(f, ms, ...rest);
+  await play({ weather: "calm", frames: 60, failed() { given++; }, heard() { drawn++; }, at: { 20(_, move, canvas) {
+    document.hidden = canvas.lost = true;
+    tell(canvas, "visibilitychange");
+    tell(canvas, "webglcontextlost");
+    document.hidden = false;
+    late.splice(0).forEach(f => f());
+    tell(canvas, "visibilitychange");
+    canvas.lost = false;
+    drawn = 0;
+    tell(canvas, "webglcontextrestored");
+  } } });
+  globalThis.setTimeout = timer;
+  delete globalThis.OffscreenCanvas;
+  delete globalThis.Worker;
+  return { given, drawn: drawn > 0, asked };
+}
 const lost = refuses => programs(notes({ lost: true, refuses }), { whirl: WHIRL }, () => {}).catch(() => ({ alive: false }));
 
 // after the landing the pointer goes through the land. then the owner pulls the fog slider to 0
@@ -150,5 +178,5 @@ console.log(JSON.stringify({ slow, played: {
 }, refused: {
   whirl: await stubborn("whirl", 1), light: await stubborn("light", 1), twice: await stubborn("light", 2),
   lost: await stubborn("whirl", 1, lost),
-} }));
+}, taken: await taken() }));
 process.exit(0);

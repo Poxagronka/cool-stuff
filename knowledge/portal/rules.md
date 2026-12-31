@@ -385,4 +385,6 @@ it. `decoding="async"` does not help a lazy picture (145 to 153 ms with it and 1
 without): for one that is in view WebKit makes the same choice with it. The numbers are
 measured. The first screen of 1440x900 holds 34 pictures of covers. At 390x800 WebKit
 loads 36 of a lazy page by itself, so 36 at once cost a phone nothing. The rest stays
-lazy, because a page can hold hundreds of pictures at full size.
+lazy, because a page can hold hundreds of pictures at full size. The price: the `load`
+event now waits for the 36, more than 4.6 s at 12 Mbit/s, and WebKit sends no `pagehide`
+from a page that is left before its `load`. So nothing on `/u/` may hang on these two.
