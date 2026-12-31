@@ -46,7 +46,8 @@ vec2 spill(vec3 p, vec4 m, vec2 gust, vec3 rise, float strength, float lift) {
   float run = (0.54 + 0.46 * flow) * (0.38 + 0.62 * tongue) * (0.048 + 0.952 * plume);
   float top = (0.004 + 0.014 * tongue + 0.021 * plume + 0.003 * throat) * (1.0 - 0.24 * shear);
   top = max(0.0, mix(top, 0.054 + 0.036 * fold.r, flood) + lift);
-  if (lift < 0.0) radius -= max(0.0, soft - 0.7 * top);
+  float sunk = smoothstep(0.0, 0.01, -lift);
+  radius -= max(0.0, soft - 0.7 * top) * sunk;
   float edge = 0.003 + 0.14 * top;
   if (gap >= top + radius + edge || gap <= -0.003 - radius - edge) return vec2(0.0);
   vec3 cover = belowLayer(vec3(-0.003, (0.64 - 0.17 * wet) * top, top) - gap, radius, edge);
@@ -58,7 +59,7 @@ vec2 spill(vec3 p, vec4 m, vec2 gust, vec3 rise, float strength, float lift) {
   front *= smoothstep(0.01, 0.18 + 0.24 * flood, m.a);
   float crest = 1.0 - 0.91 * wet * smoothstep(0.004, 0.044, surface);
   float depth = (8.9 - 3.3 * wet + 3.1 * pier) * run * (uCold + 0.47 * uFall.w);
-  float d = fill * (lift < 0.0 ? smoothstep(0.0, 0.008, top) : 1.0) * mix(depth, 3.9 + 3.5 * vein, flood) * front * crest * (1.0 - smoothstep(0.122, 0.174, p.y - max(lift, 0.0)));
+  float d = fill * mix(1.0, smoothstep(0.0, 0.008, top), sunk) * mix(depth, 3.9 + 3.5 * vein, flood) * front * crest * (1.0 - smoothstep(0.122, 0.174, p.y - max(lift, 0.0)));
   float shade = 0.27 - 0.17 * min(1.0, uLight.x + uLight.y) * (1.0 - wet);
   float lit = 0.76 + 0.17 * fold.g + 0.036 * throat;
   float lum = mix(mix(lit, shade, shadow), 0.40 + 0.18 * vein + 0.10 * (1.0 - shadow), flood) * uExposure;

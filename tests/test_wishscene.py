@@ -98,3 +98,17 @@ def test_the_pieces_land_when_the_choice_changes_in_their_flight(opening):
     # they need seconds to come home under a hand that never stops, and then nothing flies
     assert before[0] < 230 and 300 < before[-1] < 1100
     assert after
+
+
+def test_the_first_flight_does_not_touch_the_map_of_the_air(opening):
+    # a new texture is bound where it is made, and the clouds of that frame would read it
+    assert opening["hand"]["all"]["flew"] and opening["hand"]["all"]["airs"] == 1
+
+
+def test_a_new_finger_knows_nothing_of_the_last_one(opening):
+    # with the old distance a finger that rests would be carried over the land by the new one
+    assert opening["resting"] == {"stroked": True, "dropped": 1, "pushed": False}
+
+
+def test_the_ground_of_the_fog_is_whole_again_after_a_flight_nobody_watched(opening):
+    assert opening["holed"] == [1, 0]

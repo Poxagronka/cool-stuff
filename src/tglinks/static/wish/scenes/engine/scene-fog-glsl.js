@@ -54,9 +54,10 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
   if (brought > 0.0) brought *= fade(p.xz);
   pool.x = mix(pool.x, max(m.r, 0.0), brought * (1.0 - smoothstep(0.0, 0.08, pool.y)));
   pool.y = max(pool.y, ${FOG.dense.toFixed(2)} * brought${FOG.model ? " * clamp(1.0 / distance(uEye.xz, p.xz), 1.0, 2.0)" : ""});
-  // where the hand has swept the ground bare, no mean of a step may bring fog back
-  float left = max(0.0, pool.x + w.x - max(m.r, 0.0)), swept = w.x < 0.0 ? smoothstep(0.0, 0.035, left) : 1.0;
-  if (w.x < 0.0) soft = min(soft, 0.7 * left);
+  // where the hand has swept the ground bare, no mean of a step may bring fog back. it comes
+  // in with the depth of the sweep, or a thin edge far from the hand would flicker
+  float left = max(0.0, pool.x + w.x - max(m.r, 0.0)), sunk = smoothstep(0.0, 0.01, -w.x), swept = mix(1.0, smoothstep(0.0, 0.035, left), sunk);
+  soft = mix(soft, min(soft, 0.7 * left), sunk);
   float h = pool.x + w.x - p.y;
   if (pool.y <= 0.0 || h < -0.045 - soft - 0.09 * w.w) return low;
   float ripple = nz(turned(vec3(drift.x * 0.65, (p.y - 0.6 * w.x) * 1.16, drift.y * 0.83)) + (roll.g - 0.5) * 0.24).r;

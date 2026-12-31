@@ -326,6 +326,7 @@ console.log(JSON.stringify({
   moving: await play(wild, { ready: [auto] }),
   hand: await play(wild, { ready: [look("cove", { auto: true, hand: "fog" })] }),
   still: await play(cove, { ready: [look("cove", { hand: "fog" })] }),
+  turning: await play(wild, { ready: [cove, look("cove", { hand: "fog" })] }),
   carried: await play(look("cove", { auto: true, hand: "fog" }), { ready: [look("headland", { hand: "fog" })] }),
   meanwhile: await play(wild, { "building cove": [look("cove", { auto: true, hand: "fog" })] }),
   fails: await play(cove, { ready: [head], "building headland": [cove] }, { fails: true }),
@@ -392,7 +393,10 @@ def test_one_scene_lives_at_a_time_and_the_last_coast_wins(tmp_path):
     assert after["fails"][-1] == "build cove day"
     # the choice of the hand reaches a living scene at once, and a dynamic one hears nothing else
     assert out["hand"]["log"][-2:] == ["ready", 'set cove {"hand":"fog"}']
-    assert out["still"]["log"][-2:] == ["ready", "set cove day calm fog"]
+    assert out["still"]["log"][-2:] == ["ready", 'set cove {"hand":"fog"}']
+    # and it does not cut short the way from the running day to the light of custom
+    assert out["turning"]["log"][-3:] == [
+        "ready", "set cove day calm in 4", 'set cove {"hand":"fog"}']
     assert out["carried"]["held"] == ["fog", "fog"]
     assert out["meanwhile"]["log"][-2].endswith(" fog")
 

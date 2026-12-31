@@ -34,10 +34,12 @@ export function createStage({ load, build, settle, done, awake, cycle, patience 
   async function set(look) {
     // another coast is no reason to hurry a dynamic change that is on its way
     const same = look.auto && wanted?.auto, turned = look.auto !== wanted?.auto;
-    const other = look.hand !== wanted?.hand;
+    // and another hand is no change of the air at all
+    const hand = look.hand !== wanted?.hand;
+    const only = hand && ["auto", "light", "weather", "fog"].every(key => look[key] === wanted?.[key]);
     wanted = look;
-    if (!same) scene?.set({ ...airOf(look), ...(turned && { seconds: SWITCH }) });
-    else if (other) scene?.set({ hand: look.hand });
+    if (!same && !only) scene?.set({ ...airOf(look), ...(turned && { seconds: SWITCH }) });
+    else if (hand) scene?.set({ hand: look.hand });
     clock();
     if (making && coast !== wanted.coast) leaving ??= leave(making);
     if (busy) return;

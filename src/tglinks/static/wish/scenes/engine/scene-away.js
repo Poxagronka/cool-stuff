@@ -1,7 +1,7 @@
 // where the coast has flown apart. a small map of the ground runs the law of a grain
 // (SIM_FS) once for a place, in lengths and not in vectors. so what does not fly itself,
 // the shadows and the baked light, goes with the pieces and is back when they sit.
-import { QUAD_VS, texture } from "./scene-gl.js";
+import { QUAD_VS, texture, UNITS } from "./scene-gl.js";
 
 const AREA = [-2.2, -1.6, 4.6, 3.2]; // x, z, width and depth
 const W = 192, H = 134;
@@ -45,6 +45,8 @@ export class Away {
   constructor(gl) {
     this.gl = gl;
     this.now = 0;
+    // the frame has its maps bound already, and a new one would take the place of theirs
+    gl.activeTexture(gl.TEXTURE0 + UNITS.uAway);
     this.maps = [0, 1].map(() => {
       const tex = texture(gl, gl.TEXTURE_2D), fb = gl.createFramebuffer();
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, W, H, 0, gl.RGBA, gl.HALF_FLOAT, null);

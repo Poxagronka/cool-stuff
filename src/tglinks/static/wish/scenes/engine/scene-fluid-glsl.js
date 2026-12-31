@@ -120,7 +120,7 @@ void main() {${NEAR("uDraft")}
   // no hand is a disc: a round one leaves a round hole in the heart of its eddy
   vec2 side = p - uPath.zw;
   float round = atan(side.y, side.x), rough = 1.0 + 0.13 * sin(3.0 * round + 1.7 * uGrip.w) + 0.09 * sin(5.0 * round - 2.3 * uGrip.w);
-  float body = 1.0 - smoothstep(-1.5, 1.5, (away(p) - rough) * uDrive.z / cell.x);
+  float body = uDrive.z > 0.0 ? 1.0 - smoothstep(-1.5, 1.5, (away(p) - rough) * uDrive.z / cell.x) : 0.0;
   v += (uDrive.xy * ${TAKEN} - uHeavy.zw - v) * body * (1.0 - exp(-34.0 * uGrip.x * dt));
   vec2 edge = smoothstep(vec2(0.0), vec2(0.05), min(vUv, 1.0 - vUv));
   o = vec4(clamp(v, -5.0, 5.0) * edge.x * edge.y * (1.0 - bed.a), 0.0, old.w);

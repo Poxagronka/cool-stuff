@@ -13,7 +13,7 @@ const MAPS = { flow: "uDraft", press: "uPress", wisp: "uWisp", bed: "uBed", wake
 
 export class Fluid {
   constructor(gl, small) {
-    Object.assign(this, { gl, small, maps: {}, frames: {}, quiet: LIFE, left: 0, close: 0, way: 0, wait: 0, grip: 0, push: [0, 0], shown: STILL });
+    Object.assign(this, { gl, small, maps: {}, frames: {}, quiet: LIFE, left: 0, found: 0, lost: 0, close: 0, way: 0, wait: 0, grip: 0, push: [0, 0], shown: STILL });
     const [, , w, d] = FOG.plot, wide = small ? 160 : 256, size = [wide, Math.round(wide * d / w)];
     gl.activeTexture(gl.TEXTURE0 + UNITS.uWake);
     for (const key in MAPS) this.maps[key] = Array.from({ length: key === "bed" || key === "wake" ? 1 : 2 }, () => this.target(...size));
@@ -95,14 +95,21 @@ export class Fluid {
     this.asked = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
 
+  /** the hand is gone. the next one may stand anywhere, so nothing of this one is kept */
+  forget() {
+    if (this.asked) this.gl.deleteSync(this.asked);
+    this.at = this.asked = this.near = null;
+    this.found = this.wait = this.lost = 0;
+  }
+
   /** where the hand was and where it is, both seen by the camera of this frame: its lean is no wind */
   hand(f, goal, dt) {
     const last = this.at, ease = 1 - Math.exp(-24 * dt), { radius: r } = FOG;
-    if (!goal) return void (this.at = null, this.wait = 0);
+    if (!goal) return;
     const at = this.at = last ? { ...last, x: last.x + (goal[0] - last.x) * ease, y: last.y + (goal[1] - last.y) * ease } : { x: goal[0], y: goal[1] };
     this.pick(f, at, dt);
     // a fir or a small rock in front hides the hand for a moment, and it goes on behind it
-    this.lost = this.found ? 0 : (this.lost ?? 0) + dt;
+    this.lost = this.found ? 0 : this.lost + dt;
     const found = this.found || (this.lost < 0.25 ? at.far : 0);
     if (!found) return void (at.far = 0);
     // from a rock to the fog behind it the hand is lifted and set down again
@@ -118,7 +125,7 @@ export class Fluid {
     const { gl } = this, { radius: r } = FOG;
     this.paint = paint;
     // a page that comes back from the background has a new hand, and so has every new touch
-    if (!f.dt || !goal) this.at = null;
+    if (!f.dt || !goal) this.forget();
     this.left += f.dt;
     if (this.left < (this.small ? 0.026 : STEP)) return this.bind(), this.shown;
     const dt = Math.min(this.left, 1 / 30), asleep = this.quiet >= LIFE;
@@ -127,8 +134,10 @@ export class Fluid {
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     const layer = f.mood.uLayer.slice(0, 2).join();
-    if (layer !== this.layer || f.uniforms.uFlown) this.pass("fluidBed", "bed", f);
+    // land that was away when it was drawn is drawn once more when it is back
+    if (layer !== this.layer || f.uniforms.uFlown || this.holed) this.pass("fluidBed", "bed", f);
     this.layer = layer;
+    this.holed = f.uniforms.uFlown > 0;
     const path = this.hand(f, goal, dt), move = path ? [path[2] - path[0], path[3] - path[1]] : [0, 0], far = Math.hypot(...move);
     if (far > 0.007 * r) {
       if (asleep) this.clear();
