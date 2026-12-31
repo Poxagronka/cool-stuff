@@ -48,7 +48,7 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
   vec3 pool = floorAt(p.xz, roll, uLayer.y, m);
   // fog that was carried to a place without any stands there on the ground, as far as there is one
   float brought = smoothstep(0.004, 0.035, w.x);
-  if (brought > 0.0) brought *= fade(p.xz);
+  if (brought > 0.0) brought *= fade(p.xz) * (1.0 - smoothstep(BASIN_LIP - 0.3, BASIN_LIP, p.z));
   pool.x = mix(pool.x, max(m.r, 0.0), brought * (1.0 - smoothstep(0.0, 0.08, pool.y)));
   pool.y = max(pool.y, ${FOG.dense.toFixed(2)} * brought);
   float h = pool.x + w.x - p.y;
@@ -60,7 +60,7 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
   vec2 q = p.xz - uArch.xy;
   float throat = inlet(q - vec2(0.0, 0.17 * uLayer.y));
   d *= 1.0 - 0.64 * (1.0 - uLayer.y) * gate * throat;
-  float lit = 1.0 - smoothstep(-0.009, 0.094 + 0.046 * uLayer.y, h - 0.041 * uKey.y);
+  float lit = 1.0 - smoothstep(-0.009 - soft, 0.094 + 0.046 * uLayer.y + soft, h - 0.041 * uKey.y);
   float v = (0.19 + 0.31 * lit + 0.143 * roll.g) * uExposure;
   if (uSky.w > 0.0) {
     float x = moonLane(p.xz);

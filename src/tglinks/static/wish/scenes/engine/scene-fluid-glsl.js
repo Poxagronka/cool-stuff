@@ -177,7 +177,9 @@ float over(ivec2 a, ivec2 b, float s, float cell) {
   b = clamp(b, ivec2(0), most);
   vec4 A = texelFetch(uBed, a, 0), B = texelFetch(uBed, b, 0);
   float qa = texelFetch(uWisp, a, 0).x, qb = texelFetch(uWisp, b, 0).x, c = clamp(s, -0.4, 0.4);
-  float creep = min(0.2, 0.011 * max(0.004, 0.5 * (A.g + qa + B.g + qb)) * uDrive.w / (cell * cell));
+  float creep = min(0.2, 0.011 * max(0.004, 0.5 * (A.g + qa + B.g + qb)) * uDrive.w / (cell * cell)
+    // fog does not stand as a wall: what is steeper than one to one slumps at once
+    + 0.16 * smoothstep(0.7, 1.6, abs(qa - qb) / cell));
   return (c * max(0.0, c > 0.0 ? A.g + qa : B.g + qb) + creep * (qa - qb)) * (1.0 - A.a) * (1.0 - B.a);
 }
 void main() {
@@ -201,7 +203,7 @@ void main() {
   float bare = max(bed.a, smoothstep(0.03, 0.1, bed.r) * (1.0 - smoothstep(0.01, 0.1, bed.b)));
   lift = mix(lift, min(lift, 0.0), bare);
   // the stone of the arch is the lid of what goes under it
-  if (vault(vec3(p.x, bed.r + bed.g + lift, p.y)) < 0.0) lift = min(lift, 0.0);
+  lift = mix(min(lift, 0.0), lift, smoothstep(0.0, 0.05, vault(vec3(p.x, bed.r + bed.g + lift, p.y))));
   vec2 edge = smoothstep(vec2(0.0), vec2(0.12), min(vUv, 1.0 - vUv));
   o = vec4(lift, q.yz * (1.0 - bare), max(q.w * (1.0 - bare), 0.8 * smoothstep(0.01, 0.07, lift))) * edge.x * edge.y;
 }`;

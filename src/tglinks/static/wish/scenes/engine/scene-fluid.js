@@ -6,7 +6,7 @@ import { texture, transform, UNITS } from "./scene-gl.js";
 
 const LAG = 0.06;  // seconds that the air needs to feel that the hand has slowed down
 const STEP = 0.01; // seconds, no shorter: a screen of 120 hz gets the same eddies as one of 60
-const CAP = 7.5;   // radii of the hand a second. the fog is heavy: a faster hand slips through it
+const CAP = 13;    // radii of the hand a second. the fog is heavy: a faster hand slips through it
 const STILL = { uSeen: 0, uNear: [0, 0, 1, 0], uPlot: FOG.plot };
 const MAPS = { flow: "uDraft", press: "uPress", wisp: "uWisp", bed: "uBed", wake: "uWake" };
 
