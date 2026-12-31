@@ -120,14 +120,17 @@ export function crowd(gl, at, count, share) {
 export function vertexArray(gl, rows) {
   const vao = gl.createVertexArray(), buffers = [];
   gl.bindVertexArray(vao);
-  for (const [loc, data, size, { dynamic = false, divisor = 0 } = {}] of rows) {
+  for (const [loc, data, size, { dynamic = false, divisor = 0, columns = 1 } = {}] of rows) {
     const b = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.bufferData(gl.ARRAY_BUFFER, data, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(loc);
-    const bytes = data instanceof Uint8Array;
-    gl.vertexAttribPointer(loc, size, bytes ? gl.UNSIGNED_BYTE : gl.FLOAT, bytes, 0, 0);
-    if (divisor) gl.vertexAttribDivisor(loc, divisor);
+    // keep the moving parts of an instance together for a single upload
+    const bytes = data instanceof Uint8Array, width = size * data.BYTES_PER_ELEMENT;
+    for (let i = 0; i < columns; i++) {
+      gl.enableVertexAttribArray(loc + i);
+      gl.vertexAttribPointer(loc + i, size, bytes ? gl.UNSIGNED_BYTE : gl.FLOAT, bytes, columns > 1 ? columns * width : 0, i * width);
+      if (divisor) gl.vertexAttribDivisor(loc + i, divisor);
+    }
     buffers.push(b);
   }
   gl.bindVertexArray(null);

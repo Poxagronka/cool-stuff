@@ -1,4 +1,4 @@
-import { exposure, strikeSites, FIR, PEAK, ARCH, SEA, SAND } from "./scene-coast.js";
+import { exposure, sampler, strikeSites, FIR, PEAK, ARCH, SEA, SAND } from "./scene-coast.js";
 import { firTip } from "./scene-wind.js";
 
 const bin = (x) => Math.floor(x * 16);
@@ -107,6 +107,27 @@ export class Targets extends Sight {
     this.trees = mesh.trees;
     this.lists = mesh.survey.lists;
     this.exposed = exposure(land, sea);
+    this.ground = sampler(land);
+  }
+
+  // even a small rock missing from the height map can bury a whole splinter
+  floor(x, z) {
+    const v = this.pos, row = this.cells.get(key(bin(x), bin(z)))?.triangles;
+    if (!row) return this.ground(x, z, 0);
+    let y = -Infinity;
+    for (let i = 0; i < row.length; i += 3) {
+      const a = row[i], b = row[i + 1], c = row[i + 2];
+      // a bin on a beach holds thousands of small faces
+      if (x < Math.min(v[a], v[b], v[c]) || x > Math.max(v[a], v[b], v[c])) continue;
+      if (z < Math.min(v[a + 2], v[b + 2], v[c + 2]) || z > Math.max(v[a + 2], v[b + 2], v[c + 2])) continue;
+      const dx = x - v[a], dz = z - v[a + 2];
+      const bx = v[b] - v[a], bz = v[b + 2] - v[a + 2], cx = v[c] - v[a], cz = v[c + 2] - v[a + 2];
+      const area = bx * cz - bz * cx;
+      if (Math.abs(area) < 1e-12) continue;
+      const u = (dx * cz - dz * cx) / area, w = (dz * bx - dx * bz) / area;
+      if (u >= 0 && w >= 0 && u + w <= 1) y = Math.max(y, v[a + 1] * (1 - u - w) + v[b + 1] * u + v[c + 1] * w);
+    }
+    return y === -Infinity ? this.ground(x, z, 0) : y;
   }
 
   point(target, t, wind) {
@@ -116,7 +137,10 @@ export class Targets extends Sight {
   safe(target, cam, count, t, wind, squall) {
     const { kind, i } = target;
     // no more than four split firs stand in one storm. one of them can be struck again
-    if (kind === FIR && (i >= count * 4 || (this.stumps.length > 3 && !this.stumps.some(s => s.tree === i / 4)))) return false;
+    if (kind === FIR) {
+      const cut = this.stumps.find(s => s.tree === i / 4);
+      if (i >= count * 4 || (cut ? cut.age < cut.life : this.stumps.length >= 4)) return false;
+    }
     const [x, y, z] = this.point(target, t, wind);
     if (!this.exposed(kind, [x, y, z], cam, t, squall)) return false;
     const dx = cam.eye[0] - x, dy = cam.eye[1] - y, dz = cam.eye[2] - z;

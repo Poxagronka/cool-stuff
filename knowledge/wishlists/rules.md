@@ -203,7 +203,15 @@ thin eddies, and closes slowly. The owner of the site chose 3.5 on a slider wher
 the first design (2026-12-31). It is baked into the numbers of `scene-fluid-glsl.js`,
 `scene-fluid.js` and `FOG` of each coast, and there is no setting for it.
 
-**R21.** Under the hand the march of the fog costs more than the solver. Measured on
+**R21.** What a lightning strike leaves behind has narrow limits (2026-12-31). The shaders
+have room for three traces and two fires, and `GAP` in `scene-storm.js`, `HAZE` in
+`scene-impact.js` and the time of the fire hold that limit together: change one, check all.
+The effect is drawn after the shade of the title, or white embers turn grey. The split of
+the trunk has one home, `TRUNK` in `scene-wind.js`, for the script and the shader, or the
+flames leave the wood. Judge the effect on a film: the first version passed every test and
+showed no smoke at all.
+
+**R22.** Under the hand the march of the fog costs more than the solver. Measured on
 Headland in pairs of frames against `e8c54b8` (2026-12-31): the fourteen extra steps by
 the hand took 2.0 to 3.4 ms, all passes of the solver 0.2 to 1 ms. Fewer steps show as
 lines in the fog, so save on what one step reads, and only what the eye cannot miss.

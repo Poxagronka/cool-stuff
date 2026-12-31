@@ -26,8 +26,9 @@ const LOOKS = {
 const GRAIN = [[3], [4, Uint8Array], [3, Uint8Array]], TREE = [4, Float32Array, 1];
 const ROWS = {
   grain: GRAIN, whirl: GRAIN, land: [[4], [4, Uint8Array]], water: [[4]], fir: [[4], TREE, TREE], mote: [[4]], arc: [[4], [4], [4]],
+  chip: [[2], [4, Float32Array, 1, 3]],
 };
-const POINTS = ["grain", "spray", "chip", "trail", "mote", "whirl"];
+const POINTS = ["grain", "spray", "trail", "mote", "whirl"];
 
 export class Rehearsal {
   queue = [];
@@ -76,7 +77,7 @@ export class Rehearsal {
 
   show(name, { prog, u }, [target, from, to]) {
     const { gl } = this, bare = target === "depth", both = name === "fall" || name === "fir" && from;
-    const draw = kind => name === "fir" ? gl.drawArraysInstanced(kind, 0, 3, 1) : gl.drawArrays(kind, 0, 3);
+    const draw = kind => name === "fir" || name === "chip" ? gl.drawArraysInstanced(kind, 0, 3, 1) : gl.drawArrays(kind, 0, 3);
     gl.useProgram(prog);
     for (const key in UNITS) if (u[key]) gl.uniform1i(u[key], UNITS[key]);
     if (u.uBase) gl.uniform1i(u.uBase, -1);
@@ -94,7 +95,8 @@ export class Rehearsal {
   }
 
   layout(rows) {
-    const made = vertexArray(this.gl, rows.map(([size, Kind = Float32Array, divisor], i) => [i, new Kind(size * 3), size, { divisor }]));
+    const made = vertexArray(this.gl, rows.map(([size, Kind = Float32Array, divisor, columns = 1], i) =>
+      [i, new Kind(size * 3 * columns), size, { divisor, columns }]));
     this.arrays.push(made);
     return made.vao;
   }
