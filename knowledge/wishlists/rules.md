@@ -132,7 +132,8 @@ half a second, so a second visit never shows it. Without an OffscreenCanvas, aft
 error or after 8 seconds the page builds the programs itself while the grains whirl.
 A new pass needs a row in the rehearsal, and `tests/test_wishscene.py` plays the
 opening to find a missing one. What the flight does not need goes through `later()` in
-`scene.js`, also the look that the clouds take when the fog slider reaches 0.
+`scene.js`, also the look that the clouds take when the fog slider reaches 0. Only the
+owner has that slider, so a guest never waits for this look.
 Programs: a shader stage takes about 120 ms of processor time for each type of
 texture in it (2D, 3D), whatever it does with it, and a few ms without one. So a
 small variant of a shader that still reads a texture costs more than it saves. Metal

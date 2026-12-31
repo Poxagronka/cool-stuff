@@ -205,7 +205,8 @@ export async function raise(scene) {
     const sources = { ...SOURCES, ...initial };
     // the dust of another coast is on the screen already, and it must not wait
     if (!scene.mesh && !scene.still) {
-      await warmed({ sources: { ...(gather && { whirl: WHIRL }), ...sources }, options: gl.getContextAttributes() }, signal);
+      const all = { ...(gather && { whirl: WHIRL }), ...sources };
+      await warmed({ sources: all, foggy: scene.moods.fog > 0 && !scene.owner, options: gl.getContextAttributes() }, signal);
       check();
     }
     if (gather) {

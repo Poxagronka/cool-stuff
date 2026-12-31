@@ -35,9 +35,11 @@ function notes(canvas, drawn) {
     blendFunc(...f) { func = f; }, colorMask(...m) { mask = m.map(Number).join(""); }, viewport(x, y, ...s) { size = s; },
     vertexAttribPointer(i, n, type) { vao.rows[i] = [n, type]; }, vertexAttribDivisor(i, n) { vao.rows[i][2] = n; },
   };
+  // a pipeline knows the vertices only as far as its program reads them
+  const read = p => p.sources[0].match(/layout\(location = \d+\) in/g)?.length ?? 0;
   const draw = kind => {
     const into = target ? Object.values(target.at).map(t => t.format).sort().join("+") : "canvas";
-    const how = [into, blend ? func.join() : "opaque", mask ?? "1111", kind === "POINTS" ? "points" : "triangles", vao.rows.join(" ")];
+    const how = [into, blend ? func.join() : "opaque", mask ?? "1111", kind === "POINTS" ? "points" : "triangles", vao.rows.slice(0, read(prog)).join(" ")];
     drawn([named.get(prog.sources.join()), ...how].join(" | "), size.join() === "1,1");
   };
   for (const kind of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) own[kind] = draw;
@@ -55,7 +57,7 @@ const helpers = {
   silent() {},
 };
 
-async function helped(kind, reduced) {
+async function helped(kind, who = { owner: true }) {
   const warm = new Set(), ended = [], timer = globalThis.setTimeout;
   let first, drawn = 0, longest = 0;
   Object.assign(globalThis, {
@@ -73,7 +75,7 @@ async function helped(kind, reduced) {
   globalThis.onmessage ??= helped.work;
   helped.work = globalThis.onmessage;
   const { used } = await play({
-    weather: "storm", fog: 40, reduced, frames: kind === "works" ? 260 : 1, at: kind === "works" ? hands : {},
+    weather: "storm", fog: 40, ...who, frames: kind === "works" ? 260 : 1, at: kind !== "works" ? {} : who.owner ? hands : stir,
     heard() { first ??= warm.size; },
     drawn(scene) { drawn++; if (kind !== "works") scene.destroy(); }, // the first grain is enough
   });
@@ -82,7 +84,7 @@ async function helped(kind, reduced) {
   delete globalThis.Worker;
   // the programs of the scatter are not for the opening
   const missed = used.filter(key => !warm.has(key) && !(key.split(" | ")[0] in SCATTER));
-  return { drawn, longest, ended: !!ended.length, missed, late: warm.size - first };
+  return { drawn, longest, ended: !!ended.length, missed, idle: [...warm].filter(key => !used.includes(key)), late: warm.size - first };
 }
 
 async function play({ frames = 260, at = {}, heard: hear, ...options }) {
@@ -123,16 +125,16 @@ async function refused(gl) {
   return [await createScene(canvas, { seed: "live", crew }), dismissed];
 }
 
-// after the landing the pointer goes through the land, and then the fog slider goes to 0
-const hands = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [200 + i, (_, move) => move(W * (0.6 + 0.2 * Math.cos(i / 9)), H * (0.33 + 0.1 * Math.sin(i / 9)))]));
-hands[245] = s => s.set({ fog: 0 });
+// after the landing the pointer goes through the land. then the owner pulls the fog slider to 0
+const stir = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [200 + i, (_, move) => move(W * (0.6 + 0.2 * Math.cos(i / 9)), H * (0.33 + 0.1 * Math.sin(i / 9)))]));
+const hands = { ...stir, 245: s => s.set({ fog: 0 }) };
 const slow = [await refused(null), await refused("Google SwiftShader"), await refused("llvmpipe, or similar")];
 console.log(JSON.stringify({ slow, played: {
-  storm: await play({ weather: "storm", fog: 40, at: hands }),
+  storm: await play({ weather: "storm", fog: 40, owner: true, at: hands }),
   clear: await play({ weather: "snow", fog: 0, at: { 190: s => s.set({ weather: "rain", seconds: 0.3 }) } }),
   late: await play({ weather: "calm", fog: 40, at: { 190: s => s.set({ weather: "storm", seconds: 0.3 }) } }),
 }, helped: {
   works: await helped("works"), breaks: await helped("breaks"), silent: await helped("silent"),
-  reduced: await helped("works", true),
+  reduced: await helped("works", { owner: true, reduced: true }), guest: await helped("works", {}),
 } }));
 process.exit(0);
