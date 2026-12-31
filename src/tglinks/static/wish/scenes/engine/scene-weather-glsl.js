@@ -1,5 +1,7 @@
 import { FLY } from "./scene-scatter.js";
 import { RADIANCE } from "./scene-light-glsl.js";
+import { ARCH, SAND } from "./scene-coast.js";
+import { HAZE } from "./scene-impact.js";
 
 export const SCREEN = `
 uniform vec4 uHero; // viewport, height of the hero, scroll in css pixels
@@ -64,7 +66,7 @@ float weathering(float v, vec3 p, vec3 n, float sand, float bridge, out float em
     if (uKinds[i] == 2.0 && bridge > 0.0 && dot(q, q) < 0.035) {
       float edge = 0.15 + 0.85 * max(abs(n.y), smoothstep(0.48, 0.82, rain.x));
       vec2 face = q.xy + q.z * vec2(0.21, 0.83);
-      float crack = glass(face, t) * (1.0 - smoothstep(0.012, 0.035, dot(q, q))) * (1.0 - smoothstep(5.5, 9.0, t));
+      float crack = glass(face, t) * (1.0 - smoothstep(0.012, 0.035, dot(q, q))) * (1.0 - smoothstep(5.5, ${HAZE[ARCH].toFixed(1)}, t));
       emission += uStrength[i] * smoothstep(0.0, 0.09, t)
         * (1.36 * crack * exp(-0.34 * t) + 0.7 * edge * exp(-115.0 * dot(q, q) - 1.8 * t));
       v *= 1.0 - 0.67 * crack;
@@ -72,7 +74,7 @@ float weathering(float v, vec3 p, vec3 n, float sand, float bridge, out float em
     if (uKinds[i] == 4.0 && sand > 0.0 && dot(q.xz, q.xz) < 0.021) {
       float veins = glass(q.xz, t);
       float heat = smoothstep(0.0, 0.135, t) * exp(-1.32 * max(0.0, t - 0.28));
-      float mask = veins * (1.0 - smoothstep(5.0, 8.0, t));
+      float mask = veins * (1.0 - smoothstep(5.0, ${HAZE[SAND].toFixed(1)}, t));
       emission += 1.1 * uStrength[i] * heat * mask;
       v = mix(v, 0.025, mask * smoothstep(0.0, 0.39, uStrength[i]));
     }
@@ -84,7 +86,7 @@ float weathering(float v, vec3 p, vec3 n, float sand, float bridge, out float em
 // a negative index pins the electrode to a swaying tip, a positive
 // index to a corner of the shattered mesh. no gpu readback.
 export const PIN = `${FLY}
-uniform vec3 uPins;
+uniform float uPin;
 vec3 pin(float index, vec3 hit) {
   if (uBase < 0 || index == 0.0) return vec3(0.0);
   float gas;

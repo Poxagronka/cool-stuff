@@ -292,7 +292,7 @@ export class Painter {
       if (scatter.on) for (const s of sheets) s.parts = runs(s.tiles);
       if (f.near) scatter.prepareSmoke(f.dt, f.cam.vp);
     }
-    f.uniforms.uPins = this.weather.pins(this, f.storm);
+    f.uniforms.uPin = this.weather.pin(this, f.storm);
     this.bind();
     // it goes on after the last piece has landed, so that the light does not jump
     this.flown = scatter?.on && this.p.flown ? 1 : Math.max(0, (this.flown ?? 0) - 0.7 * f.dt);
@@ -321,7 +321,11 @@ export class Painter {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, f.motes);
     gl.bindVertexArray(this.motes.vao);
     gl.drawArrays(gl.POINTS, 0, f.motes.length / 4);
-    if (f.near) this.title(f);
+    if (f.near) {
+      this.title(f);
+      // the broad shade behind the words would turn even white embers grey
+      if (f.storm.events.length && !f.gather?.active("land")) this.weather.aftermath(this, f);
+    }
     gl.bindVertexArray(null);
   }
 

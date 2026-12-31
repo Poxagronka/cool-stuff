@@ -272,7 +272,7 @@ class Scene {
   render(scroll, near, dt) {
     const { cam, vw, vh, dpr } = this, t = this.squall, c = this.clear, { value } = this.moods.light, place = sky(cam, this.land, value);
     place.uLane = lane(cam.vp, value.moon ? place.uMoon : place.uBody);
-    const frame = {
+    this.paint.draw({
       cam, vw, vh, dpr, scroll, near, dt,
       // without strength a push lifts nothing, and the fog still knows where the hand is
       push: this.push && this.hand === "fog" ? { ...this.push, strength: 0 } : this.push,
@@ -283,10 +283,7 @@ class Scene {
         smooth(0, 0.7, t) * (1 - smooth(2.1, 3.6, t)), t < 30 ? t : -1, // the sand dries that long
         smooth(0.1, 0.9, c) * (1 - smooth(1.7, 3.3, c)),
       ],
-    };
-    this.paint.draw(frame);
-    // the broad shade behind the words would turn even white embers grey
-    if (near && this.storm.events.length && !frame.gather?.active("land")) this.paint.weather.aftermath(this.paint, frame);
+    });
   }
 
   set(changes) {

@@ -13,7 +13,7 @@ uniform vec2 uView;
 uniform vec4 uImpact, uMotion;
 out vec3 vArc;
 void main() {
-  vec3 p = aPoint.xyz + aPhase.z * (uMotion.xyz + pin(uPins.z, uImpact.xyz));
+  vec3 p = aPoint.xyz + aPhase.z * (uMotion.xyz + pin(uPin, uImpact.xyz));
   vec4 c = uVP * vec4(p, 1.0), d = uVP * vec4(aTangent.xyz, 0.0);
   vec2 slope = (d.xy * c.w - c.xy * d.w) * uView;
   vec2 side = vec2(-slope.y, slope.x) / max(length(slope), 0.00001);

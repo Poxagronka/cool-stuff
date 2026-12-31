@@ -31,8 +31,9 @@ export function stepWeather(storm, mood, dt, squall, cam, count, time, ready) {
 export class WeatherPass {
   ready(painter) { return !!painter.p.chip; }
 
-  pins({ scatter, fir }, storm) {
-    if (!scatter?.on) return [0, 0, 0];
+  // pins every tail to what it hit, and returns the pin of the bolt itself
+  pin({ scatter, fir }, storm) {
+    if (!scatter?.on) return 0;
     const pin = target => {
       if (!target) return 0;
       const base = scatter.bases;
@@ -41,7 +42,7 @@ export class WeatherPass {
       return target.piece == null ? 0 : base.land + target.piece + 1;
     };
     for (const e of storm.events) e.pin = pin(e.target);
-    return [0, 0, pin(storm.target)];
+    return pin(storm.target);
   }
 
   fall(painter, f) {

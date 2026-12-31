@@ -172,7 +172,7 @@ void drawRays() {
   float hard = min(1.0, uLight.x + uLight.y);
   float direct = mix(1.0, key, 0.16 + 0.76 * hard) * mix(1.0, sky, 0.54);
   direct *= 1.0 + 0.038 * ambientSky();
-  if (uFlash.w > 0.0) shift = pin(uPins.z, uImpact.xyz);
+  if (uFlash.w > 0.0) shift = pin(uPin, uImpact.xyz);
   float bolt = lightning(origin, n);
   float wetness = max(uFall.x, uRain);
   float wet = g.a > 0.8 ? 1.0 : g.a > 0.48 ? 0.44 + 0.30 * wetness : g.a > 0.2 ? 0.39 * wetness : 0.0;

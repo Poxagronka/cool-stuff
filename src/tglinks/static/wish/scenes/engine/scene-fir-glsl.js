@@ -3,6 +3,7 @@ import { AIR, HEAD, NOISE, SPRITE, VIEW } from "./scene-glsl.js";
 import { SHARDS } from "./scene-landing-glsl.js";
 import { RECEIVE } from "./scene-light-glsl.js";
 import { FLY } from "./scene-scatter.js";
+import { TRUNK } from "./scene-wind.js";
 
 export const FIR_VS = `${HEAD}${VIEW}${SPRITE}${AIR}${FLY}${SHARDS}
 uniform bool uDepthOnly;
@@ -20,7 +21,7 @@ void main() {
   vec2 r = mat2(aForm.x, aForm.y, -aForm.y, aForm.x) * aTwig.xz;
   float phase = 4.7 * uTime - 9.0 * aRoot.x + 3.1 * aRoot.z + 2.0 * aForm.w;
   float bow = h * (0.046 + uWind.x * (0.129 + 0.045 * sin(phase) + 0.024 * sin(1.71 * phase)));
-  vec3 p = aRoot.xyz + vec3(r.x + t * (aForm.z + t * bow), t * h, r.y - 0.32 * t * t * bow);
+  vec3 p = aRoot.xyz + vec3(r.x + t * (aForm.z + t * bow), t * h, r.y - ${TRUNK.back.toFixed(3)} * t * t * bow);
   float whole = clamp((uGrove.x - float(gl_InstanceID)) / uGrove.y, 0.0, 1.0);
   float heat = 0.0, coal = 0.0, ember = 0.0, melt = 1.0;
   for (int i = 0; i < 4; i++) {
@@ -30,10 +31,10 @@ void main() {
     float open = cut.y * step(0.5, cut.z);
     melt = smoothstep(0.0, 0.8, abs(2.0 * cut.z - 1.0));
     float right = aTwig.w < 0.0 ? step(0.00001, aTwig.x) : step(2.0, aTwig.w);
-    float hinge = h * max(0.0, t - 0.38) * open;
-    p.x += mix(-0.021, 0.62, right) * hinge;
-    p.y -= 0.34 * right * hinge;
-    p.z += 0.13 * right * hinge;
+    float hinge = h * max(0.0, t - ${TRUNK.split.toFixed(3)}) * open;
+    p.x += mix(${TRUNK.left.toFixed(3)}, ${TRUNK.right.toFixed(3)}, right) * hinge;
+    p.y -= ${TRUNK.drop.toFixed(3)} * right * hinge;
+    p.z += ${TRUNK.out.toFixed(3)} * right * hinge;
     float scar = smoothstep(0.29, 0.8, t) * (0.36 + 0.77 * max(0.0, 1.0 - length(r) * 13.0 / h));
     heat = scar * cut.w;
     ember = uEmbers[i] * (0.83 + 0.17 * sin(2.3 * uTime + 11.0 * t));

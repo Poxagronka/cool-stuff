@@ -1,6 +1,7 @@
 // the sea, and the two programs in which it is one of two halves: the grains and the light.
 import { either, HEAD, PLACE, ROCK_POINT, SPRITE, STONE, VIEW } from "./scene-glsl.js";
-import { SHAPE, SHORE } from "./scene-coast.js";
+import { SEA, SHAPE, SHORE } from "./scene-coast.js";
+import { HAZE } from "./scene-impact.js";
 import { RIPPLES } from "./scene-rain-glsl.js";
 import { TRACES } from "./scene-weather-glsl.js";
 import { POINT_LIGHT, RECEIVE, WORLD } from "./scene-light-glsl.js";
@@ -185,7 +186,7 @@ void main() {
     if (uKinds[i] != 3.0) continue;
     vec4 hit = uTrace[i];
     float r = length(p - hit.xz);
-    float pulse = smoothstep(0.0, 0.135, hit.w) * (1.0 - smoothstep(4.0, 5.5, hit.w));
+    float pulse = smoothstep(0.0, 0.135, hit.w) * (1.0 - smoothstep(4.0, ${HAZE[SEA].toFixed(1)}, hit.w));
     float ring = (r - 0.055 - hit.w * 0.25) / (0.011 + 0.016 * hit.w);
     float glow = exp(-31.0 * r * r - 2.0 * hit.w);
     flash += uStrength[i] * pulse * (1.77 * glow + exp(-ring * ring - 1.04 * hit.w) * (0.42 + glitter.y));

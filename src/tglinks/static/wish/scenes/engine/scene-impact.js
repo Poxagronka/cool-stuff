@@ -1,8 +1,11 @@
 import { ARCH, FIR, MOVE, PEAK, SAND, SEA, rngOf } from "./scene-coast.js";
 import { LEADER } from "./scene-discharge.js";
+import { TRUNK } from "./scene-wind.js";
 
 export const CHIPS = 448;
 export const STEAM = 8, FUME = 9, GRIT = 10, CLOD = 11;
+// how long each kind of strike smokes. the traces in the shaders end with it.
+export const HAZE = { [FIR]: 25, [PEAK]: 9.5, [ARCH]: 9, [SEA]: 5.5, [SAND]: 8 };
 const SETTLE = 19;
 const RUNOUT = 0.34;
 const smooth = (a, b, x) => {
@@ -19,6 +22,9 @@ export class Sprites {
     return Math.min(1, Math.max(0, (this.extra * count - i) / (0.06 * count) + 1));
   }
 
+  // 0 a solid chip, 1 the glow of the contact, 2 round smoke, 3 a flame,
+  // 4 the halo of a fire, 5 a low bank of snow or spray, 6 a spark along its flight,
+  // 7 a hot seam in the wood. from 8 on they have names, see above.
   add(x, y, z, alpha, width, height, turn, shape, tone, t, seed, pin = 0) {
     if (alpha <= 0 || this.count >= CHIPS) return;
     const d = this.data, i = this.count++ * 12;
@@ -37,7 +43,7 @@ export class Impact {
     this.kind = target.kind;
     this.tree = this.kind === FIR ? target.i / 4 : -1;
     this.age = -LEADER;
-    this.haze = [25, 9.5, 9, 5.5, 8][this.kind];
+    this.haze = HAZE[this.kind];
     this.life = this.kind === SEA ? this.haze : Math.max(SETTLE, this.haze);
     this.rnd = rngOf(seed);
     this.phase = this.rnd() * 6.28;
@@ -48,11 +54,11 @@ export class Impact {
 
   // the hinges and the bow follow the same cut as the crown in the fir shader
   wood(t, right) {
-    const hinge = this.h * (t - 0.38) * this.open;
+    const hinge = this.h * (t - TRUNK.split) * this.open;
     return [
-      this.x + t * (this.lean + t * this.bow) + (right ? 0.62 : -0.021) * hinge,
-      this.y + this.h * t - (right ? 0.34 * hinge : 0),
-      this.z - 0.32 * t * t * this.bow + (right ? 0.13 * hinge : 0),
+      this.x + t * (this.lean + t * this.bow) + (right ? TRUNK.right : TRUNK.left) * hinge,
+      this.y + this.h * t - (right ? TRUNK.drop * hinge : 0),
+      this.z - TRUNK.back * t * t * this.bow + (right ? TRUNK.out * hinge : 0),
     ];
   }
 

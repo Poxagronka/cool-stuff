@@ -175,3 +175,51 @@ for (const extra of [1, 0.16]) {
   assert.equal(s.events.length, 0);
   assert.equal(batch.count, 0);
 }
+
+// the storm goes off over a burning fir. the split may close only after the fire.
+{
+  const s = storm();
+  strike(s, FIR);
+  frame(s, LEADER + 1, 1);
+  s.requested = false;
+  for (let t = 2; t < 25; t++) {
+    frame(s, 1, t);
+    assert.equal(s.mend, 1);
+  }
+  frame(s, 1 - eps, 25 - eps);
+  assert.ok(s.events.length === 1 && s.mend === 1);
+  frame(s, 2 * eps, 25 + eps);
+  assert.ok(s.events.length === 0 && s.mend < 1);
+  frame(s, 2.9, 27.9);
+  assert.ok(s.stumps.length === 1 && s.mend > 0 && s.cuts[1] === 1);
+  frame(s, 0.2, 28.1);
+  assert.ok(s.stumps.length === 0 && s.cuts.every(v => v === -1));
+}
+
+// a second strike finds the same fir already split. it must not close and open again.
+{
+  const s = storm();
+  strike(s, FIR);
+  frame(s, LEADER + 1, 1);
+  frame(s, 24.5, 25.5);
+  assert.equal(s.events.length, 0);
+  strike(s, FIR);
+  for (const dt of [0, LEADER - eps, 2 * eps, 0.1, 1]) {
+    frame(s, dt, 26);
+    assert.ok(s.stumps.length === 1 && s.events[0].open === 1 && s.cuts[1] === 1);
+  }
+}
+
+// without a fir between them the traces overlap the most. the shaders have room for three.
+{
+  const s = storm(), chain = [ARCH, SAND, SEA, ARCH], gap = 3.06;
+  let most = 0;
+  for (let i = 0; i < 2400; i++) {
+    if (i % 306 === 0 && i / 306 < chain.length) strike(s, chain[i / 306]);
+    frame(s, gap / 306, i * gap / 306);
+    const live = s.events.filter(e => e.age >= 0 && e.age < e.haze).length;
+    assert.equal(s.kinds.filter(k => k >= 0).length, live);
+    most = Math.max(most, live);
+  }
+  assert.equal(most, 3);
+}
