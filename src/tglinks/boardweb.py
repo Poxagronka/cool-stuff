@@ -56,6 +56,15 @@ def _img(src: str) -> str:
             'onerror="this.remove()">')
 
 
+def at_once(body: str, pictures: int) -> str:
+    """The first pictures of a page are not lazy.
+
+    WebKit decodes a lazy picture on the main thread, in the middle of a paint. Four
+    covers from its cache stopped the page of an owner for 150 ms after a press of "back".
+    """
+    return body.replace(' loading="lazy"', "", pictures)
+
+
 def _frame(src: str, domain: str = "") -> str:
     """Keep the cover in place even when an image fails to load. `src` is already safe."""
     shot = _img(src) if src else ""
@@ -210,7 +219,8 @@ def user_page(conn: sqlite3.Connection, by_url: dict[str, Item],
         + _heading(name) + lists + section_heading("Boards", new)
         + _grid(tiles, "No boards yet.", "board-tiles")
     )
-    return authweb.page(f"cool stuff — {_e(name)}", body, width=WIDTH,
+    # the first screen of a laptop holds 34 of them, and a phone loads 36 of a lazy page anyway
+    return authweb.page(f"cool stuff — {_e(name)}", at_once(body, 36), width=WIDTH,
                         script=boardstyle.SCRIPT if mine else "")
 
 

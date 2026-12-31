@@ -420,6 +420,18 @@ def test_a_cover_is_a_collage_only_from_four_pictures(pictures, drawn):
     assert [f"/{n}.jpg" in box for n in range(6)] == [n < drawn for n in range(6)]
 
 
+def test_the_covers_of_the_first_screen_are_not_lazy(conn):
+    darina = account(conn, "Darina")
+    by_url = {f"https://a.test/{n}": portal.Item(image=f"https://a.test/{n}.jpg") for n in range(4)}
+    for n in range(10):
+        board = boards.create(conn, darina["id"], f"Board {n}")
+        for url in by_url:
+            boards.toggle_pin(conn, darina["id"], board["id"], url)
+    page = boardweb.user_page(conn, by_url, darina, mine=True)
+    lazy = ['loading="lazy"' in tag for tag in re.findall("<img[^>]*>", page)]
+    assert lazy == [False] * 36 + [True] * 4
+
+
 def test_only_the_owner_can_change_a_cover():
     row = {"id": 3, "name": "Shoes", "public": 1, "token": "tok"}
     path = "/b/tok/cover?v=ab12"

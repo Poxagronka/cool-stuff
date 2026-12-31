@@ -1,6 +1,5 @@
 import { PIN } from "./scene-weather-glsl.js";
 import { VAULT } from "./scene-coast.js";
-import { HEAD, PLACE } from "./scene-glsl.js";
 
 export const SHADOW = `
 uniform sampler2D uWorld;
@@ -140,14 +139,14 @@ float reflection(vec3 p, vec3 n, vec3 eye, float wet) {
 }
 `;
 
-export const RAY_FS = `${HEAD}${PLACE}
+export const RAYS = `
 uniform sampler2D uDepth, uNormal;
 uniform mat4 uInv;
 uniform vec3 uEye;
 in vec2 vUv;
 out vec4 o;
 ${SHADOW}${STROKE}${MIRROR}
-void main() {
+void drawRays() {
   ivec2 pixel = ivec2(gl_FragCoord.xy);
   float z = texelFetch(uDepth, pixel, 0).r;
   if (z >= 1.0) { o = vec4(0.0); return; }

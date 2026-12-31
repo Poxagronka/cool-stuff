@@ -92,23 +92,18 @@ vec3 pointLight(vec4 clip) {
 
 // a single overhead view feeds both the solids and the air. use the
 // actual displacement function, including the reservation.
-export function worldPass(common, sample = "swell(p, foam, n, back).y") {
-  return `${common}
-uniform sampler2D uCache;
-in vec2 vUv;
-out vec4 o;
-void main() {
+export const WORLD = `
+void drawWorld() {
   vec2 p = uBox.xy + vUv / uBox.zw;
-  vec4 c = textureLod(uCache, vUv, 0.0);
+  vec4 c = textureLod(uWorld, vUv, 0.0); // the land without a sea, as long as this pass goes on
   vec4 m = land(p);
   if (m.g > 0.0) {
     vec3 n;
     float foam = 0.0, back;
-    float wave = ${sample};
+    float wave = swell(p, foam, n, back).y;
     c.r = max(c.r, (wave - uHeights.x) / uHeights.y);
     c.b *= 0.51 + 0.49 * smoothstep(-0.15, 0.12, wave);
     c.a = max(c.a, min(1.0, foam));
   }
   o = c;
 }`;
-}
