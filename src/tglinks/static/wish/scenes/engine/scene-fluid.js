@@ -16,7 +16,7 @@ export class Fluid {
     Object.assign(this, { gl, small, maps: {}, quiet: LIFE, left: 0, close: 0, way: 0, wait: 0, grip: 0, push: [0, 0], shown: STILL });
     const [, , w, d] = FOG.plot, wide = small ? 160 : 256, size = [wide, Math.round(wide * d / w)];
     gl.activeTexture(gl.TEXTURE0 + UNITS.uWake);
-    for (const key in MAPS) this.maps[key] = Array.from({ length: key === "bed" || key === "wake" ? 1 : 2 }, () => this.target(...size));
+    for (const key in MAPS) this.maps[key] = Array.from({ length: key === "wake" ? 1 : 2 }, () => this.target(...size));
     this.maps.pick = [this.target(1, 1)];
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.back = gl.createBuffer();
@@ -118,7 +118,14 @@ export class Fluid {
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     const layer = f.mood.uLayer.slice(0, 2).join();
-    if (layer !== this.layer) this.pass("fluidBed", "bed", f);
+    if (layer !== this.layer || f.uniforms.uFlown) this.pass("fluidBed", "bed", f);
+    // what fills the hole in the ground has to flow in from the sides. the pass reads the last
+    // bed on the unit of the pressure
+    if (f.uniforms.uFlown && layer === this.layer) this.pass("fluidSink", "wisp", f, u => {
+      gl.uniform1f(u.uSlump, 1 - Math.exp(-18 * dt));
+      gl.activeTexture(gl.TEXTURE0 + UNITS.uPress);
+      gl.bindTexture(gl.TEXTURE_2D, this.maps.bed[1].tex);
+    });
     this.layer = layer;
     const path = this.hand(f, goal, dt), move = path ? [path[2] - path[0], path[3] - path[1]] : [0, 0], far = Math.hypot(...move);
     if (far > 0.007 * r) {

@@ -6,6 +6,7 @@ import { QUAD_VS } from "./scene-gl.js";
 import { AIR, HEAD } from "./scene-glsl.js";
 import { DRAIN } from "./scene-air-glsl.js";
 import { SHADOW } from "./scene-rays-glsl.js";
+import { AWAY } from "./scene-away.js";
 import { FLOOR } from "./scene-coast.js";
 
 export const LIFE = 17; // seconds after the last move of the hand
@@ -22,13 +23,13 @@ const BED = `${HEAD}${AIR}${FLOOR}${SHADOW}${DRAIN}${PLOT}
 void main() {
   vec2 p = uPlot.xy + vUv * uPlot.zw;
   vec4 m = drainAt(p);
-  float g = max(m.r, 0.0);
+  float gone = away(p), g = max(m.r, 0.0) * (1.0 - gone);
   vec3 pool = outsideBasin(p) ? vec3(0.0) : floorAt(p, vec2(0.5), uLayer.y, m);
   float top = pool.y > 0.01 ? pool.x : 0.0;
   float rest = max(max(0.0, top - g) * smoothstep(0.0, 0.08, pool.y), 0.05 * smoothstep(0.02, 0.2, m.a));
   // the feet of the arch, and the land that stands above the fog
   float solid = max(step(vault(vec3(p.x, 0.05, p.y)), 0.0), smoothstep(-0.02, 0.03, g - max(top, 0.08) + 0.01));
-  o = vec4(g, rest, pool.y, solid);
+  o = vec4(g, rest, pool.y, solid * (1.0 - gone));
 }`;
 
 const BASE = `${HEAD}${PLOT}
@@ -91,6 +92,27 @@ void main() {
     T -= a;
   }
   o = vec4(moment / max(sum, 1e-4), sum, 0.0, 1.0);
+}`;
+
+// the ground has flown off and the thickness of the fog has not changed. it stood against stone
+// that is gone now, so it slumps into the hole from all sides. uPress is the bed of the last frame
+const SINK = `${HEAD}${AWAY}${PLOT}
+uniform sampler2D uBed, uPress, uWisp;
+uniform float uSlump; // how much of the way it goes in this frame
+void main() {
+  vec2 h = 4.0 / vec2(textureSize(uWisp, 0));
+  float sum = 0.0, all = 1e-4;
+  for (int i = 0; i < 9; i++) {
+    vec2 uv = vUv + h * vec2(float(i % 3) - 1.0, float(i / 3) - 1.0);
+    vec4 old = textureLod(uPress, uv, 0.0);
+    sum += (old.g + textureLod(uWisp, uv, 0.0).x) * (1.0 - old.a);
+    all += 1.0 - old.a;
+  }
+  o = textureLod(uWisp, vUv, 0.0);
+  vec4 old = textureLod(uPress, vUv, 0.0);
+  // inside a stone there never was any fog, and nobody could see that the bed has some there
+  float gone = away(uPlot.xy + vUv * uPlot.zw), thick = (old.g + o.x) * (1.0 - old.a * smoothstep(0.0, 0.05, gone));
+  o.x = mix(thick, sum / all, gone * uSlump) - textureLod(uBed, vUv, 0.0).g;
 }`;
 
 // carried by itself, its small eddies kept turning, and the hand as a solid body in it
@@ -215,12 +237,12 @@ void main() {
   vec2 way = mean.yz / (1.0 + 2.5 * length(mean.yz));
   lift = mix(lift, min(lift, 0.0), bare);
   // the stone of the arch is the lid of what goes under it
-  lift = mix(min(lift, 0.0), lift, smoothstep(0.0, 0.05, vault(vec3(p.x, bed.r + bed.g + lift, p.y))));
+  lift = mix(min(lift, 0.0), lift, max(away(uArch.xy), smoothstep(0.0, 0.05, vault(vec3(p.x, bed.r + bed.g + lift, p.y)))));
   vec2 edge = smoothstep(vec2(0.0), vec2(0.12), min(vUv, 1.0 - vUv));
   o = vec4(lift, way * (1.0 - bare), max(q.w * (1.0 - bare), 0.8 * smoothstep(0.01, 0.07, lift))) * edge.x * edge.y;
 }`;
 
 export const FLUID = Object.fromEntries(Object.entries({
-  fluidBed: BED, fluidPick: PICK, fluidMove: MOVE, fluidGap: GAP, fluidPress: PRESS,
+  fluidBed: BED, fluidSink: SINK, fluidPick: PICK, fluidMove: MOVE, fluidGap: GAP, fluidPress: PRESS,
   fluidFree: FREE, fluidWisp: WISP, fluidHeap: HEAP, fluidLay: LAY,
 }).map(([name, source]) => [name, [QUAD_VS, source]]));

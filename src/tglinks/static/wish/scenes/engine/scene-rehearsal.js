@@ -18,6 +18,7 @@ const LOOKS = {
   water: [["normal"], CANVAS],
   fir: [["normal"], CANVAS],
   ...Object.fromEntries(Object.keys(FLUID).map(name => [name, [["fog"]]])),
+  flown: [["fog"]],
   sim: [["state"]],
   fade: [["trail", "ZERO", "SRC_COLOR"]],
   trail: [["trail", "ONE", "ONE"]],

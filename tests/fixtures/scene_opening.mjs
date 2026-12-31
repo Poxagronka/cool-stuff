@@ -7,13 +7,15 @@ import path from "node:path";
 
 const load = name => import(path.resolve(name));
 const { SOURCES } = await load("scene-draw.js"), { FLUID } = await load("scene-fluid-glsl.js");
+const { SCATTER } = await load("scene-scatter.js"), { FLOWN } = await load("scene-away.js");
+const LATER = { ...FLUID, ...SCATTER, flown: FLOWN };
 const { WHIRL } = await load("scene-gather-glsl.js"), { weatherPrograms } = await load("scene-weather.js");
 const { Moods } = await load("scene-moods.js"), { createScene } = await load("scene.js");
 const { Camera } = await load("scene-camera.js");
 const W = 390, H = 844, named = new Map(), camera = new Camera();
 camera.update(W, H, 0, 0);
 const learn = sources => { for (const [name, pair] of Object.entries(sources || {})) named.set(pair.join(), name); };
-learn({ ...SOURCES, ...FLUID, whirl: WHIRL });
+learn({ ...SOURCES, ...LATER, whirl: WHIRL });
 for (const weather of ["storm", "calm"]) Object.values(weatherPrograms({ moods: new Moods({ weather }) })).forEach(learn);
 
 /** `drawn` hears the pipeline of every draw, and whether it went into a single pixel */
@@ -84,8 +86,8 @@ async function helped(kind, reduced) {
   globalThis.setTimeout = timer;
   delete globalThis.OffscreenCanvas;
   delete globalThis.Worker;
-  // the programs of the fluid are not for the opening
-  const missed = used.filter(key => !warm.has(key) && !(key.split(" | ")[0] in FLUID));
+  // the programs of the hand are not for the opening
+  const missed = used.filter(key => !warm.has(key) && !(key.split(" | ")[0] in LATER));
   return { drawn, longest, ended: !!ended.length, missed, late: warm.size - first };
 }
 

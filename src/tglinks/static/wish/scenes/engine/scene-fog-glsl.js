@@ -33,6 +33,8 @@ vec2 valley(vec3 p, float gate, ${slope ? "vec3 rise, float strength" : "float l
   bool basin = !outsideBasin(p.xz), inland = basin || w.x > 0.004, shore = strength > 0.0 && p.y < (basin ? 0.174 : spillTop()) + up;
   if (!inland && !shore) return vec2(0.0);
   vec4 m = strength > 0.0 ? drainAt(p.xz) : land(p.xz);
+  float gone = away(p.xz);
+  m.r -= gone * max(m.r, 0.0);
   inland = inland && (uLayer.y > 0.0 || p.y < poolLimit(m) + up || w.x > 0.004);
   // the ground holds the fog and the top runs ahead, so a curl lies on the land and is no curtain
   vec2 gust = -w.yz * (0.35 + 0.65 * clamp((p.y - max(m.r, 0.0)) / 0.10, 0.0, 1.0));
@@ -55,6 +57,8 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
   // where the hand has swept the ground bare, no mean of a step may bring fog back
   float left = max(0.0, pool.x + w.x - max(m.r, 0.0)), swept = w.x < 0.0 ? smoothstep(0.0, 0.035, left) : 1.0;
   if (w.x < 0.0) soft = min(soft, 0.7 * left);
+  // the pool also fills the inside of a hill, and nobody may see it while that flies off
+  swept = min(swept, 1.0 - smoothstep(0.0, 0.06, gone) * (1.0 - smoothstep(0.0, 0.035, left)));
   float h = pool.x + w.x - p.y;
   if (pool.y <= 0.0 || h < -0.045 - soft - 0.09 * w.w) return low;
   float ripple = nz(turned(vec3(drift.x * 0.65, (p.y - 0.6 * w.x) * 1.16, drift.y * 0.83)) + (roll.g - 0.5) * 0.24).r;
@@ -113,6 +117,7 @@ void main() {
   vec3 mouth = uEye + rd * ((uArch.y - uEye.z) / dir.y);
   float gate = (1.0 - smoothstep(uArch.w - 0.006, uArch.w + 0.025, mouth.y))
     * (1.0 - smoothstep(0.77 - 0.74 * uLayer.y, 1.17 + 0.31 * uLayer.y, abs(mouth.x - uArch.x) / uArch.z));
+  gate *= 1.0 - away(vec2(mouth.x, uArch.y)); // the light in the gate needs its stone
   if (gate > 0.0 && uBase >= 0) {
     float open;
     burst(0, vec3(0.0), open);
@@ -178,7 +183,11 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
     // one shadow and one strike probe at the optical centre of the sheet
     if (mass > 0.0001) {
       vec3 probe = uEye + rd * (start.x + moment / mass);
+      // one probe must not fall into a hill that has flown: it would draw a hard edge
+      float gone = away(probe.xz);
+      if (uFlown > 0.0) probe.y = mix(probe.y, max(probe.y, land(probe.xz).r * (1.0 - gone) + 0.03), uFlown);
       vec2 pass = airShadow(probe);
+      pass.x = max(pass.x, smoothstep(0.0, 0.5, gone));
       float hard = min(1.0, uLight.x + uLight.y);
       float exposure = mix(1.0, 0.15 + 0.96 * pass.x, 0.14 + 0.86 * hard);
       radiance *= mix(exposure, 0.94, 0.64 * uLayer.y);

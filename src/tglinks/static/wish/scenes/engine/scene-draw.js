@@ -3,6 +3,7 @@
 import * as S from "./scene-glsl.js";
 import { FIR_FS, FIR_VS } from "./scene-fir-glsl.js";
 import { Scatter } from "./scene-scatter.js";
+import { Away } from "./scene-away.js";
 import { drift, runs } from "./scene-tiles.js";
 import { Fluid } from "./scene-fluid.js";
 import * as F from "./scene-fog-glsl.js";
@@ -287,6 +288,10 @@ export class Painter {
     }
     f.uniforms.uPins = this.weather.pins(this, f.storm);
     this.bind();
+    // it goes on after the last piece has landed, so that the light does not jump
+    this.flown = scatter?.on && this.p.flown ? 1 : Math.max(0, (this.flown ?? 0) - 0.7 * f.dt);
+    f.uniforms.uFlown = this.flown;
+    if (this.flown) (this.away ??= new Away(gl)).step(this, f, UNITS.uAway);
     const wake = fog ? this.stir(f) : {};
     if (f.near) this.lamp.draw(this, f);
     Object.assign(f.uniforms, wake);
@@ -382,6 +387,7 @@ export class Painter {
     for (const { texture: tex } of Object.values(this.waves)) gl.deleteTexture(tex);
     this.weather.dispose(gl);
     this.scatter?.dispose();
+    this.away?.dispose();
     this.rehearsal?.dispose();
     for (const { prog } of Object.values({ ...this.p, ...this.late })) gl.deleteProgram(prog);
     for (const t of [this.noise, this.map, this.field, this.airMap]) gl.deleteTexture(t);
