@@ -6,12 +6,14 @@
 import path from "node:path";
 
 const load = name => import(path.resolve(name));
-const { SOURCES } = await load("scene-draw.js"), { SCATTER } = await load("scene-scatter.js");
+const { SOURCES } = await load("scene-draw.js"), { FLUID } = await load("scene-fluid-glsl.js");
 const { WHIRL } = await load("scene-gather-glsl.js"), { weatherPrograms } = await load("scene-weather.js");
 const { Moods } = await load("scene-moods.js"), { createScene } = await load("scene.js");
-const W = 390, H = 844, named = new Map();
+const { Camera } = await load("scene-camera.js");
+const W = 390, H = 844, named = new Map(), camera = new Camera();
+camera.update(W, H, 0, 0);
 const learn = sources => { for (const [name, pair] of Object.entries(sources || {})) named.set(pair.join(), name); };
-learn({ ...SOURCES, ...SCATTER, whirl: WHIRL });
+learn({ ...SOURCES, ...FLUID, whirl: WHIRL });
 for (const weather of ["storm", "calm"]) Object.values(weatherPrograms({ moods: new Moods({ weather }) })).forEach(learn);
 
 /** `drawn` hears the pipeline of every draw, and whether it went into a single pixel */
@@ -31,6 +33,8 @@ function notes(canvas, drawn) {
     bindFramebuffer(_, f) { target = f; }, bindTexture(kind, t) { holds[kind] = t; },
     texImage2D(kind, level, format) { if (holds[kind]) holds[kind].format = format; },
     framebufferTexture2D(_, at, kind, t) { if (target) (target.at ??= {})[at] = t; },
+    // the fog under the pointer: as far as the arch, and thick
+    fenceSync: () => ({}), getBufferSubData(kind, at, into) { into.set([camera.eye[2], 1]); },
     enable(what) { if (what === "BLEND") blend = true; }, disable(what) { if (what === "BLEND") blend = false; },
     blendFunc(...f) { func = f; }, colorMask(...m) { mask = m.map(Number).join(""); }, viewport(x, y, ...s) { size = s; },
     vertexAttribPointer(i, n, type) { vao.rows[i] = [n, type]; }, vertexAttribDivisor(i, n) { vao.rows[i][2] = n; },
@@ -80,8 +84,8 @@ async function helped(kind, reduced) {
   globalThis.setTimeout = timer;
   delete globalThis.OffscreenCanvas;
   delete globalThis.Worker;
-  // the programs of the scatter are not for the opening
-  const missed = used.filter(key => !warm.has(key) && !(key.split(" | ")[0] in SCATTER));
+  // the programs of the fluid are not for the opening
+  const missed = used.filter(key => !warm.has(key) && !(key.split(" | ")[0] in FLUID));
   return { drawn, longest, ended: !!ended.length, missed, late: warm.size - first };
 }
 
@@ -113,7 +117,8 @@ async function play({ frames = 260, at = {}, heard: hear, ...options }) {
   }
   await coming;
   ready.destroy?.();
-  return { late: [...late], idle: [...built].filter(key => !used.has(key)), used: [...used] };
+  // the pick draws one pixel in earnest too, so it is not told from its rehearsal
+  return { late: [...late], idle: [...built].filter(key => !used.has(key) && !key.startsWith("fluidPick ")), used: [...used] };
 }
 
 async function refused(gl) {

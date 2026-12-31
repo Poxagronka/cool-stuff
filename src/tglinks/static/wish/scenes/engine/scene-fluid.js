@@ -6,7 +6,7 @@ import { texture, transform, UNITS } from "./scene-gl.js";
 
 const LAG = 0.06;  // seconds that the air needs to feel that the hand has slowed down
 const STEP = 0.01; // seconds, no shorter: a screen of 120 hz gets the same eddies as one of 60
-const CAP = 13;    // radii of the hand a second. the fog is heavy: a faster hand slips through it
+const CAP = 24;    // radii of the hand a second. the fog is heavy: a faster hand slips through it
 const STILL = { uSeen: 0, uNear: [0, 0, 1, 0], uPlot: FOG.plot };
 const MAPS = { flow: "uDraft", press: "uPress", wisp: "uWisp", bed: "uBed", wake: "uWake" };
 
@@ -85,7 +85,7 @@ export class Fluid {
 
   /** where the hand was and where it is, both seen by the camera of this frame: its lean is no wind */
   hand(f, goal, dt) {
-    const last = this.at, ease = 1 - Math.exp(-14 * dt), { radius: r } = FOG;
+    const last = this.at, ease = 1 - Math.exp(-24 * dt), { radius: r } = FOG;
     if (!goal) return void (this.at = null);
     const at = this.at = last ? { ...last, x: last.x + (goal[0] - last.x) * ease, y: last.y + (goal[1] - last.y) * ease } : { x: goal[0], y: goal[1] };
     this.pick(f, at);
@@ -134,6 +134,8 @@ export class Fluid {
     // what a body sheds goes left and right by turns, once in about five widths of it
     this.way += far / r * 0.62;
     const speed = far / dt, k = speed > 1e-3 ? Math.min(speed, CAP * r) / speed / dt : 0, sway = 0.34 * Math.sin(this.way);
+    // a swing tears a wider strip out of the fog than a slow hand
+    const wide = r * (1 + 0.5 * Math.min(1, Math.max(0, speed / r - 6) / 10));
     const drive = [(move[0] - move[1] * sway) * k, (move[1] + move[0] * sway) * k];
     // a hand that has stopped lets go, or the pair that it threw would be held back by it
     this.grip = Math.max(speed > 0.6 * r ? 1 : 0.04, this.grip * Math.exp(-7 * dt));
@@ -146,7 +148,7 @@ export class Fluid {
     this.clock = clock;
     const run = (name, into, time = dt) => this.pass(name, into, f, u => {
       gl.uniform4f(u.uPath, ...(path ?? [0, 0, 0, 0]));
-      gl.uniform4f(u.uDrive, ...drive, path ? r : 0, time);
+      gl.uniform4f(u.uDrive, ...drive, path ? wide : 0, time);
       gl.uniform4f(u.uGrip, this.grip, ...thrown, this.way);
       gl.uniform4f(u.uHeavy, weight, high, 0.0044 * drift, -0.0052 * drift);
     });
@@ -155,7 +157,7 @@ export class Fluid {
     for (let i = 0; i < (this.small ? 5 : 7); i++) run("fluidPress", "press");
     run("fluidFree", "flow");
     run("fluidWisp", "wisp");
-    const shoves = speed > 1e-3 && !this.small ? SHOVES : 1;
+    const shoves = Math.min(SHOVES, Math.ceil(Math.hypot(...drive) * dt / FOG.plot[2] * this.maps.wisp[0].w * 1.5) || 1);
     for (let i = 0; i < shoves; i++) run("fluidHeap", "wisp", dt / shoves);
     run("fluidLay", "wake");
     // shorter steps of the march follow the hand. they come and go slowly, so that no tone jumps

@@ -146,11 +146,11 @@ vec2 spill(vec3 p, vec4 m, vec2 gust, vec2 roll, float limit, float strength, fl
   float thick = mix(0.024 + 0.026 * front, 0.022 + 0.012 * tear, wet);
   thick *= (1.0 - 0.23 * shear) * (1.0 - (0.48 - 0.12 * shear) * shallow);
   thick = max(0.0, mix(thick, 0.063 + 0.021 * front, flood) + 0.019 * (fold.g - 0.5) + lift);
-  float edge = 0.004 + 0.51 * limit + 0.004 * shear + soft;
+  float edge = 0.004 + 0.51 * limit + 0.004 * shear + (lift < 0.0 ? min(soft, 0.7 * thick) : soft);
   float fill = 1.0 - smoothstep(thick - edge, thick + edge, gap);
   float wash = 1.0 - smoothstep(0.0, 0.080, abs(m.g + 0.009));
   float hold = (1.0 - 0.86 * wash * (1.0 - flood)) * (1.0 - 0.94 * crest);
-  float d = density * fill * hold * smoothstep(0.015, 0.18 + 0.16 * flood * (roll.g - 0.5), m.a);
+  float d = density * fill * hold * (lift < 0.0 ? smoothstep(0.0, 0.012, thick) : 1.0) * smoothstep(0.015, 0.18 + 0.16 * flood * (roll.g - 0.5), m.a);
   d *= 1.0 - smoothstep(0.122, 0.174, p.y - max(lift, 0.0));
   // the bottom absorbs direct light on pale sand, the upper folds catch it
   float daylight = min(1.0, uLight.x + uLight.y);

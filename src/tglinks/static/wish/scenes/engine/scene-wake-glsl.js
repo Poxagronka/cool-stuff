@@ -21,8 +21,6 @@ float torn(vec3 p, float stride) {
   vec2 keep = 1.0 / (1.0 + stride * stride * vec2(110.0, 600.0));
   return 0.55 * (a.r - 0.5) * keep.x + 0.45 * (b - 0.5) * keep.y;
 }
-// neighbours take far places of the step, so that the eye finds the mean of a few of them
-float spread(vec2 f) { return fract(dot(f, vec2(0.7548777, 0.5698403))); }
 // from an even way along the ray to one with shorter steps inside the box
 float paced(float s, vec3 box) {
   return s < box.x ? s : s < box.x + box.y ? box.x + (s - box.x) / box.z : s - box.y + box.y / box.z;

@@ -30,7 +30,7 @@ vec2 valley(vec3 p, float gate, ${slope ? "vec3 rise, float strength" : "float l
   vec4 w = wake(p.xz);
   soft = min(0.09, 1.7 * stride * min(1.0, w.w + 8.0 * abs(w.x)));
   float up = max(w.x, 0.0) + soft;
-  bool inland = !outsideBasin(p.xz), shore = strength > 0.0 && p.y < (inland ? 0.174 : spillTop()) + up;
+  bool basin = !outsideBasin(p.xz), inland = basin || w.x > 0.004, shore = strength > 0.0 && p.y < (basin ? 0.174 : spillTop()) + up;
   if (!inland && !shore) return vec2(0.0);
   vec4 m = strength > 0.0 ? drainAt(p.xz) : land(p.xz);
   inland = inland && (uLayer.y > 0.0 || p.y < poolLimit(m) + up || w.x > 0.004);
@@ -46,16 +46,20 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
   if (shore) low = spill(p, m, gust, roll, limit, strength, graze, w.x + 0.07 * rag);
   if (!inland) return low;`}
   vec3 pool = floorAt(p.xz, roll, uLayer.y, m);
+  if (!basin) pool.y = 0.0;
   // fog that was carried to a place without any stands there on the ground, as far as there is one
   float brought = smoothstep(0.004, 0.035, w.x);
-  if (brought > 0.0) brought *= fade(p.xz) * (1.0 - smoothstep(BASIN_LIP - 0.3, BASIN_LIP, p.z));
+  if (brought > 0.0) brought *= fade(p.xz);
   pool.x = mix(pool.x, max(m.r, 0.0), brought * (1.0 - smoothstep(0.0, 0.08, pool.y)));
   pool.y = max(pool.y, ${FOG.dense.toFixed(2)} * brought);
+  // where the hand has swept the ground bare, no mean of a step may bring fog back
+  float left = max(0.0, pool.x + w.x - max(m.r, 0.0)), swept = w.x < 0.0 ? smoothstep(0.0, 0.035, left) : 1.0;
+  if (w.x < 0.0) soft = min(soft, 0.7 * left);
   float h = pool.x + w.x - p.y;
   if (pool.y <= 0.0 || h < -0.045 - soft - 0.09 * w.w) return low;
   float ripple = nz(turned(vec3(drift.x * 0.65, (p.y - 0.6 * w.x) * 1.16, drift.y * 0.83)) + (roll.g - 0.5) * 0.24).r;
   h += (ripple - 0.5) * mix(0.047, 0.032, uLayer.y) + 0.17 * rag;
-  float d = smoothstep(-0.016 - soft, 0.036 + 0.022 * uLayer.y + soft, h) * pool.y * (1.42 + 0.48 * ripple);
+  float d = smoothstep(-0.016 - soft, 0.036 + 0.022 * uLayer.y + soft, h) * pool.y * swept * (1.42 + 0.48 * ripple);
   if (d <= 0.0) return low;
   vec2 q = p.xz - uArch.xy;
   float throat = inlet(q - vec2(0.0, 0.17 * uLayer.y));
@@ -66,7 +70,8 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
     float x = moonLane(p.xz);
     v *= mix(1.0, 0.29 + 0.94 * exp(-10.2 * x * x), uSky.w);
   }
-  v *= 1.0 + 0.44 * pool.z;
+  // a heap shades its own foot and has a light crest, or it would be grey on the grey of the sand
+  v *= (1.0 + 0.44 * pool.z) * mix(1.0, 0.5 + 1.15 * lit, smoothstep(0.01, 0.05, w.x));
   v *= 1.0 - 0.44 * throat * (1.0 - gate);
   float glow = (0.6 + uExposure) * (1.0 - 0.41 * uLayer.y * uExposure);
   v += throat * gate * (0.13 + 0.43 * lit) * glow * (1.0 + 0.38 * pool.z);
@@ -120,12 +125,17 @@ void main() {
   vec2 start = max(vec2(near), min(top, bottom)), end = min(vec2(far), max(top, bottom));
   // the higher basin cannot start in front of its lip. a ray above the
   // near mist can skip straight to that lip or to the mist, whichever comes first.
+  // the way of the ray through the box round the hand
+  vec2 n0 = (uNear.xy - uNear.z - uEye.xz) / dir, n1 = (uNear.xy + uNear.z - uEye.xz) / dir;
+  vec2 into = min(n0, n1), out_ = max(n0, n1);
+  float a = max(max(into.x, into.y), 0.0), b = min(min(out_.x, out_.y), far), close = uNear.w * clamp((b - a) / 0.3, 0.0, 1.0);
+  float brim = spillTop() + ${FOG.high.toFixed(3)} * close;
   float room = airRoom(ndc * 0.5 + 0.5);
   if (dir.y < 0.0 && room > 0.0) {
     float lip = (BASIN_LIP - uEye.z) / dir.y;
-    float first = dy < 0.0 ? min(lip, (spillTop() - uEye.y) / dy) : lip;
+    float first = dy < 0.0 ? min(lip, (brim - uEye.y) / dy) : lip;
     float enter = max(start.x, spillEntry(uEye, dir));
-    enter = mix(enter, max(enter, first), smoothstep(0.0, 0.01, uEye.y - spillTop()));
+    enter = mix(enter, max(enter, first), smoothstep(0.0, 0.01, uEye.y - brim));
     start.x = mix(start.x, enter, room);
   }
   if (end.x <= start.x && end.y <= start.y) discard;
@@ -142,13 +152,13 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
     // integrate the last fraction so a changing step count never pops.
     float n = uSteps.x, span = end.x - start.x;
     n -= room * max(0.0, n - ${slope ? "max(3.0, span * max(12.0, 58.0 * abs(dy)))" : "max(4.0, span * max(14.0, 76.0 * abs(dy)))"});
-    // shorter steps, begun at another place in every pixel, where the hand has shaped the fog
-    vec2 n0 = (uNear.xy - uNear.z - uEye.xz) / dir, n1 = (uNear.xy + uNear.z - uEye.xz) / dir;
-    vec2 into = min(n0, n1), out_ = max(n0, n1);
-    float a = clamp(max(into.x, into.y), start.x, end.x), b = clamp(min(out_.x, out_.y), a, end.x);
-    float close = uNear.w * min(1.0, (b - a) / 0.3);
-    n += 9.0 * close;
-    float loose = mix(offset, 0.2 + 0.6 * spread(gl_FragCoord.xy), close);
+    // shorter steps where the hand has shaped the fog, each read near its middle: far from it
+    // the mask of places shows as sand, and without a mask the steps show as lines
+    a = clamp(a, start.x, end.x);
+    b = clamp(b, a, end.x);
+    close = uNear.w * min(1.0, (b - a) / 0.3);
+    n += 14.0 * close;
+    float loose = mix(offset, 0.5, 0.6 * close);
     vec3 box = vec3(a - start.x, (b - a) * (1.0 + close), 1.0 + close);
     float dt = (span + box.y - (b - a)) / n;
     for (int i = 0; i < int(ceil(n)); i++) {

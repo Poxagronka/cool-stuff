@@ -9,7 +9,7 @@ import { SHADOW } from "./scene-rays-glsl.js";
 import { FLOOR } from "./scene-coast.js";
 
 export const LIFE = 17; // seconds after the last move of the hand
-export const SHOVES = 2; // passes, because no more than two fifths of a cell may leave by one side
+export const SHOVES = 6; // passes at most: no more than two fifths of a cell may leave by one side in one
 
 const PLOT = `
 uniform vec4 uPlot;  // the corner of the map and its size
@@ -107,14 +107,14 @@ void main() {${NEAR("uDraft")}
   v *= exp(-(0.28 + 0.0006 / max(bed.g * bed.g, 4e-4)) * dt);
   // the air that the body pushed goes on for a moment when it stops
   vec2 ahead = (p - uPath.zw) / r - 1.3 * uGrip.yz / max(length(uGrip.yz), 1e-4);
-  v += 0.6 * uGrip.yz * exp(-dot(ahead, ahead) * 1.7);
+  v += 1.1 * uGrip.yz * exp(-dot(ahead, ahead) * 1.7);
   // no hand is a disc: a round one leaves a round hole in the heart of its eddy
   vec2 side = p - uPath.zw;
   float round = atan(side.y, side.x), rough = 1.0 + 0.13 * sin(3.0 * round + 1.7 * uGrip.w) + 0.09 * sin(5.0 * round - 2.3 * uGrip.w);
   float body = 1.0 - smoothstep(-1.5, 1.5, (away(p) - rough) * uDrive.z / cell.x);
   v += (uDrive.xy - uHeavy.zw - v) * body * (1.0 - exp(-34.0 * uGrip.x * dt));
   vec2 edge = smoothstep(vec2(0.0), vec2(0.05), min(vUv, 1.0 - vUv));
-  o = vec4(clamp(v, -4.0, 4.0) * edge.x * edge.y * (1.0 - bed.a), 0.0, old.w);
+  o = vec4(clamp(v, -5.0, 5.0) * edge.x * edge.y * (1.0 - bed.a), 0.0, old.w);
 }`;
 
 const GAP = `${BASE}
@@ -142,7 +142,7 @@ void main() {${NEAR("uDraft")}
   vec2 slope = 0.5 * vec2(at(uPress, vUv + x).r - at(uPress, vUv - x).r, at(uPress, vUv + y).r - at(uPress, vUv - y).r) / cell;
   vec4 old = at(uDraft, vUv), bed = at(uBed, vUv);
   float far = away(here()), stirred = min(1.0, max(1.5 * at(uWisp, vUv).w, exp(-0.25 * far * far)));
-  float want = stirred * clamp(at(uPress, vUv).r / (uDrive.w * uHeavy.x), -0.75 * bed.g, uHeavy.y);
+  float want = stirred * clamp(at(uPress, vUv).r / (uDrive.w * uHeavy.x), -0.75 * bed.g, 0.6 * uHeavy.y);
   o = vec4((old.xy - slope) * (1.0 - bed.a), 0.5 * ((e.y - w.y) / cell.x - (n.x - s.x) / cell.y), mix(old.w, want, 1.0 - exp(-10.0 * uDrive.w)));
 }`;
 
@@ -168,7 +168,7 @@ vec2 shove(vec2 p) {
   if (speed < 1e-3) return vec2(0.0);
   vec2 e = uDrive.xy / speed, t = vec2(-e.y, e.x), way = uPath.zw - uPath.xy, d = p - uPath.xy;
   d -= way * clamp(dot(d, way) / max(dot(way, way), 1e-9), 0.0, 1.0);
-  return speed * exp(-0.9 * dot(d, d) / (r * r)) * (0.46 * e + 0.3 * t * dot(d, t) / r);
+  return speed * exp(-0.9 * dot(d, d) / (r * r)) * (0.6 * e + 0.42 * t * dot(d, t) / r);
 }
 // over the side between a and b
 float over(ivec2 a, ivec2 b, float s, float cell) {
@@ -179,7 +179,7 @@ float over(ivec2 a, ivec2 b, float s, float cell) {
   float qa = texelFetch(uWisp, a, 0).x, qb = texelFetch(uWisp, b, 0).x, c = clamp(s, -0.4, 0.4);
   float creep = min(0.2, 0.011 * max(0.004, 0.5 * (A.g + qa + B.g + qb)) * uDrive.w / (cell * cell)
     // fog does not stand as a wall: what is steeper than one to one slumps at once
-    + 0.16 * smoothstep(0.7, 1.6, abs(qa - qb) / cell));
+    + 8.0 * uDrive.w * smoothstep(0.6, 1.3, abs(max(qa, 0.0) - max(qb, 0.0)) / cell));
   return (c * max(0.0, c > 0.0 ? A.g + qa : B.g + qb) + creep * (qa - qb)) * (1.0 - A.a) * (1.0 - B.a);
 }
 void main() {
@@ -191,21 +191,31 @@ void main() {
   o = q;
 }`;
 
-// what the march reads: see wake() in scene-wake-glsl.js
+// what the march reads: see wake() in scene-wake-glsl.js. the top is a mean of its
+// surroundings, or the side of a heap would stand upright for an eye close to the ground
 const LAY = `${HEAD}${AIR}${SHADOW}${PLOT}
 uniform sampler2D uBed, uDraft, uWisp;
 uniform vec4 uHeavy;
 void main() {
   vec2 p = uPlot.xy + vUv * uPlot.zw;
   vec4 bed = textureLod(uBed, vUv, 0.0), q = textureLod(uWisp, vUv, 0.0);
-  float lift = clamp(q.x + textureLod(uDraft, vUv, 0.0).w, -bed.g, uHeavy.y);
+  vec2 h = 1.0 / vec2(textureSize(uWisp, 0));
+  vec3 mean = vec3(0.0);
+  for (int i = 0; i < 9; i++) {
+    vec2 uv = vUv + 2.2 * h * vec2(i % 3 - 1, i / 3 - 1);
+    mean += (textureLod(uWisp, uv, 0.0).xyz + vec3(textureLod(uDraft, uv, 0.0).w, 0.0, 0.0)) / 9.0;
+  }
+  // torn fog is loose and takes more room than the layer it came from. a heap gets round
+  // towards its highest place, a flat cut there would be a wall
+  float lift = mean.x > 0.0 ? uHeavy.y * (1.0 - exp(-1.5 * mean.x / uHeavy.y)) : max(mean.x, -bed.g);
+  vec2 way = mean.yz / (1.0 + 2.5 * length(mean.yz));
   // a rock or a slope stands in the heap and does not wear it
   float bare = max(bed.a, smoothstep(0.03, 0.1, bed.r) * (1.0 - smoothstep(0.01, 0.1, bed.b)));
   lift = mix(lift, min(lift, 0.0), bare);
   // the stone of the arch is the lid of what goes under it
   lift = mix(min(lift, 0.0), lift, smoothstep(0.0, 0.05, vault(vec3(p.x, bed.r + bed.g + lift, p.y))));
   vec2 edge = smoothstep(vec2(0.0), vec2(0.12), min(vUv, 1.0 - vUv));
-  o = vec4(lift, q.yz * (1.0 - bare), max(q.w * (1.0 - bare), 0.8 * smoothstep(0.01, 0.07, lift))) * edge.x * edge.y;
+  o = vec4(lift, way * (1.0 - bare), max(q.w * (1.0 - bare), 0.8 * smoothstep(0.01, 0.07, lift))) * edge.x * edge.y;
 }`;
 
 export const FLUID = Object.fromEntries(Object.entries({
