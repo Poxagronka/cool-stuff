@@ -32,6 +32,7 @@ export const pause = (ms) => new Promise((go) => {
  * frame needs meanwhile stands in line behind all that were sent, for half a second.
  * `check` throws when nobody waits for them any more. `each` hears of every program
  * as it is ready, `first` is in a hurry, `background` waits for an idle page.
+ * a program that is refused gets one more try.
  */
 export async function programs(gl, sources, check, { each, first, background } = {}) {
   const later = gl.getExtension("KHR_parallel_shader_compile");
@@ -39,11 +40,11 @@ export async function programs(gl, sources, check, { each, first, background } =
   const hands = !later ? Infinity : typeof window === "undefined" ? 6 : Math.max(3, (navigator.hardwareConcurrency || 0) - 3);
   const left = Object.entries(sources), started = [], waiting = [], compiled = new Map(), linked = {};
   const rest = async () => { await (background ? idle() : pause()); check(); };
-  const send = ([name, pair]) => {
+  const send = ([name, pair], again) => {
     const prog = gl.createProgram();
     started.push(prog);
     // a triangle over the screen or the colour of a grain is read in no time
-    waiting.push({ name, prog, pair, long: pair.filter(source => source.length > 700).length });
+    waiting.push({ name, prog, pair, again, long: pair.filter(source => source.length > 700).length });
     pair.forEach((source, i) => {
       if (!compiled.has(source)) {
         const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
@@ -70,10 +71,20 @@ export async function programs(gl, sources, check, { each, first, background } =
         check();
         continue;
       }
-      const [{ name, prog, pair }] = waiting.splice(at, 1);
+      const [{ name, prog, pair, again }] = waiting.splice(at, 1);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
         const log = [gl.getProgramInfoLog(prog), ...pair.map(src => gl.getShaderInfoLog(compiled.get(src)))];
-        throw new Error(`${name}: ${log.filter(Boolean).join(" ")}`);
+        const why = `${name}: ${log.filter(Boolean).join(" ")}`;
+        if (again || gl.isContextLost()) throw new Error(why);
+        // metal refused two good programs in one night, and took the same text later, see R16
+        console.warn("wishlist scene, once more:", why);
+        gl.deleteProgram(prog);
+        for (const source of pair) {
+          gl.deleteShader(compiled.get(source));
+          compiled.delete(source);
+        }
+        send([name, pair], true);
+        continue;
       }
       const u = {};
       for (let i = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {

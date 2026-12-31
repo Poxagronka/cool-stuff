@@ -157,8 +157,9 @@ and each pipeline with its time: `/usr/bin/log show --start "<time>" --predicate
 'process == "MTLCompilerService"'` (a bare `log` is a builtin of zsh). A cold visit of a
 guest has 26 texts and 33 pipelines there before the first grain, a warm one has none.
 Metal sometimes refuses a text that it has read before: twice in the night of
-2026-12-31, once with the pairs and once without them, why is not known. `programs()`
-throws then, and the page keeps its still picture.
+2026-12-31, once with the pairs and once without them, why is not known. So
+`programs()` builds a refused program once more, with new shaders, and the console gets
+the reason. After a second refusal the page shows the still picture.
 
 **R17.** Every static file has the address `/static/<hash>/`, with one hash over
 all the files (`assets.py`), and the browser keeps it for good. A page takes the

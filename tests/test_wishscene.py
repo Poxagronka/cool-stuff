@@ -55,3 +55,23 @@ def test_a_guest_waits_for_nothing_that_only_the_owner_can_ask_for(opening):
 def test_a_worker_that_is_of_no_help_does_not_keep_the_scene(opening, kind):
     helped = opening["helped"][kind]
     assert helped["drawn"] == 1 and helped["ended"] and helped["longest"] <= 8000
+
+
+# the whirl comes alone and in a hurry, the others in a row
+@pytest.mark.parametrize("name", ["whirl", "light"])
+def test_a_program_that_is_refused_once_is_built_again(opening, name):
+    once = opening["refused"][name]
+    assert once["alive"]
+    assert {what: times for what, times in once["links"].items() if times > 1} == {name: 2}
+    assert len(once["said"]) == 1 and f"{name}: metal says no" in once["said"][0]
+
+
+def test_a_program_that_is_refused_twice_leaves_the_page_its_still_picture(opening):
+    # no scene is a picture to the page, see "broken" in test_wishweb.py
+    twice = opening["refused"]["twice"]
+    assert not twice["alive"] and twice["links"]["light"] == 2
+    assert len(twice["said"]) == 2 and all("light: metal says no" in line for line in twice["said"])
+
+
+def test_nothing_is_built_again_on_a_context_that_is_lost(opening):
+    assert opening["refused"]["lost"] == {"alive": False, "links": {"whirl": 1}, "said": []}

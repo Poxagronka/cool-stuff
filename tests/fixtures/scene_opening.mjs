@@ -2,13 +2,13 @@
 // inside the first draw that needs it, so one that a frame needs before the rehearsal has had it
 // is a stutter. it prints each of those, and what the rehearsal built for nothing. it plays the
 // opening again with a worker that builds the pipelines first, and with one that is of no help.
-// and it asks for a scene where nothing but the processor can draw one.
+// it asks for a scene where nothing but the processor can draw one, and where a program is refused.
 import path from "node:path";
 
 const load = name => import(path.resolve(name));
 const { SOURCES } = await load("scene-draw.js"), { SCATTER } = await load("scene-scatter.js");
 const { WHIRL } = await load("scene-gather-glsl.js"), { weatherPrograms } = await load("scene-weather.js");
-const { Moods } = await load("scene-moods.js"), { createScene } = await load("scene.js");
+const { Moods } = await load("scene-moods.js"), { createScene } = await load("scene.js"), { programs } = await load("scene-gl.js");
 const W = 390, H = 844, named = new Map();
 const learn = sources => { for (const [name, pair] of Object.entries(sources || {})) named.set(pair.join(), name); };
 learn({ ...SOURCES, ...SCATTER, whirl: WHIRL });
@@ -20,11 +20,12 @@ function notes(canvas, drawn) {
   let prog, vao = none, target, blend = false, func, mask, size;
   const own = {
     getExtension: () => ({ COMPLETION_STATUS_KHR: "COMPLETION_STATUS_KHR", loseContext() {} }),
-    checkFramebufferStatus: () => "FRAMEBUFFER_COMPLETE", isContextLost: () => false, getError: () => 0,
+    checkFramebufferStatus: () => "FRAMEBUFFER_COMPLETE", isContextLost: () => !!canvas.lost, getError: () => 0,
     getParameter: () => canvas.card,
     createProgram: () => ({ sources: [] }), createVertexArray: () => ({ rows: [] }),
-    shaderSource(s, text) { s.text = text; }, attachShader(p, s) { p.sources.push(s.text); },
-    getProgramParameter: (p, what) => what !== "ACTIVE_UNIFORMS" || own.uniforms(p).length,
+    shaderSource(s, text) { s.text = text; }, attachShader(p, s) { p.sources.push(s.text); }, deleteShader(s) { s.text = "deleted"; },
+    linkProgram(p) { p.refused = canvas.refuses?.(named.get(p.sources.join())); }, getProgramInfoLog: () => "metal says no",
+    getProgramParameter: (p, what) => what === "LINK_STATUS" ? !p.refused : what !== "ACTIVE_UNIFORMS" || own.uniforms(p).length,
     uniforms: p => [...p.sources.join("\n").matchAll(/uniform\s+(?:highp\s+)?\w+\s+([^;]+);/g)].flatMap(m => m[1].split(",")),
     getActiveUniform: (p, i) => ({ name: own.uniforms(p)[i].trim() }), getUniformLocation: () => ({}),
     useProgram(p) { prog = p; }, bindVertexArray(v) { vao = v || none; },
@@ -87,11 +88,11 @@ async function helped(kind, who = { owner: true }) {
   return { drawn, longest, ended: !!ended.length, missed, idle: [...warm].filter(key => !used.includes(key)), late: warm.size - first };
 }
 
-async function play({ frames = 260, at = {}, heard: hear, ...options }) {
+async function play({ frames = 260, at = {}, heard: hear, refuses, ...options }) {
   const heard = [], on = { addEventListener: (name, f) => heard.push([name, f]), removeEventListener() {} };
   const built = new Set(), late = new Set(), used = new Set();
   let next, now = 1000, ready;
-  const canvas = { clientWidth: W, clientHeight: H, ...on };
+  const canvas = { clientWidth: W, clientHeight: H, refuses, ...on };
   canvas.getContext = () => canvas.gl ??= notes(canvas, (key, warm) => {
     hear?.();
     if (!warm) used.add(key);
@@ -115,7 +116,7 @@ async function play({ frames = 260, at = {}, heard: hear, ...options }) {
   }
   await coming;
   ready.destroy?.();
-  return { late: [...late], idle: [...built].filter(key => !used.has(key)), used: [...used] };
+  return { late: [...late], idle: [...built].filter(key => !used.has(key)), used: [...used], alive: !!ready.destroy };
 }
 
 async function refused(gl) {
@@ -124,6 +125,16 @@ async function refused(gl) {
   canvas.getContext = () => gl && notes(canvas);
   return [await createScene(canvas, { seed: "live", crew }), dismissed];
 }
+
+/** the first `times` that `name` is linked it is refused. `links` counts them all, `said` is what the console got */
+async function stubborn(name, times, build = refuses => play({ weather: "storm", fog: 40, frames: 1, refuses })) {
+  const links = {}, said = [], { warn } = console;
+  console.warn = (...words) => said.push(words.map(word => word?.message ?? word).join(" "));
+  const { alive } = await build(what => (links[what] = (links[what] ?? 0) + 1) <= times && what === name);
+  console.warn = warn;
+  return { alive, links, said };
+}
+const lost = refuses => programs(notes({ lost: true, refuses }), { whirl: WHIRL }, () => {}).catch(() => ({ alive: false }));
 
 // after the landing the pointer goes through the land. then the owner pulls the fog slider to 0
 const stir = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [200 + i, (_, move) => move(W * (0.6 + 0.2 * Math.cos(i / 9)), H * (0.33 + 0.1 * Math.sin(i / 9)))]));
@@ -136,5 +147,8 @@ console.log(JSON.stringify({ slow, played: {
 }, helped: {
   works: await helped("works"), breaks: await helped("breaks"), silent: await helped("silent"),
   reduced: await helped("works", { owner: true, reduced: true }), guest: await helped("works", {}),
+}, refused: {
+  whirl: await stubborn("whirl", 1), light: await stubborn("light", 1), twice: await stubborn("light", 2),
+  lost: await stubborn("whirl", 1, lost),
 } }));
 process.exit(0);
