@@ -1,6 +1,7 @@
 import { HEAD, NOISE } from "./scene-glsl.js";
 import { FLASH, PIN, SCREEN } from "./scene-weather-glsl.js";
 import { LEADER } from "./scene-discharge.js";
+import { CLOD, FUME, GRIT, STEAM } from "./scene-impact.js";
 import { TITLE } from "./scene-coast.js";
 
 export const ARC_VS = `${HEAD}${SCREEN}${PIN}
@@ -59,7 +60,8 @@ flat out vec3 vLife;
 void main() {
   float shape = aShape.w, turn = aShape.z, t = aLife.y;
   vec3 p = aPlace.xyz;
-  float held = shape == 3.0 || shape == 4.0 || shape == 7.0 ? 1.0 : 1.0 - smoothstep(0.0, 0.32, t);
+  bool rising = shape == ${STEAM}.0 || shape == ${FUME}.0;
+  float held = rising || shape == 3.0 || shape == 4.0 || shape == 7.0 ? 1.0 : 1.0 - smoothstep(0.0, 0.32, t);
   if (held > 0.0) p += held * pin(aLife.w, p);
   vec4 c = uVP * vec4(p, 1.0);
   if (c.w <= 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -79,7 +81,7 @@ void main() {
   vLife = aLife.xyz;
   vLight = vec4(0.0);
   float flash = electric(p);
-  if (shape == 0.0 || shape == 6.0) {
+  if (shape == 0.0 || shape == 6.0 || shape == ${CLOD}.0) {
     if (shape == 6.0) {
       // project the velocity as well as the position. even a falling speck can fly towards the eye.
       vec4 v = uVP * vec4(aShape.yz, aLife.z, 0.0);
@@ -104,9 +106,10 @@ void main() {
     d.x += turn * d.y;
   } else {
     // a close beach can fill the frame. keep the drifting haze off the title.
-    float limit = (shape == 2.0 || shape == 4.0 ? 0.23 : 0.14) * uHero.z;
+    float limit = (rising ? 0.20 : shape == 2.0 || shape == 4.0 ? 0.23 : 0.14) * uHero.z;
+    if (rising) d.y += 0.90 * size.y;
     d *= min(1.0, limit / max(0.001, max(size.x, size.y)));
-    if (shape == 2.0) d.x += turn * d.y;
+    if (rising || shape == 2.0) d.x += turn * d.y;
     vec3 front = vec3(uVP[0].w, uVP[1].w, uVP[2].w);
     vec3 right = vec3(-front.z, 0.0, front.x);
     right /= max(length(right), 0.001);
@@ -116,7 +119,7 @@ void main() {
     flash += 0.28 * uFlash.w;
   }
   c.xy += d * c.w / uHero.xy;
-  float bias = shape == 3.0 || shape == 7.0 ? 0.005 : shape == 0.0 ? 0.0009 : 0.002;
+  float bias = shape == 3.0 || shape == 7.0 ? 0.005 : shape == 0.0 || shape == ${CLOD}.0 ? 0.0009 : 0.002;
   c.z -= bias * c.w;
   gl_Position = c;
   vChip = vec4(shape, alpha, flash, max(0.001, aShape.x * 0.056));
@@ -135,13 +138,31 @@ out vec4 o;
 // the coarse folds roll with each expanding parcel. their slope lights the
 // smaller curls from either sky, without another probe along each light.
 vec2 smoke(vec2 d, float r) {
-  float lift = vLife.y, seed = vLife.z;
+  float shape = vChip.x, lift = vLife.y, seed = vLife.z;
+  bool rising = shape == ${STEAM}.0 || shape == ${FUME}.0;
   vec3 q = vec3(0.25 * vRoll, 0.073 * lift) + seed;
+  if (rising) q.y += 0.23 * d.y - 0.32 * lift;
   vec2 fold = nz(q) - 0.5;
   vec2 fray = nz(2.81 * q + vec3(0.12 * fold, 0.093 * lift)) - 0.5;
-  vec2 edge = d + 0.39 * fold + 0.17 * fray;
-  float h = 1.0 - dot(edge, edge) + 0.46 * fold.g + 0.31 * fray.r;
-  float body = smoothstep(-0.02, 0.79, h) * (1.0 - smoothstep(0.54, 1.0, r));
+  float h, body;
+  if (rising) {
+    // a narrow foot feeds the rolls. let the wind tear holes in the widening top.
+    float up = 0.5 + 0.5 * d.y, fan = smoothstep(0.04, 0.73, up);
+    float x = abs(d.x + (0.17 + 1.06 * up) * fold.r + 0.56 * up * fray.g);
+    float neck = mix(0.34, 0.14, smoothstep(0.18, 1.62, lift));
+    h = 1.0 - x / mix(neck, 0.84, fan) + (0.39 + 1.5 * fan) * fold.g + 0.91 * up * fray.r;
+    body = smoothstep(-0.17, 0.81, h) * smoothstep(0.0, 0.09, up)
+      * (1.0 - smoothstep(0.52 + 0.29 * fold.r, 1.0, up)) * (1.0 - smoothstep(0.68, 1.0, abs(d.x)));
+  } else if (shape == 5.0 || shape == ${GRIT}.0) {
+    // the ground shears dust into a low bank with soft ends, even in the last thin folds
+    h = 0.82 - abs(d.y + 0.87 * fold.g + 0.43 * fray.r) + 0.93 * fold.r + 0.57 * fray.g;
+    body = smoothstep(-0.16, 0.77, h) * (1.0 - smoothstep(0.24, 1.0, abs(d.x)))
+      * (1.0 - smoothstep(0.58, 1.0, abs(d.y)));
+  } else {
+    vec2 edge = d + 0.39 * fold + 0.17 * fray;
+    h = 1.0 - dot(edge, edge) + 0.46 * fold.g + 0.31 * fray.r;
+    body = smoothstep(-0.02, 0.79, h) * (1.0 - smoothstep(0.54, 1.0, r));
+  }
   body *= 0.84 + 0.53 * fold.r + 0.32 * fray.g;
   vec2 slope = vec2(dFdx(h), dFdy(h)) / max(0.0001, fwidth(d.x));
   vec2 n = -slope * inversesqrt(2.0 + dot(slope, slope));
@@ -150,10 +171,12 @@ vec2 smoke(vec2 d, float r) {
   // soot is dark against the bank. sky catches its folds above the trees.
   float high = smoothstep(0.22, 0.84, lift + 0.39 * d.y + 0.22 * fold.g);
   float rim = 1.0 - smoothstep(0.38, 0.88, h);
-  float sky = vChip.x == 5.0 ? 0.66 : mix(0.025, 0.63, high);
+  float sky = shape == 5.0 || shape == ${STEAM}.0 ? 0.66 : mix(0.025, 0.63, high);
+  if (shape == ${FUME}.0) sky *= 0.29;
   float v = (sky + 0.21 * fold.r + 0.13 * fray.g) * uExposure;
   v += (0.041 + 0.22 * high + 0.76 * rim) * lit * uKey.w;
   float below = vLife.x * (0.12 + 0.61 * rim - 0.11 * d.y);
+  if (shape == ${GRIT}.0) return vec2(0.029 + 0.14 * max(0.0, v) + 0.041 * min(1.0, flash), body);
   return vec2(expose(max(0.024, v), below + flash), body);
 }
 
@@ -175,10 +198,11 @@ void main() {
   float shape = vChip.x, a = vChip.y, v = vLife.x;
   vec2 d = vUv;
   float r = dot(d, d);
-  if (shape == 0.0 || shape == 6.0) {
+  if (shape == 0.0 || shape == 6.0 || shape == ${CLOD}.0) {
     float side = abs(d.x) + 0.24 * d.y;
+    if (shape == ${CLOD}.0) side = abs(d.x + 0.23 * d.y) + (0.43 + 0.31 * vLife.z) * abs(d.y);
     a *= 1.0 - smoothstep(0.57, 1.0, max(abs(d.y), side));
-    if (shape == 0.0) v *= mix(0.52, 1.18, smoothstep(-0.3, 0.05, d.x + 0.31 * d.y));
+    if (shape != 6.0) v *= mix(0.52, 1.18, smoothstep(-0.3, 0.05, d.x + 0.31 * d.y));
     else a *= 0.34 + 0.66 * smoothstep(-1.0, 0.18, d.y);
   } else if (shape == 3.0) {
     vec2 fire = flame(d);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build } from "./scene-build.js";
 import { ARCH, FIR, PEAK, SAND, SEA } from "./scene-coast.js";
 import { LEADER } from "./scene-discharge.js";
-import { CHIPS, Sprites } from "./scene-impact.js";
+import { CHIPS, CLOD, FUME, GRIT, STEAM, Sprites } from "./scene-impact.js";
 import { Moods } from "./scene-moods.js";
 import { Storm } from "./scene-storm.js";
 import { windAt } from "./scene-wind.js";
@@ -26,6 +26,12 @@ function frame(s, dt, time, extra = 1) {
   return batch.data.slice(0, batch.count * 12);
 }
 
+function particles(rows, shape) {
+  const list = [];
+  for (let k = 0; k < rows.length; k += 12) if (rows[k + 7] === shape) list.push(rows.subarray(k, k + 12));
+  return list;
+}
+
 const eps = 1e-5;
 for (const [kind, end] of [25, 9.5, 9, 5.5, 8].entries()) {
   const s = storm();
@@ -36,14 +42,15 @@ for (const [kind, end] of [25, 9.5, 9, 5.5, 8].entries()) {
     const rows = frame(s, t - prev, t);
     prev = t;
     assert.ok(rows.every(Number.isFinite));
-    const max = (...shapes) => rows.reduce((a, v, i) => i % 12 === 3 && shapes.includes(rows[i + 4]) ? Math.max(a, v) : a, 0);
+    const max = (...shapes) => rows.reduce((a, v, i) =>
+      i % 12 === 3 && (!shapes.length || shapes.includes(rows[i + 4])) ? Math.max(a, v) : a, 0);
     if (t < 0 || t >= last) assert.equal(rows.length, 0);
-    if (t === eps || t === last - eps) assert.ok(max(0, 1, 2, 3, 4, 5, 6, 7) < 1e-5);
+    if (t === eps || t === last - eps) assert.ok(max() < 1e-5);
     if (t === 1 || t === 7) assert.equal(max(3) > 0, kind === FIR);
     if (t === 1) assert.equal(max(6) > 0, kind === FIR || kind === ARCH);
-    if (t === 15) assert.equal(max(0) > 0, kind !== SEA);
-    if (t === end - 1) assert.ok(max(2, 5) > 0);
-    if (t >= end - eps) assert.ok(max(2, 5) < 1e-5);
+    if (t === 15) assert.equal(max(0, CLOD) > 0, kind !== SEA);
+    if (t === end - 1) assert.ok(max(2, 5, STEAM, FUME, GRIT) > 0);
+    if (t >= end - eps) assert.ok(max(2, 5, STEAM, FUME, GRIT) < 1e-5);
   }
 }
 
@@ -72,7 +79,7 @@ for (const kind of [FIR, PEAK, ARCH, SAND]) {
     const moving = frame(run, 1.3, 1.3), landed = frame(run, 5.7, 7);
     for (const rows of kind === PEAK ? [moving, landed] : [landed]) {
       for (let k = 0; k < rows.length; k += 12) {
-        if (rows[k + 7] !== 0) continue;
+        if (rows[k + 7] !== (kind === SAND ? CLOD : 0)) continue;
         const top = surface(rows[k], rows[k + 2]);
         if (top < 0) continue;
         const gap = rows[k + 1] - top;
@@ -84,6 +91,37 @@ for (const kind of [FIR, PEAK, ARCH, SAND]) {
   assert.ok(checked > 0);
 }
 
+// the lower rung can drop alternate folds but must still span the gap back to the source
+for (const extra of [1, 0.16]) {
+  for (const kind of [SEA, ARCH, PEAK, SAND]) {
+    const s = storm();
+    strike(s, kind);
+    let prev = 0;
+    for (const t of [0.35, 0.8, 1.6, 3, 5]) {
+      const rows = frame(s, t - prev, t, extra), hit = s.events[0].hit;
+      const of = shape => particles(rows, shape);
+      prev = t;
+      if (kind === SEA || kind === ARCH) {
+        const folds = of(kind === SEA ? STEAM : FUME);
+        assert.ok(folds.length >= 2 && folds.every(r => hit.every((v, i) => Math.abs(r[i] - v) < eps)));
+        if (t >= 0.8) assert.ok(folds.some(r => r[5] > 1.5 * r[4] && r[3] > 0));
+      } else if (kind === PEAK && t >= 1.6) {
+        const bank = of(5);
+        assert.ok(bank.length >= 3 && bank.every(r => r[5] < 0.5 * r[4] && r[2] > hit[2] + 0.15));
+        assert.ok(Math.max(...bank.map(r => r[1])) - Math.min(...bank.map(r => r[1])) < Math.min(...bank.map(r => r[5])));
+      } else if (kind === SAND && t === 0.35) {
+        const clods = of(CLOD), sparks = of(6);
+        assert.ok(clods.some(r => r[1] > hit[1]) && clods.every(r => r[8] <= 0.11));
+        assert.ok(sparks.length >= 3 && sparks.length <= 6 && sparks.every(r => r[8] === 1));
+        assert.ok(of(GRIT).some(r => r[3] > 0.25 && r[1] > hit[1]));
+      } else if (kind === SAND && t >= 3) {
+        assert.equal(of(6).length, 0);
+        assert.ok(of(GRIT).some(r => r[0] > hit[0] && r[5] < 0.4 * r[4]));
+      }
+    }
+  }
+}
+
 // the quick spray of white wood gives way to narrow flames and two glowing cuts
 for (const extra of [1, 0.16]) {
   const s = storm();
@@ -91,11 +129,7 @@ for (const extra of [1, 0.16]) {
   const h = mesh.trees.roots[s.target.i + 3];
   for (let j = 0; j <= 2000; j++) {
     const rows = frame(s, j ? 0.01 : LEADER, j / 100, extra);
-    const of = shape => {
-      const list = [];
-      for (let k = 0; k < rows.length; k += 12) if (rows[k + 7] === shape) list.push(rows.subarray(k, k + 12));
-      return list;
-    };
+    const of = shape => particles(rows, shape);
     if (j === 55) assert.ok(of(6).filter(r => r[8] > 0.8 && Math.hypot(r[5], r[6], r[10]) > 0).length >= (extra === 1 ? 130 : 19));
     if (j === 140) assert.ok(of(6).some(r => r[8] < 0.6));
     if (j === 500 || j === 800) {

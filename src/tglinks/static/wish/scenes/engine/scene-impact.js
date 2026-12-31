@@ -2,7 +2,9 @@ import { ARCH, FIR, MOVE, PEAK, SAND, SEA, rngOf } from "./scene-coast.js";
 import { LEADER } from "./scene-discharge.js";
 
 export const CHIPS = 448;
+export const STEAM = 8, FUME = 9, GRIT = 10, CLOD = 11;
 const SETTLE = 19;
+const RUNOUT = 0.34;
 const smooth = (a, b, x) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -101,14 +103,25 @@ export class Impact {
   scatter(targets) {
     const { kind, scale: s, rnd } = this, [x, y, z] = this.hit;
     const water = kind === SEA, slide = kind === PEAK;
+    this.chute = 0;
+    if (slide) {
+      // send the snow and dust around a spur only if the side is appreciably lower
+      const path = dx => targets.floor(x + dx, z + RUNOUT) + targets.floor(x + dx * 0.5, z + RUNOUT * 0.5);
+      let lowest = path(0);
+      for (const dx of [-0.16, 0.16]) {
+        const height = path(dx) + 0.08;
+        if (height < lowest) { this.chute = dx; lowest = height; }
+      }
+    }
     for (let i = 0; i < (water ? 64 : 20); i++) {
       const a = rnd(), b = rnd(), c = rnd(), angle = i * 2.4 + 0.37 * b;
       const range = s * (water ? 0.14 + 0.09 * b : 0.035 + (kind === ARCH ? 0.12 : 0.16) * b);
-      const dx = Math.cos(angle) * range, dz = slide ? 0.19 + 0.28 * b : Math.sin(angle) * range;
+      const dz = slide ? 0.19 + 0.28 * b : Math.sin(angle) * range;
+      const dx = Math.cos(angle) * range + this.chute * dz / RUNOUT;
       const floor = water ? 0 : targets.floor(x + dx, z + dz);
-      const up = s * (water ? 0.49 + 0.57 * a : kind === SAND ? 0.12 + 0.27 * a : 0.17 + 0.46 * a);
+      const up = s * (water ? 0.49 + 0.57 * a : kind === SAND ? 0.42 + 0.35 * a : 0.17 + 0.46 * a);
       const gravity = 0.96 * s;
-      const flight = slide ? 1.4 + b : (up + Math.sqrt(up * up + 4 * gravity * Math.abs(y - floor))) / (2 * gravity);
+      const flight = slide ? 1.7 + 0.9 * b : (up + Math.sqrt(up * up + 4 * gravity * Math.abs(y - floor))) / (2 * gravity);
       this.pieces.push({ a, b, c, dx, dz, floor, gravity, flight, end: SETTLE - 4 * (1 - c) });
     }
     if (kind === FIR || kind === ARCH) {
@@ -144,13 +157,13 @@ export class Impact {
 
   debris(batch, targets) {
     const { age, kind, scale: s, pieces } = this, [x, y, z] = this.hit;
-    const slide = kind === PEAK, water = kind === SEA, wood = kind === FIR;
+    const slide = kind === PEAK, water = kind === SEA, wood = kind === FIR, sand = kind === SAND;
     for (let i = 0; i < pieces.length; i++) {
       const { a, b, c, dx, dz, floor, gravity, flight, end } = pieces[i];
       const t = age - c * c * (slide ? 1.1 : water ? 0.33 : 0.13);
       if (t <= 0 || (water ? t >= flight : age >= end)) continue;
       const sink = smooth(end - 3.5, end, age), f = Math.min(1, t / flight);
-      const run = slide ? smooth(0, 1, f * f) : water ? 0.16 + 0.84 * f : f;
+      const run = slide ? smooth(0, 1, f) : water ? 0.16 + 0.84 * f : f;
       const px = x + dx * run, pz = z + dz * run;
       // the far lip can be higher than the launch. land on it from above.
       let h = y + f * (floor - y) + gravity * flight * flight * f * (1 - f);
@@ -159,58 +172,79 @@ export class Impact {
         const bounce = Math.min(1, (t - flight) / (0.14 + 0.13 * a));
         h = floor + s * 0.06 * a * bounce * (1 - bounce);
       }
-      const size = s * (0.005 + 0.007 * c) * (slide ? 1.45 : water ? 0.5 : kind === SAND ? 0.72 : 1);
+      const size = s * (0.005 + 0.007 * c) * (water ? 0.5 : sand ? 1.29 - 0.49 * smooth(0.5, 1, f) : 1);
       const turn = water ? dx * (2 * f - 1) : (wood ? 0.87 + c * 1.4 : 5 * c) + 6 * (f - 1);
       let alpha = batch.share(i, pieces.length) * smooth(0, 0.04, t) * (1 - sink);
       if (water) alpha *= 1 - smooth(0.66, 1, f);
-      const tone = water ? 0.94 : slide ? 0.51 + 0.42 * a : a < 0.37 ? 0.06 : (wood ? 0.38 : 0.21) + 0.42 * a;
+      const tone = water ? 0.94 : slide ? 0.74 + 0.25 * a : sand ? 0.03 + 0.07 * a
+        : a < 0.37 ? 0.06 : (wood ? 0.38 : 0.21) + 0.42 * a;
       batch.add(px, h + size * (0.22 - sink), pz, alpha, size * (wood ? 0.66 : 1), size * (wood ? 2.8 : 1.45),
-        turn, 0, tone, t, b, this.pin);
+        turn, sand ? CLOD : 0, tone, t, b, this.pin);
     }
     if (this.filings && age < 2.17) this.sparks(batch);
   }
 
   smoke(batch, wind, targets) {
     const { age, kind, scale: s } = this;
-    const fir = kind === FIR, slide = kind === PEAK, steam = kind === SEA, dust = slide || kind === SAND;
+    const fir = kind === FIR, steam = kind === SEA;
     const unit = fir ? this.h : s * 0.29;
+    // snow lifts from the moving front. a fresh fold must not start back at the summit.
+    const run = kind === PEAK ? smooth(0, 2.45, age) : 0;
+    const front = this.hit[2] + RUNOUT * run, side = this.chute * run;
+    const floor = kind === PEAK ? targets.floor(this.hit[0] + side, front) : 0;
     const end = (fir ? 1 - 0.59 * smooth(9, 21, age) : 1) * (1 - smooth(fir ? 19 : this.haze * 0.53, this.haze, age));
     const detail = smooth(0.16, 0.86, batch.extra) * (fir ? 1 - smooth(12, 16, age) : 1);
     for (const p of this.cloud) {
       const { a, b, seed, burst, life, i } = p, t = age - p.birth;
       if (t >= life) continue;
-      // the slow upper folds overlap. let every other one carry the column there.
+      // as the older folds overlap, every other one can carry their weight
       const plume = fir && !burst;
-      const thin = plume ? 1 - detail * (1 - smooth(1.7, 2.85, t)) : 1 - detail;
+      const thin = burst ? 1 - detail : 1 - detail * (1 - smooth(1.7, 2.85, t));
       const share = i % 2 ? 1 - thin : 1 + 0.64 * thin;
       if (!share) continue;
       const grow = Math.log1p(t * (burst ? 2.65 - 0.46 * i : 1.1)), cool = t / life;
       const travel = wind[1] - p.travel;
       const drift = travel * (plume ? 0.1 + 0.156 * cool : 0.061 + 0.13 * cool);
       const curl = 0.074 * Math.sin(1.9 * t + 6.28 * a) * cool;
-      let x = p.x + unit * (drift + curl + (burst ? 0.28 : 0.078) * (b - 0.5) * grow);
-      let z = p.z + unit * (0.059 - 0.22 * drift);
-      let y = p.y + unit * grow * ((plume ? 1.04 : steam ? 0.55 : 0.34) + 0.08 * a);
-      if (kind === SAND) {
-        x += s * (b - 0.5) * 0.13 * grow;
-        // airborne dust follows the strand without jumping over every pebble
-        y = Math.max(p.y, targets.ground(x, z, 0)) + s * (0.012 + 0.029 * grow);
-      } else if (slide) {
-        const run = (0.26 + 0.21 * b) * smooth(0, 2.4, t);
-        x += (a - 0.5) * 0.55 * run;
-        z += run;
-        y = targets.floor(x, z) + s * (0.019 + 0.041 * grow);
-      }
-      const width = burst ? 0.31 + 0.4 * grow : plume ? 0.33 + 0.152 * grow : 0.2 + 0.23 * grow;
-      const w = unit * width * (0.85 + 0.29 * b) * (fir ? 1 : 0.69);
-      const h = plume ? unit * (0.75 + 0.038 * grow) * (1 + 0.41 * thin / (1 + t)) : w * (dust ? 0.67 : 1.07);
-      const density = burst ? (fir ? 0.29 : 0.32) : plume ? 0.195 + 0.33 * Math.exp(-1.35 * t) : 0.19;
-      const alpha = density * smooth(0, burst ? 0.16 : 0.19, t)
+      const fade = smooth(0, burst ? 0.16 : 0.19, t)
         * (1 - smooth(burst ? 0.45 : 0.58, 1, cool)) * (1 - 0.25 * cool) * end * share;
-      const heat = (fir ? this.light + 0.17 * this.ember : kind === ARCH ? 0.51 : 0) * Math.exp(-1.7 * t);
-      const lift = fir ? (y - this.y) / unit - 0.83 : grow;
+      if (steam || kind === ARCH) {
+        // let the tips part in the wind while their feet stay together at the crack
+        const height = (0.21 + (burst ? 0.78 : 0.51) * grow) * (steam ? 1 : 0.76);
+        const width = (burst ? 0.25 + 0.24 * grow : 0.13 + 0.11 * grow) * (0.84 + 0.26 * b);
+        const fan = Math.sin(i * 2.4 + this.phase) * (burst ? 0.16 : 0.11) * grow;
+        batch.add(p.x, p.y, p.z, fade * (burst ? 0.35 : 0.13), unit * width, unit * height,
+          (drift + curl + fan) / height, steam ? STEAM : FUME, steam ? 0 : 0.51 * Math.exp(-1.7 * t), grow, seed, this.pin);
+        continue;
+      }
+      if (kind === PEAK) {
+        const x = p.x + side + s * ((b - 0.5) * (0.04 + 0.15 * run) + 0.014 * travel);
+        const w = s * (0.12 + 0.049 * run + 0.031 * grow);
+        batch.add(x, floor + s * (0.022 + 0.036 * a), front, fade * (burst ? 0.25 : 0.12),
+          w, w * (0.39 + 0.10 * a), curl, 5, 0, grow, seed, this.pin);
+        continue;
+      }
+      if (kind === SAND) {
+        const x = p.x + s * (0.04 * travel + (b - 0.5) * 0.15 * grow);
+        const z = p.z + s * (0.023 - 0.045 * drift);
+        const lift = burst ? 0.13 * grow * Math.exp(-1.45 * t) : 0;
+        const y = Math.max(p.y, targets.ground(x, z, 0)) + s * (0.014 + lift);
+        const w = s * (0.12 + 0.087 * grow);
+        batch.add(x, y, z, fade * (burst ? 0.49 * Math.exp(-0.74 * t) : 0.078),
+          w, s * (0.052 + 1.6 * lift), curl, GRIT, 0, grow, seed, this.pin);
+        continue;
+      }
+      const x = p.x + unit * (drift + curl + (burst ? 0.28 : 0.078) * (b - 0.5) * grow);
+      const z = p.z + unit * (0.059 - 0.22 * drift);
+      const y = p.y + unit * grow * ((plume ? 1.04 : 0.34) + 0.08 * a);
+      const width = burst ? 0.31 + 0.4 * grow : 0.33 + 0.152 * grow;
+      const w = unit * width * (0.85 + 0.29 * b);
+      const h = plume ? unit * (0.75 + 0.038 * grow) * (1 + 0.41 * thin / (1 + t)) : w * 1.07;
+      const density = burst ? 0.29 : 0.195 + 0.33 * Math.exp(-1.35 * t);
+      const heat = (this.light + 0.17 * this.ember) * Math.exp(-1.7 * t);
+      const lift = (y - this.y) / unit - 0.83;
       const lean = plume ? (0.12 + 0.49 * cool) * travel / (0.08 + t) : (b - 0.5) * grow * 0.37;
-      batch.add(x, y, z, alpha, w, h, lean, steam || dust ? 5 : 2, heat, lift, seed, this.pin);
+      batch.add(x, y, z, fade * density, w, h, lean, 2, heat, lift, seed, this.pin);
       if (plume && t < 1.7) {
         const spark = smooth(0, 0.07, t) * (1 - smooth(0.31, 0.57 + a, t)) * (this.light + 0.47 * this.ember);
         batch.add(x + s * (seed - 0.31) * 0.062 * t, y + s * 0.061 * t, z, spark * Math.min(1, share),
@@ -255,12 +289,22 @@ export class Impact {
       const radius = s * 0.173 * (1 - Math.exp(-4.3 * age));
       for (let i = 0; i < 12; i++) {
         const a = i * 2.4, b = this.pieces[i].b, r = radius * (0.87 + 0.23 * b);
+        const share = batch.share(Math.max(0, i - 6), 6);
+        // spend alternate tufts of sand on hot grains as the glass forms
+        if (kind === SAND && i % 2) {
+          const vx = 0.31 * Math.sin(a), vy = 0.52 + 0.31 * b, vz = 0.19 * Math.cos(a);
+          const streak = s * 0.042, hot = smooth(0, 0.04, age) * (1 - smooth(0.44, 0.85, age));
+          batch.add(x + s * age * vx, y + s * age * (vy - 0.85 * age), z + s * age * vz,
+            hot * share, s * 0.008, streak * vx, streak * (vy - 1.7 * age), 6, 1, age, streak * vz, this.pin);
+          continue;
+        }
         const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
         const floor = kind === PEAK ? targets.floor(px, pz) : kind === SEA ? 0.02 : y;
         const w = s * 0.037 + 0.31 * radius;
-        const alpha = (kind === FIR ? 0.12 : 0.21) * pulse * batch.share(Math.max(0, i - 6), 6);
+        const alpha = (kind === FIR ? 0.12 : kind === SAND ? 0.41 : 0.21) * pulse * share;
+        const shape = kind === SAND ? GRIT : kind === SEA || kind === PEAK ? 5 : 2;
         batch.add(px, floor + s * age * (0.026 + 0.059 * b), pz, alpha,
-          w, 0.48 * w, 0.45 * Math.sin(a), kind === SEA || kind === PEAK ? 5 : 2, pulse, age, b, this.pin);
+          w, 0.48 * w, 0.45 * Math.sin(a), shape, pulse, age, b, this.pin);
       }
       batch.add(x, y, z, smooth(0, 0.031, age) * (1 - smooth(0.075, 0.46, age)),
         s * 0.212, s * 0.212, 0, 1, 1, age, 0, this.pin);
