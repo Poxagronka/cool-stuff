@@ -22,6 +22,11 @@ float grain(vec2 f) {
   return fract((p.x + p.y) * p.z);
 }
 `;
+// two bodies in one text, and `uPart` chooses. the driver reads a text once, and its textures are
+// most of that price: one program for two passes with the same look costs hardly more than one.
+export const either = (first, second) => `
+uniform int uPart;
+void main() { if (uPart == 0) ${first}(); else ${second}(); }`;
 export const NOISE = `
 uniform sampler3D uNoise;
 uniform float uTime;
@@ -38,7 +43,7 @@ export const AIR = `${NOISE}${LIGHT}${COAST}`;
 
 export const PLACE = `${AIR}${SKYLIGHT}`;
 
-const STONE = `${PLACE}
+export const STONE = `${PLACE}
 const vec3 ORIGINAL = vec3(${RELIEF.join(", ")});
 // preserve the seeded ridge highlights when the key moves
 float relight(float tone, vec3 n, float facing) {
@@ -184,12 +189,9 @@ void main() {
   o = vec4(vec3(clamp(dusty(v), 0.0, 0.94)), 1.0) * cover;
 }`;
 
-export const ROCK_VS = `${HEAD}${VIEW}${SPRITE}${STONE}${SHORE}${FLY}${POINT_LIGHT}${GRAINS}
-layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec4 aMeta; // tone, random, size, depth on a cut side
-layout(location = 2) in vec3 aNormal;
-out float vA;
-void main() {
+// the grains of the land. those of the sea are the other half of the program
+export const ROCK_POINT = `
+void drawRock() {
   float left = 0.0; bool lead;
   if (uFlight >= 0.0 && airborne(aPos, aMeta.y, false, left, lead)) return;
   float tag = floor(aMeta.w * 255.0 + 0.5), rnd = aMeta.y;
