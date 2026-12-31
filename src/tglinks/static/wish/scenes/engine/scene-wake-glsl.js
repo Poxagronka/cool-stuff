@@ -4,7 +4,7 @@
 export const WAKE = `
 uniform sampler2D uWake;
 uniform vec4 uPlot; // the corner of the map and its size
-uniform vec4 uNear; // centre x z of a box round the hand, half its size, how much finer the steps are there
+uniform vec4 uNear; // centre x z of a round place about the hand, its radius, how much finer the steps are there
 uniform float uSeen; // 1 while the wake lives, 0 for the untouched fog
 float soft = 0.0; // half of how much a torn top may rise or fall inside one step of the march
 
@@ -21,7 +21,7 @@ float torn(vec3 p, float stride) {
   vec2 keep = 1.0 / (1.0 + stride * stride * vec2(110.0, 600.0));
   return 0.55 * (a.r - 0.5) * keep.x + 0.45 * (b - 0.5) * keep.y;
 }
-// from an even way along the ray to one with shorter steps inside the box
+// from an even way along the ray to one with shorter steps inside that place
 float paced(float s, vec3 box) {
   return s < box.x ? s : s < box.x + box.y ? box.x + (s - box.x) / box.z : s - box.y + box.y / box.z;
 }

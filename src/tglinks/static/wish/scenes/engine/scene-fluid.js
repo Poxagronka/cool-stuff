@@ -7,12 +7,13 @@ import { texture, transform, UNITS } from "./scene-gl.js";
 const LAG = 0.06;  // seconds that the air needs to feel that the hand has slowed down
 const STEP = 0.01; // seconds, no shorter: a screen of 120 hz gets the same eddies as one of 60
 const CAP = 24;    // radii of the hand a second. the fog is heavy: a faster hand slips through it
+const LOOK = 0.05; // seconds between two looks for the ground: to read an answer back holds up a frame
 const STILL = { uSeen: 0, uNear: [0, 0, 1, 0], uPlot: FOG.plot };
 const MAPS = { flow: "uDraft", press: "uPress", wisp: "uWisp", bed: "uBed", wake: "uWake" };
 
 export class Fluid {
   constructor(gl, small) {
-    Object.assign(this, { gl, small, maps: {}, quiet: LIFE, left: 0, close: 0, way: 0, grip: 0, push: [0, 0], shown: STILL });
+    Object.assign(this, { gl, small, maps: {}, quiet: LIFE, left: 0, close: 0, way: 0, wait: 0, grip: 0, push: [0, 0], shown: STILL });
     const [, , w, d] = FOG.plot, wide = small ? 160 : 256, size = [wide, Math.round(wide * d / w)];
     gl.activeTexture(gl.TEXTURE0 + UNITS.uWake);
     for (const key in MAPS) this.maps[key] = Array.from({ length: key === "bed" || key === "wake" ? 1 : 2 }, () => this.target(...size));
@@ -59,9 +60,11 @@ export class Fluid {
     return [cam.eye[0] + ray[0] * l, cam.eye[2] + ray[2] * l];
   }
 
-  /** asks the gpu how far the fog under the pointer is. the answer comes a frame or two later */
-  pick(f, at) {
+  /** asks the gpu how far the fog under the pointer is. the answer is read at the next look */
+  pick(f, at, dt) {
     const { gl } = this;
+    if ((this.wait -= dt) > 0) return;
+    this.wait = LOOK;
     if (this.asked) {
       const state = gl.clientWaitSync(this.asked, 0, 0);
       if (state === gl.TIMEOUT_EXPIRED) return;
@@ -86,15 +89,15 @@ export class Fluid {
   /** where the hand was and where it is, both seen by the camera of this frame: its lean is no wind */
   hand(f, goal, dt) {
     const last = this.at, ease = 1 - Math.exp(-24 * dt), { radius: r } = FOG;
-    if (!goal) return void (this.at = null);
+    if (!goal) return void (this.at = null, this.wait = 0);
     const at = this.at = last ? { ...last, x: last.x + (goal[0] - last.x) * ease, y: last.y + (goal[1] - last.y) * ease } : { x: goal[0], y: goal[1] };
-    this.pick(f, at);
+    this.pick(f, at, dt);
     // a fir or a small rock in front hides the hand for a moment, and it goes on behind it
     this.lost = this.found ? 0 : (this.lost ?? 0) + dt;
     const found = this.found || (this.lost < 0.25 ? at.far : 0);
     if (!found) return void (at.far = 0);
     // from a rock to the fog behind it the hand is lifted and set down again
-    const jump = !at.far || Math.abs(found - at.far) > 3 * r, before = jump ? found : at.far;
+    const jump = !at.far || Math.abs(found - at.far) > 5 * r, before = jump ? found : at.far;
     at.far = jump ? found : before + Math.max(-14 * r * dt, Math.min(14 * r * dt, (found - before) * (1 - Math.exp(-9 * dt))));
     const b = this.place(f, at, at.far), [x, z, w, d] = FOG.plot;
     if (b[0] < x || b[1] < z || b[0] > x + w || b[1] > z + d) return void (at.far = 0);
@@ -154,7 +157,7 @@ export class Fluid {
     });
     run("fluidMove", "flow");
     run("fluidGap", "press");
-    for (let i = 0; i < (this.small ? 5 : 7); i++) run("fluidPress", "press");
+    for (let i = 0; i < 5; i++) run("fluidPress", "press");
     run("fluidFree", "flow");
     run("fluidWisp", "wisp");
     const shoves = Math.min(SHOVES, Math.ceil(Math.hypot(...drive) * dt / FOG.plot[2] * this.maps.wisp[0].w * 1.5) || 1);

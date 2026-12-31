@@ -125,10 +125,12 @@ void main() {
   vec2 start = max(vec2(near), min(top, bottom)), end = min(vec2(far), max(top, bottom));
   // the higher basin cannot start in front of its lip. a ray above the
   // near mist can skip straight to that lip or to the mist, whichever comes first.
-  // the way of the ray through the box round the hand
-  vec2 n0 = (uNear.xy - uNear.z - uEye.xz) / dir, n1 = (uNear.xy + uNear.z - uEye.xz) / dir;
-  vec2 into = min(n0, n1), out_ = max(n0, n1);
-  float a = max(max(into.x, into.y), 0.0), b = min(min(out_.x, out_.y), far), close = uNear.w * clamp((b - a) / 0.3, 0.0, 1.0);
+  // the way of the ray through the round place about the hand. the steps get shorter by and by
+  // towards its middle: a sudden edge would show as lines on the sand
+  vec2 to = uNear.xy - uEye.xz;
+  float mid = dot(to, dir) / dot(dir, dir), depth = max(0.0, 1.0 - dot(to - mid * dir, to - mid * dir) / (uNear.z * uNear.z));
+  float reach = uNear.z * sqrt(depth) / length(dir), a = max(mid - reach, 0.0), b = min(mid + reach, far);
+  float close = uNear.w * smoothstep(0.0, 1.0, depth) * clamp((b - a) / 0.3, 0.0, 1.0);
   float brim = spillTop() + ${FOG.high.toFixed(3)} * close;
   float room = airRoom(ndc * 0.5 + 0.5);
   if (dir.y < 0.0 && room > 0.0) {
@@ -156,7 +158,7 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
     // the mask of places shows as sand, and without a mask the steps show as lines
     a = clamp(a, start.x, end.x);
     b = clamp(b, a, end.x);
-    close = uNear.w * min(1.0, (b - a) / 0.3);
+    close = uNear.w * smoothstep(0.0, 1.0, depth) * min(1.0, (b - a) / 0.3);
     n += 14.0 * close;
     float loose = mix(offset, 0.5, 0.6 * close);
     vec3 box = vec3(a - start.x, (b - a) * (1.0 + close), 1.0 + close);

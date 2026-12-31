@@ -201,16 +201,18 @@ void main() {
   vec4 bed = textureLod(uBed, vUv, 0.0), q = textureLod(uWisp, vUv, 0.0);
   vec2 h = 1.0 / vec2(textureSize(uWisp, 0));
   vec3 mean = vec3(0.0);
+  float bare = 0.0;
   for (int i = 0; i < 9; i++) {
     vec2 uv = vUv + 2.2 * h * vec2(i % 3 - 1, i / 3 - 1);
     mean += (textureLod(uWisp, uv, 0.0).xyz + vec3(textureLod(uDraft, uv, 0.0).w, 0.0, 0.0)) / 9.0;
+    // a rock or a slope stands in the heap and does not wear it
+    vec4 land = textureLod(uBed, uv, 0.0);
+    bare += max(land.a, smoothstep(0.03, 0.1, land.r) * (1.0 - smoothstep(0.01, 0.1, land.b))) / 9.0;
   }
   // torn fog is loose and takes more room than the layer it came from. a heap gets round
   // towards its highest place, a flat cut there would be a wall
   float lift = mean.x > 0.0 ? uHeavy.y * (1.0 - exp(-1.5 * mean.x / uHeavy.y)) : max(mean.x, -bed.g);
   vec2 way = mean.yz / (1.0 + 2.5 * length(mean.yz));
-  // a rock or a slope stands in the heap and does not wear it
-  float bare = max(bed.a, smoothstep(0.03, 0.1, bed.r) * (1.0 - smoothstep(0.01, 0.1, bed.b)));
   lift = mix(lift, min(lift, 0.0), bare);
   // the stone of the arch is the lid of what goes under it
   lift = mix(min(lift, 0.0), lift, smoothstep(0.0, 0.05, vault(vec3(p.x, bed.r + bed.g + lift, p.y))));
