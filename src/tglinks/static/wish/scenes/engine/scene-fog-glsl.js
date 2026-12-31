@@ -181,7 +181,6 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
     float loose = mix(offset, 0.5, 0.6 * close);
     vec3 box = vec3(a - start.x, (b - a) * (1.0 + close), 1.0 + close);
     float dt = (span + box.y - (b - a)) / n;
-    vec2 ahead = normalize(rd.xz), side = 0.08 * vec2(-ahead.y, ahead.x);
     for (int i = 0; i < int(ceil(n)); i++) {
       if (T < 0.022) break;
       float from = paced(float(i) * dt, box), len = paced(min(n, float(i + 1)) * dt, box) - from;
@@ -191,8 +190,9 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
       // the fog goes with its ground: over a hole its inside would show as a wall. a mean along
       // the step and across the ray, or the rim of the hole shows as steps and as an upright edge
       if (uFlown > 0.0 && fog.x > 0.0) {
-        vec2 slant = ahead * max(0.05, 0.38 * len) + side;
-        float stays = 1.0 - 0.5 * (flown(p.xz + slant) + flown(p.xz - slant));
+        vec2 on = normalize(rd.xz), side = 0.08 * vec2(-on.y, on.x);
+        on *= max(0.05, 0.38 * len);
+        float stays = 1.0 - 0.25 * (flown(p.xz + on + side) + flown(p.xz + on - side) + flown(p.xz - on + side) + flown(p.xz - on - side));
         fog.x *= stays * stays * stays;
       }
       float al = 1.0 - exp(-fog.x * len);

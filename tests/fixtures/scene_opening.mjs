@@ -228,29 +228,14 @@ function holed() {
   step(goal);
   return [mended, beds()];
 }
-/** how often a pass runs in one second of a 60 hz screen: under a hand, then long after it, then in a flight */
+/** how often the ground is drawn in one second of a 60 hz screen while the land flies */
 function pace() {
-  const { passes, fluid, step } = solver(), ran = name => passes.splice(0).filter(key => key === name).length;
+  const { passes, step } = solver(), ran = name => passes.splice(0).filter(key => key === name).length;
   const second = (goal, flown) => { for (let i = 0; i < 60; i++) step(goal?.(i), flown, 1 / 60); };
   const hand = i => [W * (0.55 + 0.002 * i), H * 0.33];
-  second(hand); ran();
-  second(hand);
-  const busy = ran("fluidMove");
-  fluid.quiet = 10;
-  second(null);
-  const calm = ran("fluidMove");
   second(hand, 1); ran();
   second(hand, 1);
-  return { busy, calm, ground: ran("fluidBed") };
-}
-/** seconds that the solver lives through in ten of the clock, long after the hand, at some rates of the screen */
-function clocks() {
-  return Object.fromEntries([45, 50, 60].map(rate => {
-    const { fluid, step } = solver();
-    fluid.quiet = 4;
-    for (let i = 0; i < 10 * rate; i++) step(null, 0, 1 / rate);
-    return [rate, fluid.quiet - 4];
-  }));
+  return ran("fluidBed");
 }
 const lost = refuses => programs(notes({ lost: true, refuses }), { whirl: WHIRL }, () => {}).catch(() => ({ alive: false }));
 
@@ -268,7 +253,7 @@ console.log(JSON.stringify({ slow, played: {
 }, refused: {
   whirl: await stubborn("whirl", 1), light: await stubborn("light", 1), twice: await stubborn("light", 2),
   lost: await stubborn("whirl", 1, lost),
-}, taken: await taken(), resting: resting(), holed: holed(), pace: pace(), clocks: clocks(), hand: {
+}, taken: await taken(), resting: resting(), holed: holed(), pace: pace(), hand: {
   all: await handed(undefined, 260), fog: await handed("fog", 260), turned: await handed("all", 1300, { 230: "fog", 1200: "all" }),
 } }));
 process.exit(0);

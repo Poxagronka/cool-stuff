@@ -7,7 +7,6 @@ import { texture, transform, UNITS } from "./scene-gl.js";
 const LAG = 0.06;  // seconds that the air needs to feel that the hand has slowed down
 const STEP = 0.01; // seconds, no shorter: a screen of 120 hz gets the same eddies as one of 60. a phone solves 30
 const CAP = 12.8;  // radii of the hand a second. the fog is viscous: a faster hand slips through it
-const CALM = 3;    // seconds after the last move. what is left then only creeps, and half the passes do
 const LOOK = 0.05; // seconds between two looks for the ground: to read an answer back holds up a frame
 const STILL = { uSeen: 0, uNear: [0, 0, 1, 0], uPlot: FOG.plot };
 const MAPS = { flow: "uDraft", press: "uPress", wisp: "uWisp", bed: "uBed", wake: "uWake" };
@@ -129,9 +128,8 @@ export class Fluid {
     // a page that comes back from the background has a new hand, and so has every new touch
     if (!f.dt || !goal) this.forget();
     this.left += f.dt;
-    if (this.left < (this.small || this.quiet > CALM ? 0.026 : STEP)) return this.bind(), this.shown;
-    // two frames of 45 hz are longer than a step under the hand may be. calm air has no trouble with that
-    const dt = Math.min(this.left, this.quiet > CALM ? 0.052 : 1 / 30), asleep = this.quiet >= LIFE;
+    if (this.left < (this.small ? 0.026 : STEP)) return this.bind(), this.shown;
+    const dt = Math.min(this.left, 1 / 30), asleep = this.quiet >= LIFE;
     this.left = 0;
     if (asleep && !goal) return this.bind(), this.shown;
     gl.disable(gl.BLEND);
