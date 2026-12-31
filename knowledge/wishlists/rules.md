@@ -141,6 +141,15 @@ reads only so many shaders at once (`maximumConcurrentCompilationTaskCount`, 10 
 11 cores). A pipeline that is asked for when all these places are taken waits for
 the whole queue. So `programs()` in `scene-gl.js` sends a few long shaders at a
 time, never all of them, in the worker too.
+Joined passes: two passes in one text are read for the price of one. `either()` in
+`scene-glsl.js` joins them, and `HALVES` in `scene-draw.js` lists them: the map from
+above and the rays, the points of the land and of the sea. Join two passes only when
+both have the same target, blending, mask and layout of vertices, or their pipelines
+stay two. And weigh the frame: a shader with both halves in it can be slower for good,
+probably because it takes the registers of the hungrier one. These two pairs cost less
+than 0.1 ms of 8, each (2026-12-31, M3 Pro). The surfaces of the land and of the sea in
+one program cost 0.3 ms and saved a first visit almost nothing, so they stay two. The
+clouds and the fog cost 0.1 ms and saved 0.3 s of reading.
 
 **R17.** Every static file has the address `/static/<hash>/`, with one hash over
 all the files (`assets.py`), and the browser keeps it for good. A page takes the
