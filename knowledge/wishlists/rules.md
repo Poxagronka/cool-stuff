@@ -202,3 +202,11 @@ out fast: the fog takes over less of the speed of the hand, stops soon after it,
 thin eddies, and closes slowly. The owner of the site chose 3.5 on a slider where 1 was
 the first design (2026-12-31). It is baked into the numbers of `scene-fluid-glsl.js`,
 `scene-fluid.js` and `FOG` of each coast, and there is no setting for it.
+
+**R21.** What a lightning strike leaves behind has narrow limits (2026-12-31). The shaders
+have room for three traces and two fires, and `GAP` in `scene-storm.js`, `HAZE` in
+`scene-impact.js` and the time of the fire hold that limit together: change one, check all.
+The effect is drawn after the shade of the title, or white embers turn grey. The split of
+the trunk has one home, `TRUNK` in `scene-wind.js`, for the script and the shader, or the
+flames leave the wood. Judge the effect on a film: the first version passed every test and
+showed no smoke at all.
