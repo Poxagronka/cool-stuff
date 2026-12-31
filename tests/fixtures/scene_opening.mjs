@@ -240,6 +240,15 @@ function pace() {
   second(hand, 1);
   return { busy, calm, ground: ran("fluidBed") };
 }
+/** seconds that the solver lives through in ten of the clock, long after the hand, at some rates of the screen */
+function clocks() {
+  return Object.fromEntries([45, 50, 60].map(rate => {
+    const { fluid, step } = solver();
+    fluid.quiet = 4;
+    for (let i = 0; i < 10 * rate; i++) step(null, 0, 1 / rate);
+    return [rate, fluid.quiet - 4];
+  }));
+}
 const lost = refuses => programs(notes({ lost: true, refuses }), { whirl: WHIRL }, () => {}).catch(() => ({ alive: false }));
 
 // after the landing the pointer goes through the land. then the owner pulls the fog slider to 0
@@ -256,7 +265,7 @@ console.log(JSON.stringify({ slow, played: {
 }, refused: {
   whirl: await stubborn("whirl", 1), light: await stubborn("light", 1), twice: await stubborn("light", 2),
   lost: await stubborn("whirl", 1, lost),
-}, taken: await taken(), resting: resting(), holed: holed(), pace: pace(), hand: {
+}, taken: await taken(), resting: resting(), holed: holed(), pace: pace(), clocks: clocks(), hand: {
   all: await handed(undefined, 260), fog: await handed("fog", 260), turned: await handed("all", 1300, { 230: "fog", 1200: "all" }),
 } }));
 process.exit(0);

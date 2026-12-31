@@ -52,7 +52,7 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
   vec2 roll = nz(turned(vec3(drift.x * 0.35, uTime * 0.0021, drift.y * 0.48)));
   vec2 low = vec2(0.0);
   if (shore) {
-    if (w.w > 0.02) rag = w.w * torn(frayed, stride);
+    rag = ragged(frayed, stride, w.w);
     low = spill(p, m, gust, roll, limit, strength, graze, w.x + 0.07 * rag);
   }
   if (!inland) return low;`}
@@ -69,7 +69,7 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
   soft = mix(soft, min(soft, 0.7 * left), sunk);
   float h = pool.x + w.x - p.y;
   if (pool.y <= 0.0 || h < -0.045 - soft - 0.09 * w.w) return low;
-  if (!shore && w.w > 0.02) rag = w.w * torn(frayed, stride);
+  if (!shore) rag = ragged(frayed, stride, w.w);
   float ripple = nz(turned(vec3(drift.x * 0.65, (p.y - 0.6 * w.x) * 1.16, drift.y * 0.83)) + (roll.g - 0.5) * 0.24).r;
   h += (ripple - 0.5) * mix(0.047, 0.032, uLayer.y) + 0.17 * rag;
   float d = smoothstep(-0.016 - soft, 0.036 + 0.022 * uLayer.y + soft, h) * pool.y * swept * (1.42 + 0.48 * ripple);

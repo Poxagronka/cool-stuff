@@ -74,7 +74,7 @@ vec2 spill(vec3 p, vec4 m, vec2 gust, vec3 rise, float strength, float lift) {
 // avoid sampling the inland roll on intervals that only cross the shallows
 export const SHALLOW_SAMPLE = `  vec2 low = vec2(0.0);
   if (shore) {
-    if (w.w > 0.02) rag = w.w * torn(frayed, stride);
+    rag = ragged(frayed, stride, w.w);
     low = spill(p, m, gust, rise, strength, w.x + 0.07 * rag);
   }
   if (!inland) return low;

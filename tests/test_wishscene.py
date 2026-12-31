@@ -117,3 +117,8 @@ def test_the_ground_of_the_fog_is_whole_again_after_a_flight_nobody_watched(open
 def test_the_solver_does_no_more_than_the_eye_can_see(opening):
     # what a gone hand leaves only creeps, and the mask of flying land has a soft edge
     assert opening["pace"] == {"busy": 60, "calm": 30, "ground": 30}
+
+
+def test_a_solver_at_half_the_pace_keeps_the_time(opening):
+    # a longer step that is cut short would close the wake slower on a screen of 50 hz
+    assert opening["clocks"] == pytest.approx(dict.fromkeys(["45", "50", "60"], 10), abs=0.06)

@@ -130,7 +130,8 @@ export class Fluid {
     if (!f.dt || !goal) this.forget();
     this.left += f.dt;
     if (this.left < (this.small || this.quiet > CALM ? 0.026 : STEP)) return this.bind(), this.shown;
-    const dt = Math.min(this.left, 1 / 30), asleep = this.quiet >= LIFE;
+    // two frames of 45 hz are longer than a step under the hand may be. calm air has no trouble with that
+    const dt = Math.min(this.left, this.quiet > CALM ? 0.052 : 1 / 30), asleep = this.quiet >= LIFE;
     this.left = 0;
     if (asleep && !goal) return this.bind(), this.shown;
     gl.disable(gl.BLEND);
