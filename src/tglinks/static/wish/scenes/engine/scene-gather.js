@@ -211,8 +211,9 @@ export async function raise(scene) {
       (gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
     const { initial, deferred } = weatherPrograms(scene);
     const sources = { ...SOURCES, ...initial };
-    // the dust of another coast is on the screen already, and it must not wait
-    if (!scene.mesh && !scene.still) {
+    // the dust of another coast is on the screen already, and it must not wait. a canvas that came
+    // back waits: on a driver without the programs its first frame would take a second
+    if (!scene.still) {
       const all = { ...(gather && { whirl: WHIRL }), ...sources };
       await warmed({ sources: all, foggy: scene.moods.fog > 0 && !scene.owner, options: gl.getContextAttributes() }, signal);
       check();

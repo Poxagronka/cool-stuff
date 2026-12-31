@@ -130,6 +130,10 @@ the programs of the opening on a context of its own and draws each look once
 frame under reduced motion. A haze in css breathes there meanwhile. It comes after
 half a second, so a second visit never shows it. Without an OffscreenCanvas, after an
 error or after 8 seconds the page builds the programs itself while the grains whirl.
+The worker comes again after a lost context. On a driver that has forgotten the programs
+the first frame took 1.06 s, all pipelines at once, and when the context comes back in
+the background that frame falls on the return of the guest. On a driver that has them the
+scene is back 50 ms later because of the worker (2026-12-31).
 A new pass needs a row in the rehearsal, and `tests/test_wishscene.py` plays the
 opening to find a missing one. What the flight does not need goes through `later()` in
 `scene.js`, also the look that the clouds take when the fog slider reaches 0. Only the
@@ -170,3 +174,12 @@ script is the address after the 307, so all of them come from one release. The
 hash is made at the start, so a local server needs a restart after a change of a
 script. The head of `/w/<token>` names all the scripts of its coast
 (`modulepreload`): found one through the other they took nine rounds.
+
+**R18.** A deadline that a hidden page has set is not over when it fires. WebKit holds
+the timers of a hidden page back. When the page is seen again it runs a late one before
+`visibilitychange`, and `document.hidden` is already false in it (`Page.cpp`,
+`setActivityState`). So the five seconds in which a scene waits for a lost context
+(`doubt()` in `scene.js`) ran out at the return: the guest got the still picture for
+good, and the browser gave the context back 0.3 s later (2026-12-31, two of four returns
+at 5.1 to 5.3 s after the loss). Start such a wait only on a page that is seen, and again
+in `visibilitychange`.
