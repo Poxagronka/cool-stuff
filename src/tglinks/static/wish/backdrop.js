@@ -1,5 +1,5 @@
-// the panel where the owner sets the coast, the time of day, the weather and the fog,
-// or leaves all but the coast to cycle.js.
+// the panel where the owner sets the coast, what the pointer moves, the time of day, the
+// weather and the fog, or leaves the last three to cycle.js.
 // the server drew every choice, so the list of them is read off the page.
 
 import { send, why } from "../upload.js";

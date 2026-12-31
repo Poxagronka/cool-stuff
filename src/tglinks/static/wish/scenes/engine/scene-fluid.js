@@ -1,12 +1,12 @@
 // the fog as a fluid around the hand. it lies on the ground of the diorama: the flow is solved
 // on a map of the land, and the march of the fog reads from it how high the layer stands.
-import { LIFE, SHOVES } from "./scene-fluid-glsl.js";
+import { LIFE, SHOVES, TAKEN } from "./scene-fluid-glsl.js";
 import { FOG } from "./scene-coast.js";
 import { texture, transform, UNITS } from "./scene-gl.js";
 
 const LAG = 0.06;  // seconds that the air needs to feel that the hand has slowed down
 const STEP = 0.01; // seconds, no shorter: a screen of 120 hz gets the same eddies as one of 60. a phone solves 30
-const CAP = 24;    // radii of the hand a second. the fog is heavy: a faster hand slips through it
+const CAP = 12.8;  // radii of the hand a second. the fog is viscous: a faster hand slips through it
 const LOOK = 0.05; // seconds between two looks for the ground: to read an answer back holds up a frame
 const STILL = { uSeen: 0, uNear: [0, 0, 1, 0], uPlot: FOG.plot };
 const MAPS = { flow: "uDraft", press: "uPress", wisp: "uWisp", bed: "uBed", wake: "uWake" };
@@ -152,10 +152,10 @@ export class Fluid {
     const drive = [(move[0] - move[1] * sway) * k, (move[1] + move[0] * sway) * k];
     // a hand that has stopped lets go, or the pair that it threw would be held back by it
     this.grip = Math.max(speed > 0.6 * r ? 1 : 0.04, this.grip * Math.exp(-7 * dt));
-    // and what it pushed before it goes on without it, whatever the pace of the frames
+    // and what it pushed before it goes on a little without it, whatever the pace of the frames
     const push = this.push = this.push.map((v, i) => v + (drive[i] - v) * (1 - Math.exp(-dt / LAG)));
     const lost = Math.max(0, 1 - (Math.hypot(...drive) + 0.5 * r) / (Math.hypot(...push) + 0.025 * r)) * dt / LAG;
-    const thrown = path ? push.map(v => v * lost) : [0, 0];
+    const thrown = path ? push.map(v => v * lost / 3.5) : [0, 0];
     // the noise of the fog drifts, and the wake goes with it
     const clock = f.uniforms.uCloud[1], drift = -0.3 - 0.7 * Math.min(2, Math.max(0, (clock - (this.clock ?? clock)) / dt));
     this.clock = clock;
@@ -168,12 +168,12 @@ export class Fluid {
     run("fluidMove", "flow");
     for (let i = 0; i < 2; i++) run("fluidPress", "press");
     run("fluidFree", "flow", "wisp");
-    const shoves = Math.min(SHOVES, Math.ceil(Math.hypot(...drive) * dt / FOG.plot[2] * this.maps.wisp[0].w * 1.5) || 1);
+    const shoves = Math.min(SHOVES, Math.ceil(Math.hypot(...drive) * TAKEN * dt / FOG.plot[2] * this.maps.wisp[0].w * 1.5) || 1);
     for (let i = 0; i < shoves; i++) run("fluidHeap", "wisp", "wake", dt / shoves);
     // shorter steps of the march follow the hand. they come and go slowly, so that no tone jumps
     const c = this.centre ??= path?.slice(2) ?? [0, 0], lag = 1 - Math.exp(-3 * dt);
     if (path) this.centre = c.map((v, i) => v + (path[2 + i] - v) * lag);
-    const life = Math.min(1, (LIFE - this.quiet) / 3);
+    const life = Math.min(1, (LIFE - this.quiet) / 5.6);
     this.close = Math.min(life, this.close + dt / 0.4);
     return { uSeen: life, uNear: [...this.centre, box, this.close], uPlot: FOG.plot };
   }

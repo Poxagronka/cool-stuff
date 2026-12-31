@@ -17,8 +17,8 @@ export function createStage({ load, build, settle, done, awake, cycle, patience 
   let wanted, shown, scene = null, busy = false;
   let coast, making = null, leaving = null; // the coast on its way, and its end if it got one
   // custom: a day of 0 seconds stands still, and no wind means the one of the weather
-  const airOf = ({ auto, light, weather, fog }) =>
-    auto ? cycle.air() : { light, day: 0, weather, fog, wind: null };
+  const airOf = ({ auto, light, weather, fog, hand }) =>
+    ({ hand, ...auto ? cycle.air() : { light, day: 0, weather, fog, wind: null } });
   const clock = () => cycle.run(!!wanted?.auto && awake() && !!scene, air => scene.set(air));
 
   /** It falls to dust and is destroyed. What the next scene starts from comes back. */
@@ -34,8 +34,10 @@ export function createStage({ load, build, settle, done, awake, cycle, patience 
   async function set(look) {
     // another coast is no reason to hurry a dynamic change that is on its way
     const same = look.auto && wanted?.auto, turned = look.auto !== wanted?.auto;
+    const other = look.hand !== wanted?.hand;
     wanted = look;
     if (!same) scene?.set({ ...airOf(look), ...(turned && { seconds: SWITCH }) });
+    else if (other) scene?.set({ hand: look.hand });
     clock();
     if (making && coast !== wanted.coast) leaving ??= leave(making);
     if (busy) return;

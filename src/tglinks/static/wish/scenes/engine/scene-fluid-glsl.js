@@ -9,7 +9,10 @@ import { DRAIN } from "./scene-air-glsl.js";
 import { SHADOW } from "./scene-rays-glsl.js";
 import { FLOOR, FOG } from "./scene-coast.js";
 
-export const LIFE = 17; // seconds after the last move of the hand
+// the fog is viscous: it follows the hand and not its own momentum, and what the hand has shaped
+// closes slowly. so motion dies out fast below, and all that brings the rest back is slow
+export const LIFE = 32; // seconds after the last move of the hand
+export const TAKEN = 0.645; // of the speed of the hand, what so thick a fog takes over
 export const SHOVES = 6; // passes at most: no more than two fifths of a cell may leave by one side in one
 
 const PLOT = `
@@ -103,10 +106,14 @@ void main() {${NEAR("uDraft")}
   vec2 from = vUv - (old.xy + uHeavy.zw) * dt / uPlot.zw, p = here(), v = crisp(uDraft, from).xy;
   float curl = at(uDraft, from).z;
   vec2 rim = vec2(abs(e.z) - abs(w.z), abs(n.z) - abs(s.z));
-  v += vec2(rim.y, -rim.x) / (length(rim) + 0.4) * curl * cell.x * 1.1 * dt;
+  v += vec2(rim.y, -rim.x) / (length(rim) + 0.4) * curl * cell.x * 0.314 * dt;
   v += 2.5 * dt * (e.xy + w.xy + n.xy + s.xy - 4.0 * old.xy);
-  // the ground holds a thin layer
-  v *= exp(-(0.28 + 0.0006 / max(bed.g * bed.g, 4e-4)) * dt);
+  // it drags its surroundings along and tears no thin eddies. a mean holds at any length of a frame
+  vec2 a = 3.0 * h, b = vec2(a.x, -a.y);
+  vec2 wide = 0.25 * (at(uDraft, vUv + a).xy + at(uDraft, vUv - a).xy + at(uDraft, vUv + b).xy + at(uDraft, vUv - b).xy);
+  v = mix(v, wide, 1.0 - exp(-5.0 * dt));
+  // the ground holds a thin layer, and nothing rolls on by itself
+  v *= exp(-(1.83 + 0.0021 / max(bed.g * bed.g, 4e-4)) * dt);
   // the air that the body pushed goes on for a moment when it stops
   vec2 ahead = (p - uPath.zw) / r - 1.3 * uGrip.yz / max(length(uGrip.yz), 1e-4);
   v += 1.1 * uGrip.yz * exp(-dot(ahead, ahead) * 1.7);
@@ -114,7 +121,7 @@ void main() {${NEAR("uDraft")}
   vec2 side = p - uPath.zw;
   float round = atan(side.y, side.x), rough = 1.0 + 0.13 * sin(3.0 * round + 1.7 * uGrip.w) + 0.09 * sin(5.0 * round - 2.3 * uGrip.w);
   float body = 1.0 - smoothstep(-1.5, 1.5, (away(p) - rough) * uDrive.z / cell.x);
-  v += (uDrive.xy - uHeavy.zw - v) * body * (1.0 - exp(-34.0 * uGrip.x * dt));
+  v += (uDrive.xy * ${TAKEN} - uHeavy.zw - v) * body * (1.0 - exp(-34.0 * uGrip.x * dt));
   vec2 edge = smoothstep(vec2(0.0), vec2(0.05), min(vUv, 1.0 - vUv));
   o = vec4(clamp(v, -5.0, 5.0) * edge.x * edge.y * (1.0 - bed.a), 0.0, old.w);
 }`;
@@ -158,15 +165,15 @@ void main() {${NEAR("uDraft")}
   float far = away(here()), stirred = min(1.0, max(1.5 * at(uWisp, vUv).w, exp(-0.25 * far * far)));
   float want = stirred * clamp(at(uPress, vUv).r / (uDrive.w * uHeavy.x), -0.75 * bed.g, 0.6 * uHeavy.y);
   float dt = uDrive.w;
-  vec4 flow = vec4((old.xy - slope) * (1.0 - bed.a), 0.5 * ((e.y - w.y) / cell.x - (n.x - s.x) / cell.y), mix(old.w, want, 1.0 - exp((want > old.w ? -10.0 : ${(-FOG.fall).toFixed(1)}) * dt)));
+  vec4 flow = vec4((old.xy - slope) * (1.0 - bed.a), 0.5 * ((e.y - w.y) / cell.x - (n.x - s.x) / cell.y), mix(old.w, want, 1.0 - exp((want > old.w ? -10.0 : ${(-FOG.fall).toFixed(2)}) * dt)));
   o = flow;
   vec4 q = crisp(uWisp, vUv - (flow.xy + uHeavy.zw) * dt / uPlot.zw);
   // the whole layer is carried. the map holds only what is not as at rest, so rest stays rest
-  q.x = (q.x + at(uBed, vUv - flow.xy * dt / uPlot.zw).g - bed.g) * exp(-dt / 14.0);
-  q.yz = (q.yz + flow.xy * dt) * exp(-dt / 4.0);
+  q.x = (q.x + at(uBed, vUv - flow.xy * dt / uPlot.zw).g - bed.g) * exp(-dt / 26.2);
+  q.yz = (q.yz + flow.xy * dt) * exp(-dt / 7.5);
   float turning = smoothstep(0.4, 3.0, abs(flow.z)), body = 1.0 - smoothstep(0.55, 1.05, far);
   float torn = max(0.8 * turning, body * min(1.0, length(uDrive.xy) / max(2.2 * uDrive.z, 1e-3)));
-  q.w += max(0.0, torn - q.w) * (1.0 - exp(-3.0 * dt)) - q.w * dt / 6.0;
+  q.w += max(0.0, torn - q.w) * (1.0 - exp(-3.0 * dt)) - q.w * dt / 11.2;
   fog = clamp(q, vec4(-bed.g, -2.0, -2.0, 0.0), vec4(0.14, 2.0, 2.0, 1.0));
 }`;
 
@@ -180,7 +187,7 @@ vec2 shove(vec2 p) {
   if (speed < 1e-3) return vec2(0.0);
   vec2 e = uDrive.xy / speed, t = vec2(-e.y, e.x), way = uPath.zw - uPath.xy, d = p - uPath.xy;
   d -= way * clamp(dot(d, way) / max(dot(way, way), 1e-9), 0.0, 1.0);
-  return speed * exp(-0.9 * dot(d, d) / (r * r)) * (0.6 * e + 0.42 * t * dot(d, t) / r);
+  return ${TAKEN} * speed * exp(-0.9 * dot(d, d) / (r * r)) * (0.6 * e + 0.42 * t * dot(d, t) / r);
 }
 // over the side between a and b
 float over(ivec2 a, ivec2 b, float s, float cell) {
@@ -189,7 +196,7 @@ float over(ivec2 a, ivec2 b, float s, float cell) {
   b = clamp(b, ivec2(0), most);
   vec4 A = texelFetch(uBed, a, 0), B = texelFetch(uBed, b, 0);
   float qa = texelFetch(uWisp, a, 0).x, qb = texelFetch(uWisp, b, 0).x, c = clamp(s, -0.4, 0.4);
-  float creep = min(0.2, ${FOG.creep.toFixed(4)} * max(0.004, 0.5 * (A.g + qa + B.g + qb)) * uDrive.w / (cell * cell)
+  float creep = min(0.2, ${FOG.creep.toFixed(5)} * max(0.004, 0.5 * (A.g + qa + B.g + qb)) * uDrive.w / (cell * cell)
     // fog does not stand as a wall: what is steeper than one to one slumps at once
     + 8.0 * uDrive.w * smoothstep(0.6, 1.3, abs(max(qa, 0.0) - max(qb, 0.0)) / cell));
   return (c * max(0.0, c > 0.0 ? A.g + qa : B.g + qb) + creep * (qa - qb)) * (1.0 - A.a) * (1.0 - B.a);

@@ -12,7 +12,8 @@ from tglinks import (
 )
 
 URL = "https://shop.example/red-shoes"
-LOOK = {"coast": "headland", "auto": False, "light": "moon", "weather": "snow", "fog": 0}
+LOOK = {"coast": "headland", "auto": False, "light": "moon", "weather": "snow", "fog": 0,
+        "hand": "fog"}
 
 
 @pytest.fixture
@@ -80,6 +81,19 @@ def test_settings_from_before_the_dynamic_ones_are_custom(conn, mine):
     old = {name: value for name, value in LOOK.items() if name != "auto"}
     wishes.set_backdrop(conn, 1, mine["id"], old)
     assert wishes.backdrop_of(wishes.list_by_id(conn, mine["id"])) == LOOK
+
+
+def test_settings_from_before_the_choice_of_the_hand_move_the_land_too(conn, mine):
+    # a tab that was open during the release posts them, and the database holds them
+    old = {name: value for name, value in LOOK.items() if name != "hand"}
+    assert wishes.clean_backdrop(old) == LOOK | {"hand": "all"}
+    conn.execute("UPDATE wishlist SET backdrop = ?", (json.dumps(old),))
+    assert wishes.backdrop_of(wishes.list_by_id(conn, mine["id"])) == LOOK | {"hand": "all"}
+
+
+@pytest.mark.parametrize("bad", ["", "land", None, True, ["fog"], {}])
+def test_an_unknown_hand_is_refused(bad):
+    assert wishes.clean_backdrop(LOOK | {"hand": bad}) is None
 
 
 @pytest.mark.parametrize("raw", [

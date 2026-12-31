@@ -168,6 +168,7 @@ def _backdrop(look: dict) -> str:
     page.css hides the light, the weather and the fog while the backdrop is dynamic.
     """
     groups = ""
+    fog = f'{look["fog"]}%' if look["fog"] else "Off"
     for name, (title, options) in wishes.SCENE.items():
         choices = "".join(
             f'<label><input type="radio" name="{name}" value="{value}" autocomplete="off"'
@@ -180,13 +181,14 @@ def _backdrop(look: dict) -> str:
                    f"<div>{choices}</div></fieldset>")
         if name == "coast":
             groups += _auto(look["auto"])
-    fog = f'{look["fog"]}%' if look["fog"] else "Off"
+        elif name == "weather":
+            groups += (
+                '<label class="wish-haze">Fog<input type="range" name="fog" min="0" max="100" '
+                f'value="{look["fog"]}" aria-valuetext="{fog}" autocomplete="off">'
+                f'<b aria-hidden="true">{fog}</b></label>')
     return (
         '<div class="wish-panel" id="wish-backdrop" popover role="dialog" aria-label="Backdrop">'
-        f'<form>{groups}<label class="wish-haze">Fog<input type="range" name="fog" min="0" '
-        f'max="100" value="{look["fog"]}" aria-valuetext="{fog}" autocomplete="off">'
-        f'<b aria-hidden="true">{fog}</b></label>'
-        '<p class="wish-bad" role="alert"></p></form></div>'
+        f'<form>{groups}<p class="wish-bad" role="alert"></p></form></div>'
     )
 
 

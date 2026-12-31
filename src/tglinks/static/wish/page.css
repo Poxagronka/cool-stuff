@@ -237,7 +237,7 @@ button.ghost.wish-danger:hover { color: #e29b9b; }
 .wish-pick { min-width: 0; margin: 0; padding: 0; border: 0; }
 .wish-pick legend { padding: 0 0 5px; color: #9c9ca6; font-size: 12px; }
 .wish-pick div { display: grid; grid-template-columns: repeat(var(--in-row), minmax(0, 1fr)); gap: 6px; }
-.wish-pick-coast, .wish-pick-auto { --in-row: 2; }
+.wish-pick-coast, .wish-pick-auto, .wish-pick-hand { --in-row: 2; }
 .wish-panel:has([name="auto"][value="true"]:checked) :is(.wish-pick-light, .wish-pick-weather, .wish-haze),
 .wish-panel:has([name="auto"][value="false"]:checked) .wish-auto-note { display: none; }
 .wish-auto-note { margin: 0; color: #9c9ca6; font-size: 12.5px; }
@@ -290,8 +290,9 @@ button.ghost.wish-danger:hover { color: #e29b9b; }
   /* the coast and the switch keep their places whatever the switch says */
   .wish-pick-coast, .wish-pick-auto { grid-column: 1; }
   .wish-pick-auto { grid-row: 2; align-self: end; }
-  .wish-haze { grid-area: 2 / 2 / auto / -1; }
-  .wish-auto-note { grid-area: 1 / 2 / 3 / -1; place-self: center; }
+  .wish-haze { grid-area: 2 / 2; align-self: end; }
+  .wish-pick-hand { grid-area: 2 / 3; align-self: end; }
+  .wish-auto-note { grid-area: 1 / 2 / 2 / -1; place-self: center; }
   .wish-panel .wish-bad { grid-area: 3 / 1 / auto / -1; }
 }
 

@@ -100,7 +100,7 @@ async function play({ frames = 260, at = {}, heard: hear, refuses, ...options })
   let next, now = 1000, ready;
   const canvas = { clientWidth: W, clientHeight: H, refuses, heard, ...on };
   canvas.getContext = () => canvas.gl ??= notes(canvas, (key, warm) => {
-    hear?.();
+    hear?.(key, warm);
     if (!warm) used.add(key);
     if (!warm && !built.has(key)) late.add(key);
     built.add(key);
@@ -169,6 +169,23 @@ async function taken() {
   delete globalThis.Worker;
   return { given, drawn: drawn > 0, asked };
 }
+/** the pointer goes through the land without a stop, and `turns` says at which frame the hand gets another
+ *  choice. gives the frames in which the pieces were moved, and whether the fog was */
+async function handed(hand, frames, turns = {}) {
+  const flew = [];
+  let now = 0, stirred = false;
+  const at = Object.fromEntries(Array.from({ length: frames }, (_, i) => [i + 1, (scene, move) => {
+    now = i + 1;
+    if (turns[now]) scene.set({ hand: turns[now] });
+    if (now >= 200) move(W * (0.6 + 0.2 * Math.cos(now / 9)), H * (0.33 + 0.1 * Math.sin(now / 9)));
+  }]));
+  await play({ weather: "calm", fog: 40, hand, frames, at, heard(key, warm) {
+    const name = key.split(" | ")[0];
+    if (!warm && (name === "sim" || name === "flown")) flew.push(now);
+    if (!warm && name === "fluidMove") stirred = true;
+  } });
+  return { flew: [...new Set(flew)], stirred };
+}
 const lost = refuses => programs(notes({ lost: true, refuses }), { whirl: WHIRL }, () => {}).catch(() => ({ alive: false }));
 
 // after the landing the pointer goes through the land. then the owner pulls the fog slider to 0
@@ -185,5 +202,7 @@ console.log(JSON.stringify({ slow, played: {
 }, refused: {
   whirl: await stubborn("whirl", 1), light: await stubborn("light", 1), twice: await stubborn("light", 2),
   lost: await stubborn("whirl", 1, lost),
-}, taken: await taken() }));
+}, taken: await taken(), hand: {
+  all: await handed(undefined, 260), fog: await handed("fog", 260), turned: await handed("all", 1300, { 230: "fog", 1200: "all" }),
+} }));
 process.exit(0);
