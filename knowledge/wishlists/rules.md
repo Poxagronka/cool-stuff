@@ -102,7 +102,11 @@ scene moves the light by itself: `light` is a name, or a place on the circle fro
 about the same time, and the scene that leaves tells it the true place, because
 a long frame counts for 50 ms at most. Both stand still in a hidden tab. Custom sends a name with `day: 0`, and `wind: null`, the wind that
 belongs to the weather. The stored settings wait for Custom. Settings without
-`auto` are older than it and are read as Custom. `wishes.SCENE` is the only list of the choices: the panel is
+`auto` are older than it and are read as Custom. `hand` is what the pointer moves:
+`all`, the land and the fog, is the default, and `fog` is the fog only. It belongs to
+the owner in Dynamic too, so it goes to a living scene even when nothing else does.
+Settings without `hand` come from before it, or from a tab that was open during that
+release, and `clean_backdrop` alone reads them as `all`. `wishes.SCENE` is the only list of the choices: the panel is
 drawn from it, the route refuses what is not in it, and the script reads them
 off the panel. The coast is also a folder, `static/wish/scenes/<coast>/`, with
 its small picture `<coast>.jpg` beside it. The folder holds only the land. The
@@ -183,3 +187,18 @@ the timers of a hidden page back. When the page is seen again it runs a late one
 good, and the browser gave the context back 0.3 s later (2026-12-31, two of four returns
 at 5.1 to 5.3 s after the loss). Start such a wait only on a page that is seen, and again
 in `visibilitychange`.
+
+**R19.** The fog under the hand is a fluid on the ground of the coast, in world units
+(`scene-fluid.js`), and never in the plane of the screen. The first version was a flow
+over the screen, and the owner of the site called it two-dimensional: it had no
+perspective, and it went over rocks as if they were not there. Now the pointer finds a
+place on the land, the solver runs on a map from above, and the march of the fog reads
+from it how high the layer stands. The land that flies off takes its fog along
+(`scene-away.js`): fog that stayed over the hole showed as upright walls and as stripes.
+
+**R20.** Viscosity is not inertia. Asked for a more viscous fog, one makes it easily
+heavier, and then it rolls on for longer: the opposite. Viscous means that motion dies
+out fast: the fog takes over less of the speed of the hand, stops soon after it, tears no
+thin eddies, and closes slowly. The owner of the site chose 3.5 on a slider where 1 was
+the first design (2026-12-31). It is baked into the numbers of `scene-fluid-glsl.js`,
+`scene-fluid.js` and `FOG` of each coast, and there is no setting for it.
