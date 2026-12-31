@@ -1,6 +1,6 @@
 // where the coast has flown apart. a small map of the ground runs the law of a grain
 // (SIM_FS) once for a place, in lengths and not in vectors. so what does not fly itself,
-// the shadows, the baked light and the ground under the fog, goes with the pieces and is back when they sit.
+// the shadows and the baked light, goes with the pieces and is back when they sit.
 import { QUAD_VS, texture } from "./scene-gl.js";
 
 const AREA = [-2.2, -1.6, 4.6, 3.2]; // x, z, width and depth
@@ -34,11 +34,11 @@ void main() {
 
 export const FLOWN = [QUAD_VS, AWAY_FS];
 
-/** `away(xz)`: 0 where all is at home, 1 where the ground has flown */
+/** `flown(xz)`: 0 where all is at home, 1 where the ground has flown */
 export const AWAY = `
 uniform sampler2D uAway;
 uniform float uFlown;
-float away(vec2 p) { return uFlown <= 0.0 ? 0.0 : uFlown * textureLod(uAway, (p - ${PLACE}.xy) / ${PLACE}.zw, 0.0).a; }
+float flown(vec2 p) { return uFlown <= 0.0 ? 0.0 : uFlown * textureLod(uAway, (p - ${PLACE}.xy) / ${PLACE}.zw, 0.0).a; }
 `;
 
 export class Away {

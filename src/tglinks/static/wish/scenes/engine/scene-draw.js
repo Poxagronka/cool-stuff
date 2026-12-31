@@ -10,7 +10,7 @@ import * as F from "./scene-fog-glsl.js";
 import * as Sea from "./scene-sea-glsl.js";
 import { WeatherPass } from "./scene-weather.js";
 import { BACK_FS, CLOUD_FS } from "./scene-sky-glsl.js";
-import { Lighting, lightSources } from "./scene-light.js";
+import { Lighting } from "./scene-light.js";
 import { PARTICLES } from "./scene-moods.js";
 import { FIELD, geography, heroHeight, TITLE } from "./scene-coast.js";
 import { crowd, QUAD_VS, texture, UNITS, vertexArray } from "./scene-gl.js";
@@ -22,16 +22,17 @@ export const SOURCES = {
   mote: [S.MOTE_VS, S.CUBE_FS],
   over: [QUAD_VS, F.COMPOSITE_FS],
   back: [QUAD_VS, BACK_FS],
-  ...lightSources(Sea.WORLD_FS),
+  light: [QUAD_VS, Sea.LIGHT_FS],
   fog: [QUAD_VS, F.FOG_FS],
   clouds: [QUAD_VS, CLOUD_FS],
-  sea: [Sea.SEA_VS, S.POINT_FS],
-  rock: [S.ROCK_VS, S.POINT_FS],
+  grain: [Sea.GRAIN_VS, S.POINT_FS],
   land: [S.LAND_VS, S.LAND_FS],
   water: [Sea.WATER_VS, Sea.WATER_FS],
   fir: [FIR_VS, FIR_FS],
   spray: [S.SPRAY_VS, S.SPRAY_FS],
 };
+// what is drawn with one half of a program, see either()
+const HALVES = { world: ["light", 0], rays: ["light", 1], rock: ["grain", 0], sea: ["grain", 1] };
 
 export class Painter {
   /** takes the linked programs of SOURCES and the noise texture as its own */
@@ -52,7 +53,8 @@ export class Painter {
     this.solid = this.sheet(mesh.solid);
     this.water = this.sheet(mesh.water);
     this.rock = { ...vertexArray(gl, [[0, mesh.rock.pos, 3], [1, mesh.rock.meta, 4], [2, mesh.rock.normals, 3]]), count: mesh.rock.count };
-    this.sea = { ...vertexArray(gl, [[0, mesh.sea.pos, 3], [1, mesh.sea.meta, 4]]), count: mesh.sea.count };
+    // the sea has no normals, but another layout of the vertices would be another pipeline
+    this.sea = { ...vertexArray(gl, [[0, mesh.sea.pos, 3], [1, mesh.sea.meta, 4], [2, mesh.sea.meta, 3]]), count: mesh.sea.count };
     const { mesh: fir, tips, roots, forms } = mesh.trees;
     const branches = new Float32Array(fir.length + tips.length);
     branches.set(fir);
@@ -68,12 +70,12 @@ export class Painter {
     this.motes = vertexArray(gl, [[0, new Float32Array(motes * 4), 4, { dynamic: true }]]);
   }
 
-  // the programs that come later have a rehearsal of their own, one look a frame. the clouds are
-  // there again: without the worker, a scene that began in a fog has not had their other look
-  learn(late) {
+  // the programs that come later have a rehearsal of their own, one look a frame. for an owner the
+  // clouds are there again: without the worker, a scene that began in a fog has only one look of them
+  learn(late, owner) {
     this.late = late;
     this.rehearsal = new Rehearsal(this.gl);
-    for (const made of Object.entries({ clouds: this.p.clouds, ...late })) this.rehearsal.add(made);
+    for (const made of Object.entries({ ...(owner && { clouds: this.p.clouds }), ...late })) this.rehearsal.add(made);
   }
 
   rehearse() {
@@ -163,11 +165,12 @@ export class Painter {
   }
 
   use(name, f) {
-    const { gl } = this, program = this.p[name], { prog, u } = program;
+    const { gl } = this, [whole, half] = HALVES[name] || [name], program = this.p[whole], { prog, u } = program;
     gl.useProgram(prog);
     // the colour pass reuses the depth pass's uniforms, including scatter
-    if (program.frame === f.uniforms) return u;
-    program.frame = f.uniforms;
+    const known = program.frame === f.uniforms;
+    if (known && program.name === name) return u;
+    Object.assign(program, { name, frame: f.uniforms });
     if (!program.ready) {
       for (const key in UNITS) if (u[key]) gl.uniform1i(u[key], UNITS[key]);
       if (u.uTwigs) gl.uniform2i(u.uTwigs, this.fir.count / 3, this.fir.count / 3 + this.fir.tips);
@@ -177,12 +180,15 @@ export class Painter {
       }
       program.ready = true;
     }
-    for (const k in u) {
-      const v = f.uniforms[k];
-      if (v !== undefined) gl[v.length ? "uniform" + Math.min(v.length, 4) + "fv" : "uniform1f"](u[k], v);
+    if (!known) {
+      for (const k in u) {
+        const v = f.uniforms[k];
+        if (v !== undefined) gl[v.length ? "uniform" + Math.min(v.length, 4) + "fv" : "uniform1f"](u[k], v);
+      }
+      if (u.uVP) gl.uniformMatrix4fv(u.uVP, false, f.cam.vp);
+      if (u.uInv) gl.uniformMatrix4fv(u.uInv, false, f.cam.inv);
     }
-    if (u.uVP) gl.uniformMatrix4fv(u.uVP, false, f.cam.vp);
-    if (u.uInv) gl.uniformMatrix4fv(u.uInv, false, f.cam.inv);
+    if (half !== undefined) gl.uniform1i(u.uPart, half);
     const flight = f.gather?.active(name);
     if (u.uFlight && (flight || !program.resting)) {
       gl.uniform1f(u.uFlight, flight ? f.gather.flight : -1);

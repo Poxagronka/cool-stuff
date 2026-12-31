@@ -9,7 +9,7 @@ import { Sea } from "./scene-ocean.js";
 import { SCATTER } from "./scene-scatter.js";
 import { FLOWN } from "./scene-away.js";
 import { FLUID } from "./scene-fluid-glsl.js";
-import { noiseData, pause, programs } from "./scene-gl.js";
+import { noiseData, pause, programs, vertexArray } from "./scene-gl.js";
 import { Rehearsal } from "./scene-rehearsal.js";
 import { upload } from "./scene-upload.js";
 
@@ -62,6 +62,8 @@ export class Gather extends Opening {
     try { check(); }
     catch (err) { gl.deleteProgram(whirl.prog); throw err; }
     this.whirl = whirl;
+    // nothing stands there before the coast is built, but a draw without it would be another pipeline
+    this.blank = vertexArray(gl, [[0, new Float32Array(3 * this.count), 3], [1, new Uint8Array(4 * this.count), 4]]);
   }
 
   active(name) {
@@ -113,7 +115,7 @@ export class Gather extends Opening {
       if (stride < this.count) gl.drawArraysInstanced(gl.POINTS, 0, count, Math.ceil(this.count / stride));
       else gl.drawArrays(gl.POINTS, 0, count);
     };
-    if (!paint) return cloud(-1, 0, this.count, null);
+    if (!paint) return cloud(-1, 0, this.count, this.blank.vao);
     cloud(0, 0, rock, paint.rock.vao);
     if (this.flight < SEA_END - PASS) cloud(1, rock, sea, paint.sea.vao);
   }
@@ -137,7 +139,11 @@ export class Gather extends Opening {
 
   dispose(gl) {
     this.resume();
-    if (this.whirl) gl.deleteProgram(this.whirl.prog);
+    if (this.whirl) {
+      gl.deleteProgram(this.whirl.prog);
+      gl.deleteVertexArray(this.blank.vao);
+      for (const b of this.blank.buffers) gl.deleteBuffer(b);
+    }
     this.whirl = null;
     this.rehearsal?.dispose();
     this.rehearsal = null;
@@ -207,7 +213,8 @@ export async function raise(scene) {
     const sources = { ...SOURCES, ...initial };
     // the dust of another coast is on the screen already, and it must not wait
     if (!scene.mesh && !scene.still) {
-      await warmed({ sources: { ...(gather && { whirl: WHIRL }), ...sources }, options: gl.getContextAttributes() }, signal);
+      const all = { ...(gather && { whirl: WHIRL }), ...sources };
+      await warmed({ sources: all, foggy: scene.moods.fog > 0 && !scene.owner, options: gl.getContextAttributes() }, signal);
       check();
     }
     if (gather) {

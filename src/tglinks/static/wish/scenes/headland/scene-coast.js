@@ -24,8 +24,10 @@ export const CELL = [0.05, 0.60, -0.62];
 // this camera stands about twice as close as the one of the cove, so what flies is half as large
 // the fog as a fluid: the plot of land it moves over (corner x z, size), the radius of the hand,
 // the weight of the fog and its highest heap, half the box in which the march takes shorter steps,
-// how dense the fog is that was carried to a place without any
-export const FOG = { plot: [-1.25, -1, 2.6, 2.1], radius: 0.09, weight: 1, high: 0.095, box: 0.4, dense: 0.6 };
+// how dense the fog is that was carried to a place without any, how fast a heap creeps apart and
+// what the air has lifted falls, how little the strands bend. model: the sand is as pale as the
+// fog, so a heap has a dark side here and no crest brighter than this share of the sky
+export const FOG = { plot: [-1.25, -1, 2.6, 2.1], radius: 0.09, weight: 1, high: 0.095, box: 0.4, dense: 0.6, creep: 0.005, fall: 1.5, stiff: 7, model: 0.8 };
 export const MOVE = { scale: 0.9, hand: 2, hover: 0.12, drag: 0.17 };
 
 // the eddy of the opening: its centre and its size. as large on the screen as over the cove

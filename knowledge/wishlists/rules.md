@@ -132,7 +132,8 @@ half a second, so a second visit never shows it. Without an OffscreenCanvas, aft
 error or after 8 seconds the page builds the programs itself while the grains whirl.
 A new pass needs a row in the rehearsal, and `tests/test_wishscene.py` plays the
 opening to find a missing one. What the flight does not need goes through `later()` in
-`scene.js`, also the look that the clouds take when the fog slider reaches 0.
+`scene.js`, also the look that the clouds take when the fog slider reaches 0. Only the
+owner has that slider, so a guest never waits for this look.
 Programs: a shader stage takes about 120 ms of processor time for each type of
 texture in it (2D, 3D), whatever it does with it, and a few ms without one. So a
 small variant of a shader that still reads a texture costs more than it saves. Metal
@@ -140,6 +141,25 @@ reads only so many shaders at once (`maximumConcurrentCompilationTaskCount`, 10 
 11 cores). A pipeline that is asked for when all these places are taken waits for
 the whole queue. So `programs()` in `scene-gl.js` sends a few long shaders at a
 time, never all of them, in the worker too.
+Joined passes: two passes in one text are read for the price of one. `either()` in
+`scene-glsl.js` joins them, and `HALVES` in `scene-draw.js` lists them: the map from
+above and the rays, the points of the land and of the sea. Join two passes only when
+both have the same target, blending, mask and layout of vertices, or their pipelines
+stay two. And weigh the frame: a shader with both halves in it can be slower for good,
+probably because it takes the registers of the hungrier one. These two pairs cost less
+than 0.1 ms of 8, each (2026-12-31, M3 Pro). The surfaces of the land and of the sea in
+one program cost 0.3 ms and saved a first visit almost nothing, so they stay two. The
+clouds and the fog cost 0.1 ms and saved 0.3 s of reading.
+With the two pairs the first grain comes 0.2 s earlier on the real page (median of 5
+pairs of cold visits at 1440x900 and 5 at 390x800, earlier in 9 of the 10).
+What a visit really reads and builds is in the log of the compiler service, each text
+and each pipeline with its time: `/usr/bin/log show --start "<time>" --predicate
+'process == "MTLCompilerService"'` (a bare `log` is a builtin of zsh). A cold visit of a
+guest has 26 texts and 33 pipelines there before the first grain, a warm one has none.
+Metal sometimes refuses a text that it has read before: twice in the night of
+2026-12-31, once with the pairs and once without them, why is not known. So
+`programs()` builds a refused program once more, with new shaders, and the console gets
+the reason. After a second refusal the page shows the still picture.
 
 **R17.** Every static file has the address `/static/<hash>/`, with one hash over
 all the files (`assets.py`), and the browser keeps it for good. A page takes the

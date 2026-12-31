@@ -27,14 +27,14 @@ vec3 unproject(vec2 ndc, float z) {
 }
 
 vec2 valley(vec3 p, float gate, ${slope ? "vec3 rise, float strength" : "float limit, float strength, float graze"}, float stride) {
-  vec4 w = wake(p.xz);
+${FOG.model ? `  // for an eye this low a heap is thinner than a step. a mean over the step does not miss it
+  vec2 part = 0.33 * stride * normalize(p - uEye).xz;
+  vec4 mid = wake(p.xz), w = (wake(p.xz - part) + mid + wake(p.xz + part)) / 3.0;` : `  vec4 w = wake(p.xz);`}
   soft = min(0.09, 1.7 * stride * min(1.0, w.w + 8.0 * abs(w.x)));
   float up = max(w.x, 0.0) + soft;
   bool basin = !outsideBasin(p.xz), inland = basin || w.x > 0.004, shore = strength > 0.0 && p.y < (basin ? 0.174 : spillTop()) + up;
   if (!inland && !shore) return vec2(0.0);
   vec4 m = strength > 0.0 ? drainAt(p.xz) : land(p.xz);
-  float gone = away(p.xz);
-  m.r -= gone * max(m.r, 0.0);
   inland = inland && (uLayer.y > 0.0 || p.y < poolLimit(m) + up || w.x > 0.004);
   // the ground holds the fog and the top runs ahead, so a curl lies on the land and is no curtain
   vec2 gust = -w.yz * (0.35 + 0.65 * clamp((p.y - max(m.r, 0.0)) / 0.10, 0.0, 1.0));
@@ -50,15 +50,13 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
   vec3 pool = floorAt(p.xz, roll, uLayer.y, m);
   if (!basin) pool.y = 0.0;
   // fog that was carried to a place without any stands there on the ground, as far as there is one
-  float brought = smoothstep(0.004, 0.035, w.x);
+  float brought = smoothstep(${FOG.model ? "0.012, 0.04" : "0.004, 0.035"}, w.x);
   if (brought > 0.0) brought *= fade(p.xz);
   pool.x = mix(pool.x, max(m.r, 0.0), brought * (1.0 - smoothstep(0.0, 0.08, pool.y)));
-  pool.y = max(pool.y, ${FOG.dense.toFixed(2)} * brought);
+  pool.y = max(pool.y, ${FOG.dense.toFixed(2)} * brought${FOG.model ? " * clamp(1.0 / distance(uEye.xz, p.xz), 1.0, 2.0)" : ""});
   // where the hand has swept the ground bare, no mean of a step may bring fog back
   float left = max(0.0, pool.x + w.x - max(m.r, 0.0)), swept = w.x < 0.0 ? smoothstep(0.0, 0.035, left) : 1.0;
   if (w.x < 0.0) soft = min(soft, 0.7 * left);
-  // the pool also fills the inside of a hill, and nobody may see it while that flies off
-  swept = min(swept, 1.0 - smoothstep(0.0, 0.06, gone) * (1.0 - smoothstep(0.0, 0.035, left)));
   float h = pool.x + w.x - p.y;
   if (pool.y <= 0.0 || h < -0.045 - soft - 0.09 * w.w) return low;
   float ripple = nz(turned(vec3(drift.x * 0.65, (p.y - 0.6 * w.x) * 1.16, drift.y * 0.83)) + (roll.g - 0.5) * 0.24).r;
@@ -75,11 +73,15 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
     v *= mix(1.0, 0.29 + 0.94 * exp(-10.2 * x * x), uSky.w);
   }
   // a heap shades its own foot and has a light crest, or it would be grey on the grey of the sand
-  v *= (1.0 + 0.44 * pool.z) * mix(1.0, 0.5 + 1.15 * lit, smoothstep(0.01, 0.05, w.x));
+  float heap = smoothstep(0.01, 0.05, w.x);
+${FOG.model ? `  // on pale sand that is not enough: the side away from the light is dark
+  float face = heap > 0.0 ? clamp(0.5 + 13.0 * (mid.x - wake(p.xz + 0.04 * normalize(uKey.xz + 1e-3)).x), 0.0, 1.0) : 1.0;
+  v *= (1.0 + 0.44 * pool.z) * mix(1.0, mix(1.35, 0.3, smoothstep(0.0, 0.9, h / (w.x + 0.02))) * (0.6 + 0.6 * face), heap);` : `  v *= (1.0 + 0.44 * pool.z) * mix(1.0, 0.5 + 1.15 * lit, heap);`}
   v *= 1.0 - 0.44 * throat * (1.0 - gate);
   float glow = (0.6 + uExposure) * (1.0 - 0.41 * uLayer.y * uExposure);
   v += throat * gate * (0.13 + 0.43 * lit) * glow * (1.0 + 0.38 * pool.z);
-  float dense = 19.5 * uLayer.x * d;
+${FOG.model ? `  v = mix(v, min(v, ${FOG.model.toFixed(2)} * uExposure), heap); // no brighter than the lightest fog at rest
+` : ""}  float dense = 19.5 * uLayer.x * d;
   // preserve the illuminated inlet where the old pool already fills the column
   float total = max(low.x, dense);
   return vec2(total, mix(low.y, v, dense / max(0.00001, total)));
@@ -117,7 +119,7 @@ void main() {
   vec3 mouth = uEye + rd * ((uArch.y - uEye.z) / dir.y);
   float gate = (1.0 - smoothstep(uArch.w - 0.006, uArch.w + 0.025, mouth.y))
     * (1.0 - smoothstep(0.77 - 0.74 * uLayer.y, 1.17 + 0.31 * uLayer.y, abs(mouth.x - uArch.x) / uArch.z));
-  gate *= 1.0 - away(vec2(mouth.x, uArch.y)); // the light in the gate needs its stone
+  gate *= 1.0 - flown(vec2(mouth.x, uArch.y)); // the light in the gate needs its stone
   if (gate > 0.0 && uBase >= 0) {
     float open;
     burst(0, vec3(0.0), open);
@@ -174,6 +176,14 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
       float at = from + (from + len > box.x && from < b - start.x ? loose : offset) * len;
       vec3 p = uEye + rd * (start.x + at);
       vec2 fog = valley(p, gate, ${slope ? "rise * len, room" : "abs(dy) * len, strength, graze"}, len);
+      // the fog goes with its ground: over a hole its inside would show as a wall. a mean along
+      // the step and across the ray, or the rim of the hole shows as steps and as an upright edge
+      if (uFlown > 0.0 && fog.x > 0.0) {
+        vec2 on = normalize(rd.xz), side = 0.08 * vec2(-on.y, on.x);
+        on *= max(0.05, 0.38 * len);
+        float stays = 1.0 - 0.25 * (flown(p.xz + on + side) + flown(p.xz + on - side) + flown(p.xz - on + side) + flown(p.xz - on - side));
+        fog.x *= stays * stays * stays;
+      }
       float al = 1.0 - exp(-fog.x * len);
       mass += T * al;
       moment += T * al * at;
@@ -183,11 +193,8 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
     // one shadow and one strike probe at the optical centre of the sheet
     if (mass > 0.0001) {
       vec3 probe = uEye + rd * (start.x + moment / mass);
-      // one probe must not fall into a hill that has flown: it would draw a hard edge
-      float gone = away(probe.xz);
-      if (uFlown > 0.0) probe.y = mix(probe.y, max(probe.y, land(probe.xz).r * (1.0 - gone) + 0.03), uFlown);
       vec2 pass = airShadow(probe);
-      pass.x = max(pass.x, smoothstep(0.0, 0.5, gone));
+      pass.x = max(pass.x, smoothstep(0.0, 0.5, flown(probe.xz)));
       float hard = min(1.0, uLight.x + uLight.y);
       float exposure = mix(1.0, 0.15 + 0.96 * pass.x, 0.14 + 0.86 * hard);
       radiance *= mix(exposure, 0.94, 0.64 * uLayer.y);

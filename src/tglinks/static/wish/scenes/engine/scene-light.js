@@ -1,6 +1,5 @@
 import { BOX } from "./scene-coast.js";
-import { RAY_FS } from "./scene-rays-glsl.js";
-import { texture, QUAD_VS } from "./scene-gl.js";
+import { texture, UNITS } from "./scene-gl.js";
 
 function target(gl, w, h) {
   const tex = texture(gl, gl.TEXTURE_2D), fb = gl.createFramebuffer();
@@ -27,10 +26,6 @@ export function sampleLine(line, { arc, light, motion }) {
   return line;
 }
 
-export function lightSources(world) {
-  return { world: [QUAD_VS, world], rays: [QUAD_VS, RAY_FS] };
-}
-
 export class Lighting {
   constructor(gl, land, mesh) {
     this.gl = gl;
@@ -54,7 +49,7 @@ export class Lighting {
     this.normal = target(gl, w, h);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.maps = { uCache: this.cache, uWorld: this.world.tex, uNormal: this.normal.tex, uLit: this.light.tex };
+    this.maps = { uWorld: this.cache, uNormal: this.normal.tex, uLit: this.light.tex };
   }
 
   draw(painter, f) {
@@ -65,6 +60,9 @@ export class Lighting {
     gl.viewport(0, 0, world.w, world.h);
     painter.use("world", f);
     painter.quad();
+    // the first pass has read the land alone there, and filled this
+    gl.activeTexture(gl.TEXTURE0 + UNITS.uWorld);
+    gl.bindTexture(gl.TEXTURE_2D, world.tex);
     gl.viewport(0, 0, normal.w, normal.h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, normal.fb);
     gl.enable(gl.DEPTH_TEST);

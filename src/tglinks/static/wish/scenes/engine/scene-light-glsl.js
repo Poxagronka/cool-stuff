@@ -1,4 +1,3 @@
-import { AWAY } from "./scene-away.js";
 import { MOOD } from "./scene-moods.js";
 
 // radiance in the palette of the scene. all terms go through the same
@@ -93,28 +92,23 @@ vec3 pointLight(vec4 clip) {
 
 // a single overhead view feeds both the solids and the air. use the
 // actual displacement function, including the reservation.
-export function worldPass(common, sample = "swell(p, foam, n, back).y") {
-  return `${common}${AWAY}
-uniform sampler2D uCache;
-in vec2 vUv;
-out vec4 o;
-void main() {
+export const WORLD = `
+void drawWorld() {
   vec2 p = uBox.xy + vUv / uBox.zw;
-  vec4 c = textureLod(uCache, vUv, 0.0);
+  vec4 c = textureLod(uWorld, vUv, 0.0); // the land without a sea, as long as this pass goes on
   vec4 m = land(p);
   if (m.g > 0.0) {
     vec3 n;
     float foam = 0.0, back;
-    float wave = ${sample};
+    float wave = swell(p, foam, n, back).y;
     c.r = max(c.r, (wave - uHeights.x) / uHeights.y);
     c.b *= 0.51 + 0.49 * smoothstep(-0.15, 0.12, wave);
     c.a = max(c.a, min(1.0, foam));
   }
   // what has flown casts no shadow, and nothing around it stays darkened by it
-  float gone = away(p), sea = -uHeights.x / uHeights.y;
+  float gone = flown(p), sea = -uHeights.x / uHeights.y;
   c.r -= gone * max(0.0, c.r - sea);
   c.ga *= 1.0 - gone;
   c.b += gone * (1.0 - c.b);
   o = c;
 }`;
-}

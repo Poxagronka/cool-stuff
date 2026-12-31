@@ -1,12 +1,12 @@
 import { PIN } from "./scene-weather-glsl.js";
 import { VAULT } from "./scene-coast.js";
 import { AWAY } from "./scene-away.js";
-import { HEAD, PLACE } from "./scene-glsl.js";
 
 export const SHADOW = `
 uniform sampler2D uWorld;
 uniform float uQuality;
 ${AWAY}
+
 vec4 readWorld(vec2 p) {
   vec4 v = textureLod(uWorld, (p - uBox.xy) * uBox.zw, 0.0);
   return vec4(uHeights.x + v.r * uHeights.y, v.g * uHeights.z, v.ba);
@@ -21,7 +21,7 @@ float visibility(vec3 p, vec3 delta, float softness, float steps) {
   float at = crossing(p, dir), vis = 1.0;
   if (at > 0.015 && at < span) {
     float w = 0.008 + softness * at;
-    vis = max(away(uArch.xy), smoothstep(-w, w, vault(p + dir * at) + 0.004));
+    vis = max(flown(uArch.xy), smoothstep(-w, w, vault(p + dir * at) + 0.004));
   }
   for (int i = 0; i < 9; i++) {
     float part = steps - float(i);
@@ -105,7 +105,7 @@ float reflection(vec3 p, vec3 n, vec3 eye, float wet) {
   float arch = crossing(p, rd);
   if (arch > 0.026 && arch < 1.45) {
     cover = 1.0 - smoothstep(-0.011, 0.013, vault(p + rd * arch));
-    cover *= 1.0 - away(uArch.xy);
+    cover *= 1.0 - flown(uArch.xy);
     if (cover > 0.0) { stop = mix(stop, arch, cover); value = 0.049; }
   }
   float steps = 3.0 + 5.0 * uQuality;
@@ -142,14 +142,14 @@ float reflection(vec3 p, vec3 n, vec3 eye, float wet) {
 }
 `;
 
-export const RAY_FS = `${HEAD}${PLACE}
+export const RAYS = `
 uniform sampler2D uDepth, uNormal;
 uniform mat4 uInv;
 uniform vec3 uEye;
 in vec2 vUv;
 out vec4 o;
 ${SHADOW}${STROKE}${MIRROR}
-void main() {
+void drawRays() {
   ivec2 pixel = ivec2(gl_FragCoord.xy);
   float z = texelFetch(uDepth, pixel, 0).r;
   if (z >= 1.0) { o = vec4(0.0); return; }
@@ -163,7 +163,7 @@ void main() {
   vec4 world = readWorld(p.xz);
   float sky = mix(0.43, 1.0, world.b);
   sky = mix(sky, 0.96, smoothstep(0.056, 0.23, p.y - world.r));
-  sky *= 0.51 + 0.49 * max(away(uArch.xy), smoothstep(0.0, 0.124, vault(p + vec3(0.0, 0.085, 0.0))));
+  sky *= 0.51 + 0.49 * max(flown(uArch.xy), smoothstep(0.0, 0.124, vault(p + vec3(0.0, 0.085, 0.0))));
   float key = keyShadow(origin, 3.0 + 6.0 * uQuality);
   vec2 d = vec2(0.057, 0.031);
   float bounce = 0.5 * (readWorld(p.xz + d).a + readWorld(p.xz - d).a);

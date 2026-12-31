@@ -1,8 +1,10 @@
-import { HEAD, PLACE, SPRITE, VIEW } from "./scene-glsl.js";
+// the sea, and the two programs in which it is one of two halves: the grains and the light.
+import { either, HEAD, PLACE, ROCK_POINT, SPRITE, STONE, VIEW } from "./scene-glsl.js";
 import { SHAPE, SHORE } from "./scene-coast.js";
 import { RIPPLES } from "./scene-rain-glsl.js";
 import { TRACES } from "./scene-weather-glsl.js";
-import { POINT_LIGHT, RECEIVE, worldPass } from "./scene-light-glsl.js";
+import { POINT_LIGHT, RECEIVE, WORLD } from "./scene-light-glsl.js";
+import { RAYS } from "./scene-rays-glsl.js";
 import { WAVES } from "./scene-waves.js";
 import { HIGH } from "./scene-ocean.js";
 import { GRAINS, SHARDS } from "./scene-landing-glsl.js";
@@ -63,7 +65,7 @@ float fringe(vec2 p, float back) {
 `;
 
 const SURF = `${HEAD}${PLACE}${SHORE}${WAVES.glsl}`;
-export const WORLD_FS = worldPass(SURF);
+export const LIGHT_FS = `${SURF}${RAYS}${WORLD}${either("drawWorld", "drawRays")}`;
 
 export const WATER_VS = `${SURF}${VIEW}${FLY}${SHARDS}
 layout(location = 0) in vec4 aPos;
@@ -193,11 +195,13 @@ void main() {
   o = vec4(vec3(min(dusty(v), 0.97)) * alpha, alpha) * cover;
 }`;
 
-export const SEA_VS = `${SURF}${VIEW}${SPRITE}${FLY}${SURFACE}${POINT_LIGHT}${GRAINS}
+export const GRAIN_VS = `${HEAD}${STONE}${SHORE}${WAVES.glsl}${VIEW}${SPRITE}${FLY}${SURFACE}${POINT_LIGHT}${GRAINS}
 layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec4 aMeta;
+layout(location = 1) in vec4 aMeta;   // tone, random, size, depth on a cut side
+layout(location = 2) in vec3 aNormal; // the land's alone
 out float vA;
-void main() {
+${ROCK_POINT}
+void drawSea() {
   float left = 0.0; bool lead;
   if (uFlight >= 0.0 && airborne(aPos, aMeta.y, true, left, lead)) return;
   float foam, back, hang = aMeta.w * 0.6375, g = edgeWeight(aPos.xz);
@@ -238,4 +242,4 @@ void main() {
   vA = min(1.0, a) * smoothstep(0.0, 0.25, g);
   if (left > 0.0) landPoint(aPos, aMeta.y, left, lead, vA);
   vA *= part(gl_VertexID);
-}`;
+}${either("drawRock", "drawSea")}`;

@@ -57,6 +57,13 @@ def test_only_a_web_url_or_a_stored_picture_becomes_an_address(url):
     assert "href=" not in drawn and "<img" not in drawn
 
 
+def test_the_pictures_of_the_first_screen_are_not_lazy():
+    text = page(*(wish(id=n) for n in range(6)))
+    lazy = ['loading="lazy"' in tag for tag in re.findall("<img[^>]*>", text)]
+    # the four of the cover, and four gifts
+    assert lazy == [False] * 8 + [True] * 2
+
+
 def test_a_stored_picture_is_shown():
     assert 'src="/w/tok-1/img/7?v=ab12"' in page(wish(image="/w/tok-1/img/7?v=ab12"))
 

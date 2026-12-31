@@ -9,27 +9,25 @@ import { texture, UNITS, vertexArray } from "./scene-gl.js";
 const OVER = ["ONE", "ONE_MINUS_SRC_ALPHA"], CANVAS = ["canvas", ...OVER];
 // a target, then the blending if there is one. a program that is not here has the look CANVAS
 const LOOKS = {
-  world: [["light"]],
-  rays: [["light"]],
+  light: [["light"]],
   clouds: [["fog"], CANVAS], // the second one is for clear air only
   fog: [["fog", ...OVER]],
   over: [CANVAS, ["canvas", "ZERO", "ONE_MINUS_SRC_ALPHA"]],
   land: [["normal"], CANVAS, ["depth", ...OVER]],
   water: [["normal"], CANVAS],
   fir: [["normal"], CANVAS],
-  ...Object.fromEntries(Object.keys(FLUID).map(name => [name, [["fog"]]])),
+  ...Object.fromEntries(Object.keys(FLUID).map(name => [name, [[name === "fluidFree" || name === "fluidHeap" ? "flow" : "fog"]]])),
   flown: [["fog"]],
   sim: [["state"]],
   fade: [["trail", "ZERO", "SRC_COLOR"]],
   trail: [["trail", "ONE", "ONE"]],
 };
 // the vertices as the buffers of the painter hold them: a size, bytes or floats, one for a tree
-const ROCK = [[3], [4, Uint8Array], [3, Uint8Array]], SEA = ROCK.slice(0, 2), TREE = [4, Float32Array, 1];
+const GRAIN = [[3], [4, Uint8Array], [3, Uint8Array]], TREE = [4, Float32Array, 1];
 const ROWS = {
-  land: [[4], [4, Uint8Array]], water: [[4]], rock: ROCK, sea: SEA, fir: [[4], TREE, TREE],
-  mote: [[4]], arc: [[4], [4], [4]],
+  grain: GRAIN, whirl: GRAIN, land: [[4], [4, Uint8Array]], water: [[4]], fir: [[4], TREE, TREE], mote: [[4]], arc: [[4], [4], [4]],
 };
-const POINTS = ["rock", "sea", "spray", "chip", "trail", "mote", "whirl"];
+const POINTS = ["grain", "spray", "chip", "trail", "mote", "whirl"];
 
 export class Rehearsal {
   queue = [];
@@ -40,7 +38,7 @@ export class Rehearsal {
     const byte = ["RGBA8", "RGBA", "UNSIGNED_BYTE"], soft = ["RGBA16F", "RGBA", "HALF_FLOAT"];
     const state = float ? ["RGBA32F", "RGBA", "FLOAT"] : soft, depth = ["DEPTH_COMPONENT24", "DEPTH_COMPONENT", "UNSIGNED_INT"];
     this.targets = {
-      light: this.target([byte]), normal: this.target([byte], depth), fog: this.target([half ? soft : byte]),
+      light: this.target([byte]), normal: this.target([byte], depth), fog: this.target([half ? soft : byte]), flow: this.target(half ? [soft, soft] : [byte, byte]),
       state: this.target([state, state]), trail: this.target([["R16F", "RED", "HALF_FLOAT"]]),
     };
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -63,10 +61,8 @@ export class Rehearsal {
   }
 
   add([name, program]) {
-    const looks = LOOKS[name] || [CANVAS], kinds = name === "whirl" ? [null, ROCK, SEA] : [ROWS[name]];
-    for (const look of name === "clouds" && this.foggy ? looks.slice(0, 1) : looks) {
-      for (const rows of kinds) this.queue.push([name, program, look, rows]);
-    }
+    const looks = LOOKS[name] || [CANVAS];
+    for (const look of name === "clouds" && this.foggy ? looks.slice(0, 1) : looks) this.queue.push([name, program, look]);
   }
 
   // what the driver remembers from another visit costs next to nothing. of the rest one look a frame
@@ -78,7 +74,7 @@ export class Rehearsal {
     }
   }
 
-  show(name, { prog, u }, [target, from, to], rows) {
+  show(name, { prog, u }, [target, from, to]) {
     const { gl } = this, bare = target === "depth", both = name === "fall" || name === "fir" && from;
     const draw = kind => name === "fir" ? gl.drawArraysInstanced(kind, 0, 3, 1) : gl.drawArrays(kind, 0, 3);
     gl.useProgram(prog);
@@ -88,7 +84,7 @@ export class Rehearsal {
     gl.viewport(0, 0, 1, 1);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.targets[target] ?? null);
     if (from) { gl.enable(gl.BLEND); gl.blendFunc(gl[from], gl[to]); } else gl.disable(gl.BLEND);
-    gl.bindVertexArray(rows ? this.layout(rows) : null);
+    gl.bindVertexArray(ROWS[name] ? this.layout(ROWS[name]) : null);
     if (bare) gl.colorMask(false, false, false, false);
     if (!POINTS.includes(name)) draw(gl.TRIANGLES);
     if (both || POINTS.includes(name)) draw(gl.POINTS);

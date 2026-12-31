@@ -64,8 +64,9 @@ export const TITLE = [0.47, 0.78, 0.27, 0.51];
 
 // the fog as a fluid: the plot of land it moves over (corner x z, size), the radius of the hand,
 // the weight of the fog and its highest heap, half the box in which the march takes shorter steps,
-// how dense the fog is that was carried to a place without any
-export const FOG = { plot: [-1.55, -1, 3.2, 2.1], radius: 0.115, weight: 2.5, high: 0.1, box: 0.6, dense: 0.5 };
+// how dense the fog is that was carried to a place without any, how fast a heap creeps apart and
+// what the air has lifted falls, how little the strands bend
+export const FOG = { plot: [-1.55, -1, 3.2, 2.1], radius: 0.115, weight: 2.5, high: 0.1, box: 0.6, dense: 0.5, creep: 0.011, fall: 10, stiff: 2.5 };
 export const MOVE = { scale: 2, hand: 2, hover: 0.12, drag: 0.17 };
 // the eddy of the opening: its centre and its size
 export const EDDY = [0.2, 0.275, -0.08, 1];

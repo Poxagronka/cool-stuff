@@ -2,7 +2,7 @@
 // inside the first draw that needs it, so one that a frame needs before the rehearsal has had it
 // is a stutter. it prints each of those, and what the rehearsal built for nothing. it plays the
 // opening again with a worker that builds the pipelines first, and with one that is of no help.
-// and it asks for a scene where nothing but the processor can draw one.
+// it asks for a scene where nothing but the processor can draw one, and where a program is refused.
 import path from "node:path";
 
 const load = name => import(path.resolve(name));
@@ -10,7 +10,7 @@ const { SOURCES } = await load("scene-draw.js"), { FLUID } = await load("scene-f
 const { SCATTER } = await load("scene-scatter.js"), { FLOWN } = await load("scene-away.js");
 const LATER = { ...FLUID, ...SCATTER, flown: FLOWN };
 const { WHIRL } = await load("scene-gather-glsl.js"), { weatherPrograms } = await load("scene-weather.js");
-const { Moods } = await load("scene-moods.js"), { createScene } = await load("scene.js");
+const { Moods } = await load("scene-moods.js"), { createScene } = await load("scene.js"), { programs } = await load("scene-gl.js");
 const { Camera } = await load("scene-camera.js");
 const W = 390, H = 844, named = new Map(), camera = new Camera();
 camera.update(W, H, 0, 0);
@@ -24,11 +24,12 @@ function notes(canvas, drawn) {
   let prog, vao = none, target, blend = false, func, mask, size;
   const own = {
     getExtension: () => ({ COMPLETION_STATUS_KHR: "COMPLETION_STATUS_KHR", loseContext() {} }),
-    checkFramebufferStatus: () => "FRAMEBUFFER_COMPLETE", isContextLost: () => false, getError: () => 0,
+    checkFramebufferStatus: () => "FRAMEBUFFER_COMPLETE", isContextLost: () => !!canvas.lost, getError: () => 0,
     getParameter: () => canvas.card,
     createProgram: () => ({ sources: [] }), createVertexArray: () => ({ rows: [] }),
-    shaderSource(s, text) { s.text = text; }, attachShader(p, s) { p.sources.push(s.text); },
-    getProgramParameter: (p, what) => what !== "ACTIVE_UNIFORMS" || own.uniforms(p).length,
+    shaderSource(s, text) { s.text = text; }, attachShader(p, s) { p.sources.push(s.text); }, deleteShader(s) { s.text = "deleted"; },
+    linkProgram(p) { p.refused = canvas.refuses?.(named.get(p.sources.join())); }, getProgramInfoLog: () => "metal says no",
+    getProgramParameter: (p, what) => what === "LINK_STATUS" ? !p.refused : what !== "ACTIVE_UNIFORMS" || own.uniforms(p).length,
     uniforms: p => [...p.sources.join("\n").matchAll(/uniform\s+(?:highp\s+)?\w+\s+([^;]+);/g)].flatMap(m => m[1].split(",")),
     getActiveUniform: (p, i) => ({ name: own.uniforms(p)[i].trim() }), getUniformLocation: () => ({}),
     useProgram(p) { prog = p; }, bindVertexArray(v) { vao = v || none; },
@@ -41,9 +42,11 @@ function notes(canvas, drawn) {
     blendFunc(...f) { func = f; }, colorMask(...m) { mask = m.map(Number).join(""); }, viewport(x, y, ...s) { size = s; },
     vertexAttribPointer(i, n, type) { vao.rows[i] = [n, type]; }, vertexAttribDivisor(i, n) { vao.rows[i][2] = n; },
   };
+  // a pipeline knows the vertices only as far as its program reads them
+  const read = p => p.sources[0].match(/layout\(location = \d+\) in/g)?.length ?? 0;
   const draw = kind => {
     const into = target ? Object.values(target.at).map(t => t.format).sort().join("+") : "canvas";
-    const how = [into, blend ? func.join() : "opaque", mask ?? "1111", kind === "POINTS" ? "points" : "triangles", vao.rows.join(" ")];
+    const how = [into, blend ? func.join() : "opaque", mask ?? "1111", kind === "POINTS" ? "points" : "triangles", vao.rows.slice(0, read(prog)).join(" ")];
     drawn([named.get(prog.sources.join()), ...how].join(" | "), size.join() === "1,1");
   };
   for (const kind of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) own[kind] = draw;
@@ -61,7 +64,7 @@ const helpers = {
   silent() {},
 };
 
-async function helped(kind, reduced) {
+async function helped(kind, who = { owner: true }) {
   const warm = new Set(), ended = [], timer = globalThis.setTimeout;
   let first, drawn = 0, longest = 0;
   Object.assign(globalThis, {
@@ -79,7 +82,7 @@ async function helped(kind, reduced) {
   globalThis.onmessage ??= helped.work;
   helped.work = globalThis.onmessage;
   const { used } = await play({
-    weather: "storm", fog: 40, reduced, frames: kind === "works" ? 260 : 1, at: kind === "works" ? hands : {},
+    weather: "storm", fog: 40, ...who, frames: kind === "works" ? 260 : 1, at: kind !== "works" ? {} : who.owner ? hands : stir,
     heard() { first ??= warm.size; },
     drawn(scene) { drawn++; if (kind !== "works") scene.destroy(); }, // the first grain is enough
   });
@@ -88,14 +91,14 @@ async function helped(kind, reduced) {
   delete globalThis.Worker;
   // the programs of the hand are not for the opening
   const missed = used.filter(key => !warm.has(key) && !(key.split(" | ")[0] in LATER));
-  return { drawn, longest, ended: !!ended.length, missed, late: warm.size - first };
+  return { drawn, longest, ended: !!ended.length, missed, idle: [...warm].filter(key => !used.includes(key)), late: warm.size - first };
 }
 
-async function play({ frames = 260, at = {}, heard: hear, ...options }) {
+async function play({ frames = 260, at = {}, heard: hear, refuses, ...options }) {
   const heard = [], on = { addEventListener: (name, f) => heard.push([name, f]), removeEventListener() {} };
   const built = new Set(), late = new Set(), used = new Set();
   let next, now = 1000, ready;
-  const canvas = { clientWidth: W, clientHeight: H, ...on };
+  const canvas = { clientWidth: W, clientHeight: H, refuses, ...on };
   canvas.getContext = () => canvas.gl ??= notes(canvas, (key, warm) => {
     hear?.();
     if (!warm) used.add(key);
@@ -120,7 +123,7 @@ async function play({ frames = 260, at = {}, heard: hear, ...options }) {
   await coming;
   ready.destroy?.();
   // the pick draws one pixel in earnest too, so it is not told from its rehearsal
-  return { late: [...late], idle: [...built].filter(key => !used.has(key) && !key.startsWith("fluidPick ")), used: [...used] };
+  return { late: [...late], idle: [...built].filter(key => !used.has(key) && !key.startsWith("fluidPick ")), used: [...used], alive: !!ready.destroy };
 }
 
 async function refused(gl) {
@@ -130,16 +133,29 @@ async function refused(gl) {
   return [await createScene(canvas, { seed: "live", crew }), dismissed];
 }
 
-// after the landing the pointer goes through the land, and then the fog slider goes to 0
-const hands = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [200 + i, (_, move) => move(W * (0.6 + 0.2 * Math.cos(i / 9)), H * (0.33 + 0.1 * Math.sin(i / 9)))]));
-hands[245] = s => s.set({ fog: 0 });
+/** the first `times` that `name` is linked it is refused. `links` counts them all, `said` is what the console got */
+async function stubborn(name, times, build = refuses => play({ weather: "storm", fog: 40, frames: 1, refuses })) {
+  const links = {}, said = [], { warn } = console;
+  console.warn = (...words) => said.push(words.map(word => word?.message ?? word).join(" "));
+  const { alive } = await build(what => (links[what] = (links[what] ?? 0) + 1) <= times && what === name);
+  console.warn = warn;
+  return { alive, links, said };
+}
+const lost = refuses => programs(notes({ lost: true, refuses }), { whirl: WHIRL }, () => {}).catch(() => ({ alive: false }));
+
+// after the landing the pointer goes through the land. then the owner pulls the fog slider to 0
+const stir = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [200 + i, (_, move) => move(W * (0.6 + 0.2 * Math.cos(i / 9)), H * (0.33 + 0.1 * Math.sin(i / 9)))]));
+const hands = { ...stir, 245: s => s.set({ fog: 0 }) };
 const slow = [await refused(null), await refused("Google SwiftShader"), await refused("llvmpipe, or similar")];
 console.log(JSON.stringify({ slow, played: {
-  storm: await play({ weather: "storm", fog: 40, at: hands }),
+  storm: await play({ weather: "storm", fog: 40, owner: true, at: hands }),
   clear: await play({ weather: "snow", fog: 0, at: { 190: s => s.set({ weather: "rain", seconds: 0.3 }) } }),
   late: await play({ weather: "calm", fog: 40, at: { 190: s => s.set({ weather: "storm", seconds: 0.3 }) } }),
 }, helped: {
   works: await helped("works"), breaks: await helped("breaks"), silent: await helped("silent"),
-  reduced: await helped("works", true),
+  reduced: await helped("works", { owner: true, reduced: true }), guest: await helped("works", {}),
+}, refused: {
+  whirl: await stubborn("whirl", 1), light: await stubborn("light", 1), twice: await stubborn("light", 2),
+  lost: await stubborn("whirl", 1, lost),
 } }));
 process.exit(0);
