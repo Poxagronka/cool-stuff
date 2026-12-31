@@ -21,7 +21,8 @@ float visibility(vec3 p, vec3 delta, float softness, float steps) {
   float at = crossing(p, dir), vis = 1.0;
   if (at > 0.015 && at < span) {
     float w = 0.008 + softness * at;
-    vis = max(flown(uArch.xy), smoothstep(-w, w, vault(p + dir * at) + 0.004));
+    vis = smoothstep(-w, w, vault(p + dir * at) + 0.004);
+    if (vis < 1.0) vis = max(flown(uArch.xy), vis);
   }
   for (int i = 0; i < 9; i++) {
     float part = steps - float(i);
@@ -105,7 +106,7 @@ float reflection(vec3 p, vec3 n, vec3 eye, float wet) {
   float arch = crossing(p, rd);
   if (arch > 0.026 && arch < 1.45) {
     cover = 1.0 - smoothstep(-0.011, 0.013, vault(p + rd * arch));
-    cover *= 1.0 - flown(uArch.xy);
+    if (cover > 0.0) cover *= 1.0 - flown(uArch.xy);
     if (cover > 0.0) { stop = mix(stop, arch, cover); value = 0.049; }
   }
   float steps = 3.0 + 5.0 * uQuality;
@@ -163,7 +164,9 @@ void drawRays() {
   vec4 world = readWorld(p.xz);
   float sky = mix(0.43, 1.0, world.b);
   sky = mix(sky, 0.96, smoothstep(0.056, 0.23, p.y - world.r));
-  sky *= 0.51 + 0.49 * max(flown(uArch.xy), smoothstep(0.0, 0.124, vault(p + vec3(0.0, 0.085, 0.0))));
+  float open = smoothstep(0.0, 0.124, vault(p + vec3(0.0, 0.085, 0.0)));
+  if (open < 1.0) open = max(flown(uArch.xy), open);
+  sky *= 0.51 + 0.49 * open;
   float key = keyShadow(origin, 3.0 + 6.0 * uQuality);
   vec2 d = vec2(0.057, 0.031);
   float bounce = 0.5 * (readWorld(p.xz + d).a + readWorld(p.xz - d).a);

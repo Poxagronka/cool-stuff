@@ -112,3 +112,8 @@ def test_a_new_finger_knows_nothing_of_the_last_one(opening):
 
 def test_the_ground_of_the_fog_is_whole_again_after_a_flight_nobody_watched(opening):
     assert opening["holed"] == [1, 0]
+
+
+def test_the_solver_does_no_more_than_the_eye_can_see(opening):
+    # what a gone hand leaves only creeps, and the mask of flying land has a soft edge
+    assert opening["pace"] == {"busy": 60, "calm": 30, "ground": 30}

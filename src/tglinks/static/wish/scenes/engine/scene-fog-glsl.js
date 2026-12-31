@@ -27,9 +27,14 @@ vec3 unproject(vec2 ndc, float z) {
 }
 
 vec2 valley(vec3 p, float gate, ${slope ? "vec3 rise, float strength" : "float limit, float strength, float graze"}, float stride) {
-${FOG.model ? `  // for an eye this low a heap is thinner than a step. a mean over the step does not miss it
-  vec2 part = 0.33 * stride * normalize(p - uEye).xz;
-  vec4 mid = wake(p.xz), w = (wake(p.xz - part) + mid + wake(p.xz + part)) / 3.0;` : `  vec4 w = wake(p.xz);`}
+${FOG.model ? `  // for an eye this low a heap is thinner than a long step. a mean over the step does not miss
+  // it. the short steps by the hand reach no farther than the map is smooth, and read it once
+  vec4 mid = wake(p.xz), w = mid;
+  float wide = uSeen > 0.0 ? smoothstep(0.03, 0.045, stride) : 0.0;
+  if (wide > 0.0) {
+    vec2 part = 0.33 * stride * normalize(p - uEye).xz;
+    w = mix(mid, (wake(p.xz - part) + mid + wake(p.xz + part)) / 3.0, wide);
+  }` : `  vec4 w = wake(p.xz);`}
   soft = min(0.09, 1.7 * stride * min(1.0, w.w + 8.0 * abs(w.x)));
   float up = max(w.x, 0.0) + soft;
   bool basin = !outsideBasin(p.xz), inland = basin || w.x > 0.004, shore = strength > 0.0 && p.y < (basin ? 0.174 : spillTop()) + up;
@@ -39,13 +44,17 @@ ${FOG.model ? `  // for an eye this low a heap is thinner than a step. a mean ov
   // the ground holds the fog and the top runs ahead, so a curl lies on the land and is no curtain
   vec2 gust = -w.yz * (0.35 + 0.65 * clamp((p.y - max(m.r, 0.0)) / 0.10, 0.0, 1.0));
   vec2 drift = p.xz + vec2(0.0044, -0.0052) * mix(uTime, uCloud.y, 0.7) + gust;
-  float rag = w.w > 0.02 ? w.w * torn(vec3(drift.x, p.y - 0.6 * w.x, drift.y), stride) : 0.0;
+  vec3 frayed = vec3(drift.x, p.y - 0.6 * w.x, drift.y);
+  float rag = 0.0;
 ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, uSea.x + uSquall.x) : m.r + 0.069;
   shore = shore && m.a > 0.015 && p.y < top + 0.067 * uLayer.y + up;
   if (!inland && !shore) return vec2(0.0);
   vec2 roll = nz(turned(vec3(drift.x * 0.35, uTime * 0.0021, drift.y * 0.48)));
   vec2 low = vec2(0.0);
-  if (shore) low = spill(p, m, gust, roll, limit, strength, graze, w.x + 0.07 * rag);
+  if (shore) {
+    if (w.w > 0.02) rag = w.w * torn(frayed, stride);
+    low = spill(p, m, gust, roll, limit, strength, graze, w.x + 0.07 * rag);
+  }
   if (!inland) return low;`}
   vec3 pool = floorAt(p.xz, roll, uLayer.y, m);
   if (!basin) pool.y = 0.0;
@@ -60,6 +69,7 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
   soft = mix(soft, min(soft, 0.7 * left), sunk);
   float h = pool.x + w.x - p.y;
   if (pool.y <= 0.0 || h < -0.045 - soft - 0.09 * w.w) return low;
+  if (!shore && w.w > 0.02) rag = w.w * torn(frayed, stride);
   float ripple = nz(turned(vec3(drift.x * 0.65, (p.y - 0.6 * w.x) * 1.16, drift.y * 0.83)) + (roll.g - 0.5) * 0.24).r;
   h += (ripple - 0.5) * mix(0.047, 0.032, uLayer.y) + 0.17 * rag;
   float d = smoothstep(-0.016 - soft, 0.036 + 0.022 * uLayer.y + soft, h) * pool.y * swept * (1.42 + 0.48 * ripple);
@@ -120,7 +130,7 @@ void main() {
   vec3 mouth = uEye + rd * ((uArch.y - uEye.z) / dir.y);
   float gate = (1.0 - smoothstep(uArch.w - 0.006, uArch.w + 0.025, mouth.y))
     * (1.0 - smoothstep(0.77 - 0.74 * uLayer.y, 1.17 + 0.31 * uLayer.y, abs(mouth.x - uArch.x) / uArch.z));
-  gate *= 1.0 - flown(vec2(mouth.x, uArch.y)); // the light in the gate needs its stone
+  if (gate > 0.0) gate *= 1.0 - flown(vec2(mouth.x, uArch.y)); // the light in the gate needs its stone
   if (gate > 0.0 && uBase >= 0) {
     float open;
     burst(0, vec3(0.0), open);
@@ -171,6 +181,7 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
     float loose = mix(offset, 0.5, 0.6 * close);
     vec3 box = vec3(a - start.x, (b - a) * (1.0 + close), 1.0 + close);
     float dt = (span + box.y - (b - a)) / n;
+    vec2 ahead = normalize(rd.xz), side = 0.08 * vec2(-ahead.y, ahead.x);
     for (int i = 0; i < int(ceil(n)); i++) {
       if (T < 0.022) break;
       float from = paced(float(i) * dt, box), len = paced(min(n, float(i + 1)) * dt, box) - from;
@@ -180,9 +191,8 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
       // the fog goes with its ground: over a hole its inside would show as a wall. a mean along
       // the step and across the ray, or the rim of the hole shows as steps and as an upright edge
       if (uFlown > 0.0 && fog.x > 0.0) {
-        vec2 on = normalize(rd.xz), side = 0.08 * vec2(-on.y, on.x);
-        on *= max(0.05, 0.38 * len);
-        float stays = 1.0 - 0.25 * (flown(p.xz + on + side) + flown(p.xz + on - side) + flown(p.xz - on + side) + flown(p.xz - on - side));
+        vec2 slant = ahead * max(0.05, 0.38 * len) + side;
+        float stays = 1.0 - 0.5 * (flown(p.xz + slant) + flown(p.xz - slant));
         fog.x *= stays * stays * stays;
       }
       float al = 1.0 - exp(-fog.x * len);

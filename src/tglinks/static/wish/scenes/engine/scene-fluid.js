@@ -7,6 +7,7 @@ import { texture, transform, UNITS } from "./scene-gl.js";
 const LAG = 0.06;  // seconds that the air needs to feel that the hand has slowed down
 const STEP = 0.01; // seconds, no shorter: a screen of 120 hz gets the same eddies as one of 60. a phone solves 30
 const CAP = 12.8;  // radii of the hand a second. the fog is viscous: a faster hand slips through it
+const CALM = 3;    // seconds after the last move. what is left then only creeps, and half the passes do
 const LOOK = 0.05; // seconds between two looks for the ground: to read an answer back holds up a frame
 const STILL = { uSeen: 0, uNear: [0, 0, 1, 0], uPlot: FOG.plot };
 const MAPS = { flow: "uDraft", press: "uPress", wisp: "uWisp", bed: "uBed", wake: "uWake" };
@@ -44,19 +45,20 @@ export class Fluid {
 
   /** one pass into the other half of a map, or of two */
   pass(name, into, f, set, and) {
-    const { gl, paint } = this, maps = [into, ...and ? [and] : []].map(key => this.maps[key]), [to, two] = maps.map(m => m[1] ?? m[0]), u = paint.use(name, f);
-    this.bind();
+    const { gl, paint } = this, keys = and ? [into, and] : [into], maps = keys.map(key => this.maps[key]), [to, two] = maps.map(m => m[1] ?? m[0]), u = paint.use(name, f);
     gl.uniform4fv(u.uPlot, FOG.plot);
     set?.(u);
     gl.bindFramebuffer(gl.FRAMEBUFFER, two ? this.frames[`${to.id} ${two.id}`] ??= this.both(to, two) : to.fb);
     gl.viewport(0, 0, to.w, to.h);
     paint.quad();
     for (const map of maps) map.reverse();
+    this.bind(keys);
   }
 
-  bind() {
+  bind(keys = Object.keys(MAPS)) {
     const { gl } = this;
-    for (const key in MAPS) {
+    for (const key of keys) {
+      if (!MAPS[key]) continue;
       gl.activeTexture(gl.TEXTURE0 + UNITS[MAPS[key]]);
       gl.bindTexture(gl.TEXTURE_2D, this.maps[key][0].tex);
     }
@@ -127,7 +129,7 @@ export class Fluid {
     // a page that comes back from the background has a new hand, and so has every new touch
     if (!f.dt || !goal) this.forget();
     this.left += f.dt;
-    if (this.left < (this.small ? 0.026 : STEP)) return this.bind(), this.shown;
+    if (this.left < (this.small || this.quiet > CALM ? 0.026 : STEP)) return this.bind(), this.shown;
     const dt = Math.min(this.left, 1 / 30), asleep = this.quiet >= LIFE;
     this.left = 0;
     if (asleep && !goal) return this.bind(), this.shown;
@@ -135,9 +137,14 @@ export class Fluid {
     gl.disable(gl.DEPTH_TEST);
     const layer = f.mood.uLayer.slice(0, 2).join();
     // land that was away when it was drawn is drawn once more when it is back
-    if (layer !== this.layer || f.uniforms.uFlown || this.holed) this.pass("fluidBed", "bed", f);
+    // while it flies its place is a mask with a soft edge, and every other step is enough
+    const flies = f.uniforms.uFlown > 0;
+    this.bind();
+    if (layer !== this.layer || (flies ? this.odd = !this.odd : this.holed)) {
+      this.pass("fluidBed", "bed", f);
+      this.holed = flies;
+    }
     this.layer = layer;
-    this.holed = f.uniforms.uFlown > 0;
     const path = this.hand(f, goal, dt), move = path ? [path[2] - path[0], path[3] - path[1]] : [0, 0], far = Math.hypot(...move);
     if (far > 0.007 * r) {
       if (asleep) this.clear();
@@ -168,17 +175,18 @@ export class Fluid {
     // the noise of the fog drifts, and the wake goes with it
     const clock = f.uniforms.uCloud[1], drift = -0.3 - 0.7 * Math.min(2, Math.max(0, (clock - (this.clock ?? clock)) / dt));
     this.clock = clock;
-    const run = (name, into, and, time = dt) => this.pass(name, into, f, u => {
+    const run = (name, into, and, time = dt, last = 1) => this.pass(name, into, f, u => {
       gl.uniform4f(u.uPath, ...(path ?? [0, 0, 0, 0]));
       gl.uniform4f(u.uDrive, ...drive, path ? wide : 0, time);
       gl.uniform4f(u.uGrip, this.grip, ...thrown, this.way);
+      if (u.uLast) gl.uniform1f(u.uLast, last);
       gl.uniform4f(u.uHeavy, weight, high, 0.0044 * drift, -0.0052 * drift);
     }, and);
     run("fluidMove", "flow");
     for (let i = 0; i < 2; i++) run("fluidPress", "press");
     run("fluidFree", "flow", "wisp");
     const shoves = Math.min(SHOVES, Math.ceil(Math.hypot(...drive) * TAKEN * dt / FOG.plot[2] * this.maps.wisp[0].w * 1.5) || 1);
-    for (let i = 0; i < shoves; i++) run("fluidHeap", "wisp", "wake", dt / shoves);
+    for (let i = 0; i < shoves; i++) run("fluidHeap", "wisp", "wake", dt / shoves, i === shoves - 1 ? 1 : 0);
     // shorter steps of the march follow the hand. they come and go slowly, so that no tone jumps
     const c = this.centre ??= path?.slice(2) ?? [0, 0], lag = 1 - Math.exp(-3 * dt);
     if (path) this.centre = c.map((v, i) => v + (path[2 + i] - v) * lag);
