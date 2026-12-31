@@ -182,6 +182,7 @@ void main() {${NEAR("uDraft")}
 const HEAP = `${HEAD}${AIR}${SHADOW}${TOOLS}
 layout(location = 1) out vec4 wake;
 uniform vec3 uEye;
+uniform float uLast; // 1 in the last of several passes: only what that one lays is ever read
 vec2 shove(vec2 p) {
   float speed = length(uDrive.xy), r = max(uDrive.z, 1e-3);
   if (speed < 1e-3) return vec2(0.0);
@@ -189,17 +190,18 @@ vec2 shove(vec2 p) {
   d -= way * clamp(dot(d, way) / max(dot(way, way), 1e-9), 0.0, 1.0);
   return ${TAKEN} * speed * exp(-0.9 * dot(d, d) / (r * r)) * (0.6 * e + 0.42 * t * dot(d, t) / r);
 }
+// a cell: the fog at rest, what came to it, what stands in it
+vec3 pile(ivec2 c) {
+  c = clamp(c, ivec2(0), textureSize(uWisp, 0) - 1);
+  return vec3(texelFetch(uBed, c, 0).ga, texelFetch(uWisp, c, 0).x).xzy;
+}
 // over the side between a and b
-float over(ivec2 a, ivec2 b, float s, float cell) {
-  ivec2 most = textureSize(uWisp, 0) - 1;
-  a = clamp(a, ivec2(0), most);
-  b = clamp(b, ivec2(0), most);
-  vec4 A = texelFetch(uBed, a, 0), B = texelFetch(uBed, b, 0);
-  float qa = texelFetch(uWisp, a, 0).x, qb = texelFetch(uWisp, b, 0).x, c = clamp(s, -0.4, 0.4);
-  float creep = min(0.2, ${FOG.creep.toFixed(5)} * max(0.004, 0.5 * (A.g + qa + B.g + qb)) * uDrive.w / (cell * cell)
+float over(vec3 a, vec3 b, float s, float cell) {
+  float qa = a.y, qb = b.y, c = clamp(s, -0.4, 0.4);
+  float creep = min(0.2, ${FOG.creep.toFixed(5)} * max(0.004, 0.5 * (a.x + qa + b.x + qb)) * uDrive.w / (cell * cell)
     // fog does not stand as a wall: what is steeper than one to one slumps at once
     + 8.0 * uDrive.w * smoothstep(0.6, 1.3, abs(max(qa, 0.0) - max(qb, 0.0)) / cell));
-  return (c * max(0.0, c > 0.0 ? A.g + qa : B.g + qb) + creep * (qa - qb)) * (1.0 - A.a) * (1.0 - B.a);
+  return (c * max(0.0, c > 0.0 ? a.x + qa : b.x + qb) + creep * (qa - qb)) * (1.0 - a.z) * (1.0 - b.z);
 }
 // what the march reads: see wake() in scene-wake-glsl.js. the top is a mean of its
 // surroundings, or the side of a heap would stand upright for an eye close to the ground
@@ -229,12 +231,14 @@ void lay() {
   wake = vec4(lift, way * (1.0 - bare), max(q.w * (1.0 - bare), 0.8 * smoothstep(0.01, 0.07, lift))) * edge.x * edge.y;
 }
 void main() {
-  lay();
+  wake = vec4(0.0);
+  if (uLast > 0.0) lay();
   ivec2 c = ivec2(gl_FragCoord.xy), x = ivec2(1, 0), y = ivec2(0, 1);
   vec2 cell = uPlot.zw / vec2(textureSize(uWisp, 0)), p = here(), h = 0.5 * cell, k = uDrive.w / cell;
   vec4 q = texelFetch(uWisp, c, 0);
-  q.x += over(c - x, c, shove(p - vec2(h.x, 0.0)).x * k.x, cell.x) - over(c, c + x, shove(p + vec2(h.x, 0.0)).x * k.x, cell.x)
-    + over(c - y, c, shove(p - vec2(0.0, h.y)).y * k.y, cell.y) - over(c, c + y, shove(p + vec2(0.0, h.y)).y * k.y, cell.y);
+  vec3 own = vec3(texelFetch(uBed, c, 0).ga, q.x).xzy;
+  q.x += over(pile(c - x), own, shove(p - vec2(h.x, 0.0)).x * k.x, cell.x) - over(own, pile(c + x), shove(p + vec2(h.x, 0.0)).x * k.x, cell.x)
+    + over(pile(c - y), own, shove(p - vec2(0.0, h.y)).y * k.y, cell.y) - over(own, pile(c + y), shove(p + vec2(0.0, h.y)).y * k.y, cell.y);
   o = q;
 }`;
 

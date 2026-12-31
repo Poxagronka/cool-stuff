@@ -122,3 +122,8 @@ def test_a_new_finger_knows_nothing_of_the_last_one(opening):
 
 def test_the_ground_of_the_fog_is_whole_again_after_a_flight_nobody_watched(opening):
     assert opening["holed"] == [1, 0]
+
+
+def test_the_ground_of_flying_land_is_drawn_every_other_step(opening):
+    # it is a mask with a soft edge then, and nobody sees the step between
+    assert opening["pace"] == 30

@@ -21,6 +21,8 @@ float torn(vec3 p, float stride) {
   vec2 keep = 1.0 / (1.0 + stride * stride * vec2(110.0, 600.0));
   return 0.55 * (a.r - 0.5) * keep.x + 0.45 * (b - 0.5) * keep.y;
 }
+// the noise costs more than all the rest of the wake, and fog that is whole does without it
+float ragged(vec3 p, float stride, float much) { return much > 0.02 ? much * torn(p, stride) : 0.0; }
 // from an even way along the ray to one with shorter steps inside that place
 float paced(float s, vec3 box) {
   return s < box.x ? s : s < box.x + box.y ? box.x + (s - box.x) / box.z : s - box.y + box.y / box.z;
