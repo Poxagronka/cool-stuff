@@ -279,7 +279,9 @@ const stage = createStage({
     if (!still) mist ??= haze();
     // a scene measures its canvas at the start, and the still one's ends with the hero
     root.classList.remove("wish-flat");
-    return createScene(clean(), { seed: data.token, reduced, crew: hired, drawn: lift, ...options });
+    return createScene(clean(), {
+      seed: data.token, reduced, owner: data.mine, crew: hired, drawn: lift, ...options,
+    });
   },
   settle(coast, scene) {
     lift();

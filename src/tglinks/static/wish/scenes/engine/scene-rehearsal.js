@@ -8,8 +8,7 @@ import { texture, UNITS, vertexArray } from "./scene-gl.js";
 const OVER = ["ONE", "ONE_MINUS_SRC_ALPHA"], CANVAS = ["canvas", ...OVER];
 // a target, then the blending if there is one. a program that is not here has the look CANVAS
 const LOOKS = {
-  world: [["light"]],
-  rays: [["light"]],
+  light: [["light"]],
   clouds: [["fog"], CANVAS], // the second one is for clear air only
   fog: [["fog", ...OVER]],
   over: [CANVAS, ["canvas", "ZERO", "ONE_MINUS_SRC_ALPHA"]],
@@ -21,12 +20,11 @@ const LOOKS = {
   trail: [["trail", "ONE", "ONE"]],
 };
 // the vertices as the buffers of the painter hold them: a size, bytes or floats, one for a tree
-const ROCK = [[3], [4, Uint8Array], [3, Uint8Array]], SEA = ROCK.slice(0, 2), TREE = [4, Float32Array, 1];
+const GRAIN = [[3], [4, Uint8Array], [3, Uint8Array]], TREE = [4, Float32Array, 1];
 const ROWS = {
-  land: [[4], [4, Uint8Array]], water: [[4]], rock: ROCK, sea: SEA, fir: [[4], TREE, TREE],
-  mote: [[4]], arc: [[4], [4], [4]],
+  grain: GRAIN, whirl: GRAIN, land: [[4], [4, Uint8Array]], water: [[4]], fir: [[4], TREE, TREE], mote: [[4]], arc: [[4], [4], [4]],
 };
-const POINTS = ["rock", "sea", "spray", "chip", "trail", "mote", "whirl"];
+const POINTS = ["grain", "spray", "chip", "trail", "mote", "whirl"];
 
 export class Rehearsal {
   queue = [];
@@ -60,10 +58,8 @@ export class Rehearsal {
   }
 
   add([name, program]) {
-    const looks = LOOKS[name] || [CANVAS], kinds = name === "whirl" ? [null, ROCK, SEA] : [ROWS[name]];
-    for (const look of name === "clouds" && this.foggy ? looks.slice(0, 1) : looks) {
-      for (const rows of kinds) this.queue.push([name, program, look, rows]);
-    }
+    const looks = LOOKS[name] || [CANVAS];
+    for (const look of name === "clouds" && this.foggy ? looks.slice(0, 1) : looks) this.queue.push([name, program, look]);
   }
 
   // what the driver remembers from another visit costs next to nothing. of the rest one look a frame
@@ -75,7 +71,7 @@ export class Rehearsal {
     }
   }
 
-  show(name, { prog, u }, [target, from, to], rows) {
+  show(name, { prog, u }, [target, from, to]) {
     const { gl } = this, bare = target === "depth", both = name === "fall" || name === "fir" && from;
     const draw = kind => name === "fir" ? gl.drawArraysInstanced(kind, 0, 3, 1) : gl.drawArrays(kind, 0, 3);
     gl.useProgram(prog);
@@ -85,7 +81,7 @@ export class Rehearsal {
     gl.viewport(0, 0, 1, 1);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.targets[target] ?? null);
     if (from) { gl.enable(gl.BLEND); gl.blendFunc(gl[from], gl[to]); } else gl.disable(gl.BLEND);
-    gl.bindVertexArray(rows ? this.layout(rows) : null);
+    gl.bindVertexArray(ROWS[name] ? this.layout(ROWS[name]) : null);
     if (bare) gl.colorMask(false, false, false, false);
     if (!POINTS.includes(name)) draw(gl.TRIANGLES);
     if (both || POINTS.includes(name)) draw(gl.POINTS);
