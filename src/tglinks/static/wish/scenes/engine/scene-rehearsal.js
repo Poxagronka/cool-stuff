@@ -3,6 +3,7 @@
 // grains still whirl every program is drawn once in each of its looks, into a single pixel.
 // a pass that draws in another way needs its look here, or it stutters in the middle of the
 // flight. tests/test_wishscene.py plays the opening and finds what is missing.
+import { FLUID } from "./scene-fluid-glsl.js";
 import { texture, UNITS, vertexArray } from "./scene-gl.js";
 
 const OVER = ["ONE", "ONE_MINUS_SRC_ALPHA"], CANVAS = ["canvas", ...OVER];
@@ -15,6 +16,8 @@ const LOOKS = {
   land: [["normal"], CANVAS, ["depth", ...OVER]],
   water: [["normal"], CANVAS],
   fir: [["normal"], CANVAS],
+  ...Object.fromEntries(Object.keys(FLUID).map(name => [name, [[name === "fluidFree" || name === "fluidHeap" ? "flow" : "fog"]]])),
+  flown: [["fog"]],
   sim: [["state"]],
   fade: [["trail", "ZERO", "SRC_COLOR"]],
   trail: [["trail", "ONE", "ONE"]],
@@ -35,7 +38,7 @@ export class Rehearsal {
     const byte = ["RGBA8", "RGBA", "UNSIGNED_BYTE"], soft = ["RGBA16F", "RGBA", "HALF_FLOAT"];
     const state = float ? ["RGBA32F", "RGBA", "FLOAT"] : soft, depth = ["DEPTH_COMPONENT24", "DEPTH_COMPONENT", "UNSIGNED_INT"];
     this.targets = {
-      light: this.target([byte]), normal: this.target([byte], depth), fog: this.target([half ? soft : byte]),
+      light: this.target([byte]), normal: this.target([byte], depth), fog: this.target([half ? soft : byte]), flow: this.target(half ? [soft, soft] : [byte, byte]),
       state: this.target([state, state]), trail: this.target([["R16F", "RED", "HALF_FLOAT"]]),
     };
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

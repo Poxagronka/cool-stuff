@@ -122,15 +122,20 @@ def test_the_dock_says_what_the_list_is():
 
 
 def test_the_backdrop_panel_offers_every_choice_and_marks_the_chosen_ones():
-    look = {"coast": "headland", "auto": False, "light": "moon", "weather": "snow", "fog": 0}
+    look = {"coast": "headland", "auto": False, "light": "moon", "weather": "snow", "fog": 0,
+            "hand": "fog"}
     text = page(mine=True, backdrop=look)
     panel = text.split('id="wish-backdrop"')[1].split("</form>")[0]
     for name, (_, options) in wishes.SCENE.items():
         assert re.findall(rf'name="{name}" value="(\w+)"', panel) == list(options)
-    assert re.findall(r'value="(\w+)"[^>]* checked', panel) == ["headland", "false", "moon", "snow"]
+    assert re.findall(r'value="(\w+)"[^>]* checked', panel) == [
+        "headland", "false", "moon", "snow", "fog"]
+    # the pointer comes last, after the slider of the fog
+    assert panel.index('name="weather"') < panel.index('type="range"') < panel.index('name="hand"')
     assert re.search(r'type="range" name="fog"[^>]* value="0" aria-valuetext="Off"', panel)
     default = page(mine=True)
     assert '>40%<' in default and re.search(r'name="auto" value="true"[^>]* checked', default)
+    assert re.search(r'name="hand" value="all"[^>]* checked', default)
     for mine in (True, False):
         assert island(page(mine=mine, backdrop=look))["backdrop"] == look
 
@@ -227,11 +232,11 @@ STAGE = """
 import { createStage } from "./stage.mjs";
 const turns = async n => { while (n--) await null; };
 const look = (coast, more) =>
-  ({ coast, auto: false, light: "day", weather: "calm", fog: 20, ...more });
+  ({ coast, auto: false, light: "day", weather: "calm", fog: 20, hand: "all", ...more });
 async function play(first, at, {
   release = () => turns(5), broken = "", lost = "", awake = true, fails = false, taken = false,
 } = {}) {
-  const log = [], settled = [], winds = [];
+  const log = [], settled = [], winds = [], held = [];
   let alive = 0, most = 0, running = false, place = .7, crew = null;
   const clocks = [], take = [];
   const say = what => {
@@ -256,9 +261,10 @@ async function play(first, at, {
     },
     settle: (coast, scene) => settled.push([coast, !!scene]),
     // like the engine: the promise can be released and destroyed too, and then gives null
-    build(coast, { from, light, wind, failed }) {
+    build(coast, { from, light, wind, hand, failed }) {
       crew = null;
       winds.push(wind);
+      held.push(hand);
       let gone = false;
       most = Math.max(most, ++alive);
       const ends = {
@@ -281,8 +287,9 @@ async function play(first, at, {
         if (coast === broken) ends.destroy();
         return gone ? null :
           { ...ends, set: air => log.push(
-            `set ${coast} ${air.light} ${air.weather}${air.wind === null ? "" : " wind"}`
-            + (air.day ? ` day ${air.day}` : "") + (air.seconds ? ` in ${air.seconds}` : "")) };
+            "light" in air ? `set ${coast} ${air.light} ${air.weather}${air.wind === null ? "" : " wind"}`
+            + (air.day ? ` day ${air.day}` : "") + (air.seconds ? ` in ${air.seconds}` : "") + (air.hand === "all" ? "" : ` ${air.hand}`)
+              : `set ${coast} ${JSON.stringify(air)}`) };
       });
       say(`build ${coast} ${light}${from ? ` from ${from}` : ""}`);
       // pressed when the promise is already in the hands of the stage
@@ -294,7 +301,7 @@ async function play(first, at, {
   say("ready");
   take.forEach(away => away());
   await new Promise(go => setTimeout(go, 60));
-  return { log, settled, winds, clocks, alive, most, running, crew, scene: !!stage.scene };
+  return { log, settled, winds, held, clocks, alive, most, running, crew, scene: !!stage.scene };
 }
 const cove = look("cove"), head = look("headland"), auto = look("headland", { auto: true });
 const night = look("headland", { light: "night" }), wild = look("cove", { auto: true });
@@ -317,6 +324,11 @@ console.log(JSON.stringify({
   back: await play(cove, { ready: [wild] }),
   asleep: await play(wild, {}, { awake: false }),
   moving: await play(wild, { ready: [auto] }),
+  hand: await play(wild, { ready: [look("cove", { auto: true, hand: "fog" })] }),
+  still: await play(cove, { ready: [look("cove", { hand: "fog" })] }),
+  turning: await play(wild, { ready: [cove, look("cove", { hand: "fog" })] }),
+  carried: await play(look("cove", { auto: true, hand: "fog" }), { ready: [look("headland", { hand: "fog" })] }),
+  meanwhile: await play(wild, { "building cove": [look("cove", { auto: true, hand: "fog" })] }),
   fails: await play(cove, { ready: [head], "building headland": [cove] }, { fails: true }),
   taken: await play(wild, {}, { taken: true }),
 }));
@@ -379,6 +391,14 @@ def test_one_scene_lives_at_a_time_and_the_last_coast_wins(tmp_path):
     assert ["release cove", False] in out["moving"]["clocks"] and out["moving"]["running"]
     assert not [step for step in out["moving"]["log"] if step.startswith("set")]
     assert after["fails"][-1] == "build cove day"
+    # the choice of the hand reaches a living scene at once, and a dynamic one hears nothing else
+    assert out["hand"]["log"][-2:] == ["ready", 'set cove {"hand":"fog"}']
+    assert out["still"]["log"][-2:] == ["ready", 'set cove {"hand":"fog"}']
+    # and it does not cut short the way from the running day to the light of custom
+    assert out["turning"]["log"][-3:] == [
+        "ready", "set cove day calm in 4", 'set cove {"hand":"fog"}']
+    assert out["carried"]["held"] == ["fog", "fog"]
+    assert out["meanwhile"]["log"][-2].endswith(" fog")
 
 
 POLL = """

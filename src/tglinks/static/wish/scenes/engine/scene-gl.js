@@ -1,9 +1,10 @@
 // small webgl2 helpers and the matrix maths, cut down from the meteoblend engine.
 
 export const UNITS = {
-  uMap: 0, uDepth: 1, uFog: 2, uNoise: 3, uField: 4, uWorld: 6,
-  uNormal: 11, uLit: 12, uAirMap: 13, // scatter owns 8 through 10
+  uMap: 0, uDepth: 1, uFog: 2, uNoise: 3, uField: 4, uWorld: 6, uAway: 7,
+  uNormal: 11, uLit: 12, uAirMap: 13, uWake: 14, uBed: 15, // scatter owns 8 through 10
   uSeaMoveA: 16, uSeaMoveB: 17, uSeaFaceA: 18, uSeaFaceB: 19, uSeaCoast: 20, uSeaLace: 21,
+  uDraft: 22, uPress: 23, uWisp: 24,
 };
 
 export const QUAD_VS = `#version 300 es

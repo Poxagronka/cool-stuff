@@ -83,3 +83,32 @@ def test_a_canvas_that_was_taken_from_a_hidden_page_may_come_back(opening):
 
 def test_a_worker_builds_the_pipelines_again_for_a_canvas_that_came_back(opening):
     assert opening["taken"]["asked"] == 2
+
+
+def test_the_hand_moves_the_land_and_the_fog_or_the_fog_only(opening):
+    land, fog = opening["hand"]["all"], opening["hand"]["fog"]
+    assert land["flew"] and land["stirred"]
+    # with everything at home the pieces cost no pass
+    assert not fog["flew"] and fog["stirred"]
+
+
+def test_the_pieces_land_when_the_choice_changes_in_their_flight(opening):
+    flew = opening["hand"]["turned"]["flew"]
+    before, after = [n for n in flew if n < 1200], [n for n in flew if n >= 1200]
+    # they need seconds to come home under a hand that never stops, and then nothing flies
+    assert before[0] < 230 and 300 < before[-1] < 1100
+    assert after
+
+
+def test_the_first_flight_does_not_touch_the_map_of_the_air(opening):
+    # a new texture is bound where it is made, and the clouds of that frame would read it
+    assert opening["hand"]["all"]["flew"] and opening["hand"]["all"]["airs"] == 1
+
+
+def test_a_new_finger_knows_nothing_of_the_last_one(opening):
+    # with the old distance a finger that rests would be carried over the land by the new one
+    assert opening["resting"] == {"stroked": True, "dropped": 1, "pushed": False}
+
+
+def test_the_ground_of_the_fog_is_whole_again_after_a_flight_nobody_watched(opening):
+    assert opening["holed"] == [1, 0]

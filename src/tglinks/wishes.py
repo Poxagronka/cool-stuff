@@ -68,7 +68,8 @@ CREATE INDEX IF NOT EXISTS ix_link_cluster ON link(cluster_id);
 # what the owner sets behind a wishlist, and this is the only list of it. the coast is
 # also the name of its folder in static/wish/scenes. beside it go the fog, a whole
 # number from 0 to 100, and `auto`: static/wish/cycle.js changes the light, the
-# weather and the fog by itself, and the ones kept here wait for the owner's return
+# weather and the fog by itself, and the ones kept here wait for the owner's return.
+# `hand` is what the pointer moves, and it is the owner's in either case
 SCENE = {
     "coast": ("Coast", {"cove": "Cove", "headland": "Headland"}),
     "light": ("Time of day", {
@@ -76,8 +77,10 @@ SCENE = {
         "night": "Night", "moon": "Moonlit night"}),
     "weather": ("Weather", {
         "calm": "Calm", "windy": "Windy", "rain": "Rain", "storm": "Storm", "snow": "Snow"}),
+    "hand": ("Pointer", {"all": "Moves land and fog", "fog": "Moves fog only"}),
 }
-BACKDROP = {"coast": "cove", "auto": True, "light": "overcast", "weather": "storm", "fog": 40}
+BACKDROP = {"coast": "cove", "auto": True, "light": "overcast", "weather": "storm", "fog": 40,
+            "hand": "all"}
 
 # added after the first wishlists existed. a new database gets it here as well
 LATER = [("wishlist", "backdrop", f"TEXT NOT NULL DEFAULT '{json.dumps(BACKDROP)}'")]
@@ -212,7 +215,11 @@ def set_public(conn: sqlite3.Connection, owner: int, list_id: int, on: bool) -> 
 
 
 def clean_backdrop(raw: dict) -> dict | None:
-    """All the settings out of a request, or None when one is missing or unknown."""
+    """All the settings out of a request, or None when one is missing or unknown.
+
+    Only `hand` may be missing: older rows and pages that were open before it do not have it.
+    """
+    raw = {"hand": BACKDROP["hand"]} | raw
     fog = raw.get("fog")
     # a bool is an int too, and `list` because a json value may have no hash
     if type(raw.get("auto")) is not bool or type(fog) is not int or not 0 <= fog <= 100 or any(

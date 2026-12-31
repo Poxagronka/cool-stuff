@@ -3,7 +3,9 @@
 import * as S from "./scene-glsl.js";
 import { FIR_FS, FIR_VS } from "./scene-fir-glsl.js";
 import { Scatter } from "./scene-scatter.js";
+import { Away } from "./scene-away.js";
 import { drift, runs } from "./scene-tiles.js";
+import { Fluid } from "./scene-fluid.js";
 import * as F from "./scene-fog-glsl.js";
 import * as Sea from "./scene-sea-glsl.js";
 import { WeatherPass } from "./scene-weather.js";
@@ -251,9 +253,16 @@ export class Painter {
     this.quad();
     gl.enable(gl.BLEND);
     const u = this.use("fog", f);
-    gl.uniform4f(u.uPtr, f.air.x, f.air.z, f.air.force, low);
+    gl.uniform1f(u.uFoot, low);
     this.quad();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  /** the wake of the hand in the fog, for the march */
+  stir(f) {
+    if (!this.half || !this.p.fluidBed) return { uSeen: 0 };
+    this.fluid ??= new Fluid(this.gl, f.share < 0.5 || Math.min(f.vw, f.vh) < 700);
+    return this.fluid.step(this, f, f.push?.hand);
   }
 
   draw(f) {
@@ -285,7 +294,13 @@ export class Painter {
     }
     f.uniforms.uPins = this.weather.pins(this, f.storm);
     this.bind();
+    // it goes on after the last piece has landed, so that the light does not jump
+    this.flown = scatter?.on && this.p.flown ? 1 : Math.max(0, (this.flown ?? 0) - 0.7 * f.dt);
+    f.uniforms.uFlown = this.flown;
+    if (this.flown) (this.away ??= new Away(gl)).step(this, f, UNITS.uAway);
+    const wake = fog ? this.stir(f) : {};
     if (f.near) this.lamp.draw(this, f);
+    Object.assign(f.uniforms, wake);
     if (fog) this.drawFog(f);
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.depthMask(true);
@@ -374,9 +389,11 @@ export class Painter {
     const { gl } = this;
     this.dropFog();
     this.lamp.dispose();
+    this.fluid?.dispose();
     for (const { texture: tex } of Object.values(this.waves)) gl.deleteTexture(tex);
     this.weather.dispose(gl);
     this.scatter?.dispose();
+    this.away?.dispose();
     this.rehearsal?.dispose();
     for (const { prog } of Object.values({ ...this.p, ...this.late })) gl.deleteProgram(prog);
     for (const t of [this.noise, this.map, this.field, this.airMap]) gl.deleteTexture(t);

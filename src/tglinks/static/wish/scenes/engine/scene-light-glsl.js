@@ -105,5 +105,10 @@ void drawWorld() {
     c.b *= 0.51 + 0.49 * smoothstep(-0.15, 0.12, wave);
     c.a = max(c.a, min(1.0, foam));
   }
+  // what has flown casts no shadow, and nothing around it stays darkened by it
+  float gone = flown(p), sea = -uHeights.x / uHeights.y;
+  c.r -= gone * max(0.0, c.r - sea);
+  c.ga *= 1.0 - gone;
+  c.b += gone * (1.0 - c.b);
   o = c;
 }`;

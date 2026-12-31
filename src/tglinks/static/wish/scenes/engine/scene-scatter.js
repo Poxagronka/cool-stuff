@@ -185,7 +185,7 @@ export class Stir {
     this.vy *= still;
     this.burst *= Math.exp(-dt / 0.12);
     this.tail -= dt;
-    const push = { eye: cam.eye, dir: [0, 0, 1], vel: [0, 0, 0], strength: 0, radius: 1 };
+    const push = { hand: this.inside && [this.x, this.y], eye: cam.eye, dir: [0, 0, 1], vel: [0, 0, 0], strength: 0, radius: 1 };
     if (this.inside) {
       const p = transform(cam.inv, (this.x / cam.vw) * 2 - 1, 1 - (this.y / cam.vh) * 2, 1);
       const ray = cam.eye.map((v, i) => p[i] / p[3] - v), l = Math.hypot(...ray);

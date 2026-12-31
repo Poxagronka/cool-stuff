@@ -19,11 +19,13 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-// set({ light, day, weather, fog, wind, seconds }) retimes only the supplied tracks.
+// set({ light, day, weather, fog, wind, seconds, hand }) retimes only the supplied tracks.
 // light is a name or a place from 0 to 1 on the circle of the day, and `day` the seconds of
 // one whole round. a name without it stops the clock. reduced motion has no clock at all.
 // omitting seconds keeps the fog slider immediate and gives the others 1.5 s.
 // wind goes from 0 to 1, null leaves it to the weather. a storm blows as it likes.
+// hand is what the pointer moves: "all" is the land and the fog, "fog" the fog only. it
+// changes at once, and pieces that fly come home.
 // release() turns the land back into dust, destroys the scene and resolves to what the
 // next createScene() takes as `from`, so that one eddy lives through a change of coast.
 // `crew` are the workers of this coast, if the page has already put them to work.
@@ -59,8 +61,8 @@ class Scene {
     // without a gpu a frame takes seconds, and firefox gives the context all the same
     const card = gl?.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl?.RENDERER;
     if (!gl || SOFTWARE.test(gl.getParameter(card))) throw new Error("no webgl2 on a gpu");
-    const { drawn, failed, owner } = options;
-    Object.assign(this, { canvas, gl, seed, reduced: !!reduced, owner, drawn, failed });
+    const { drawn, failed, owner, hand = "all" } = options;
+    Object.assign(this, { canvas, gl, seed, reduced: !!reduced, owner, hand, drawn, failed });
     const rnd = rngOf(`${seed}/air`);
     this.crew = options.crew ?? hire(options);
     this.small = this.crew.request.small;
@@ -271,7 +273,9 @@ class Scene {
     const { cam, vw, vh, dpr } = this, t = this.squall, c = this.clear, { value } = this.moods.light, place = sky(cam, this.land, value);
     place.uLane = lane(cam.vp, value.moon ? place.uMoon : place.uBody);
     this.paint.draw({
-      cam, vw, vh, dpr, scroll, near, dt, push: this.push,
+      cam, vw, vh, dpr, scroll, near, dt,
+      // without strength a push lifts nothing, and the fog still knows where the hand is
+      push: this.push && this.hand === "fog" ? { ...this.push, strength: 0 } : this.push,
       trees: this.trees, storm: this.storm, ...this.pace.look,
       time: this.time, whole: this.reduced, air: this.wind, mouse: this.mouse, motes: this.specks,
       mood: this.mood, gather: this.gather?.frame(this, scroll, this.mood), sky: place,
@@ -285,6 +289,7 @@ class Scene {
   set(changes) {
     if (this.gone) return;
     this.moods.set(changes);
+    this.hand = changes.hand ?? this.hand;
     if (this.dead || document.hidden) return;
     if (!this.reduced) return this.wake();
     cancelAnimationFrame(this.frame);

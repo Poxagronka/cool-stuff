@@ -6,18 +6,23 @@
 import path from "node:path";
 
 const load = name => import(path.resolve(name));
-const { SOURCES } = await load("scene-draw.js"), { SCATTER } = await load("scene-scatter.js");
+const { SOURCES } = await load("scene-draw.js"), { FLUID } = await load("scene-fluid-glsl.js");
+const { SCATTER } = await load("scene-scatter.js"), { FLOWN } = await load("scene-away.js");
+const LATER = { ...FLUID, ...SCATTER, flown: FLOWN };
 const { WHIRL } = await load("scene-gather-glsl.js"), { weatherPrograms } = await load("scene-weather.js");
 const { Moods } = await load("scene-moods.js"), { createScene } = await load("scene.js"), { programs } = await load("scene-gl.js");
-const W = 390, H = 844, named = new Map();
+const { Camera } = await load("scene-camera.js"), { Fluid } = await load("scene-fluid.js");
+const { UNITS } = await load("scene-gl.js");
+const W = 390, H = 844, named = new Map(), camera = new Camera();
+camera.update(W, H, 0, 0);
 const learn = sources => { for (const [name, pair] of Object.entries(sources || {})) named.set(pair.join(), name); };
-learn({ ...SOURCES, ...SCATTER, whirl: WHIRL });
+learn({ ...SOURCES, ...LATER, whirl: WHIRL });
 for (const weather of ["storm", "calm"]) Object.values(weatherPrograms({ moods: new Moods({ weather }) })).forEach(learn);
 
 /** `drawn` hears the pipeline of every draw, and whether it went into a single pixel */
 function notes(canvas, drawn) {
-  const none = { rows: [] }, holds = {};
-  let prog, vao = none, target, blend = false, func, mask, size;
+  const none = { rows: [] }, holds = {}, units = {}, air = canvas.air = new Set();
+  let unit, prog, vao = none, target, blend = false, func, mask, size;
   const own = {
     getExtension: () => ({ COMPLETION_STATUS_KHR: "COMPLETION_STATUS_KHR", loseContext() {} }),
     checkFramebufferStatus: () => "FRAMEBUFFER_COMPLETE", isContextLost: () => !!canvas.lost, getError: () => 0,
@@ -29,9 +34,12 @@ function notes(canvas, drawn) {
     uniforms: p => [...p.sources.join("\n").matchAll(/uniform\s+(?:highp\s+)?\w+\s+([^;]+);/g)].flatMap(m => m[1].split(",")),
     getActiveUniform: (p, i) => ({ name: own.uniforms(p)[i].trim() }), getUniformLocation: () => ({}),
     useProgram(p) { prog = p; }, bindVertexArray(v) { vao = v || none; },
-    bindFramebuffer(_, f) { target = f; }, bindTexture(kind, t) { holds[kind] = t; },
+    bindFramebuffer(_, f) { target = f; }, bindTexture(kind, t) { holds[kind] = units[unit] = t; },
+    activeTexture(at) { unit = at; }, createTexture: () => ({}),
     texImage2D(kind, level, format) { if (holds[kind]) holds[kind].format = format; },
     framebufferTexture2D(_, at, kind, t) { if (target) (target.at ??= {})[at] = t; },
+    // the fog under the pointer: as far as the arch, and thick
+    fenceSync: () => ({}), getBufferSubData(kind, at, into) { into.set([camera.eye[2], 1]); },
     enable(what) { if (what === "BLEND") blend = true; }, disable(what) { if (what === "BLEND") blend = false; },
     blendFunc(...f) { func = f; }, colorMask(...m) { mask = m.map(Number).join(""); }, viewport(x, y, ...s) { size = s; },
     vertexAttribPointer(i, n, type) { vao.rows[i] = [n, type]; }, vertexAttribDivisor(i, n) { vao.rows[i][2] = n; },
@@ -41,6 +49,8 @@ function notes(canvas, drawn) {
   const draw = kind => {
     const into = target ? Object.values(target.at).map(t => t.format).sort().join("+") : "canvas";
     const how = [into, blend ? func.join() : "opaque", mask ?? "1111", kind === "POINTS" ? "points" : "triangles", vao.rows.slice(0, read(prog)).join(" ")];
+    // the map of the air is one texture for good
+    if (size.join() !== "1,1" && prog.sources.join().includes("uAirMap")) air.add(units[`TEXTURE0${UNITS.uAirMap}`]);
     drawn([named.get(prog.sources.join()), ...how].join(" | "), size.join() === "1,1");
   };
   for (const kind of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) own[kind] = draw;
@@ -83,8 +93,8 @@ async function helped(kind, who = { owner: true }) {
   globalThis.setTimeout = timer;
   delete globalThis.OffscreenCanvas;
   delete globalThis.Worker;
-  // the programs of the scatter are not for the opening
-  const missed = used.filter(key => !warm.has(key) && !(key.split(" | ")[0] in SCATTER));
+  // the programs of the hand are not for the opening
+  const missed = used.filter(key => !warm.has(key) && !(key.split(" | ")[0] in LATER));
   return { drawn, longest, ended: !!ended.length, missed, idle: [...warm].filter(key => !used.includes(key)), late: warm.size - first };
 }
 
@@ -94,7 +104,7 @@ async function play({ frames = 260, at = {}, heard: hear, refuses, ...options })
   let next, now = 1000, ready;
   const canvas = { clientWidth: W, clientHeight: H, refuses, heard, ...on };
   canvas.getContext = () => canvas.gl ??= notes(canvas, (key, warm) => {
-    hear?.();
+    hear?.(key, warm);
     if (!warm) used.add(key);
     if (!warm && !built.has(key)) late.add(key);
     built.add(key);
@@ -116,7 +126,8 @@ async function play({ frames = 260, at = {}, heard: hear, refuses, ...options })
   }
   await coming;
   ready.destroy?.();
-  return { late: [...late], idle: [...built].filter(key => !used.has(key)), used: [...used], alive: !!ready.destroy };
+  // the pick draws one pixel in earnest too, so it is not told from its rehearsal
+  return { late: [...late], idle: [...built].filter(key => !used.has(key) && !key.startsWith("fluidPick ")), used: [...used], airs: canvas.air.size, alive: !!ready.destroy };
 }
 
 async function refused(gl) {
@@ -162,6 +173,58 @@ async function taken() {
   delete globalThis.Worker;
   return { given, drawn: drawn > 0, asked };
 }
+/** the pointer goes through the land without a stop, and `turns` says at which frame the hand gets another
+ *  choice. gives the frames in which the pieces were moved, and whether the fog was */
+async function handed(hand, frames, turns = {}) {
+  const flew = [];
+  let now = 0, stirred = false;
+  const at = Object.fromEntries(Array.from({ length: frames }, (_, i) => [i + 1, (scene, move) => {
+    now = i + 1;
+    if (turns[now]) scene.set({ hand: turns[now] });
+    if (now >= 200) move(W * (0.6 + 0.2 * Math.cos(now / 9)), H * (0.33 + 0.1 * Math.sin(now / 9)));
+  }]));
+  const { airs } = await play({ weather: "calm", fog: 40, hand, frames, at, heard(key, warm) {
+    const name = key.split(" | ")[0];
+    if (!warm && (name === "sim" || name === "flown")) flew.push(now);
+    if (!warm && name === "fluidMove") stirred = true;
+  } });
+  return { flew: [...new Set(flew)], stirred, airs };
+}
+/** the solver alone. `flown` says how far the land is away, `far` where the fog under the pointer is */
+function solver() {
+  const passes = [], gl = notes({}), fluid = new Fluid(gl, false), hold = { far: camera.eye[2], dropped: 0 };
+  // the answer is as old as the question
+  gl.readPixels = () => { hold.answer = hold.far; };
+  gl.getBufferSubData = (kind, at, into) => into.set([hold.answer, 1]);
+  gl.deleteSync = () => { hold.dropped++; };
+  const paint = { use(name) { passes.push(name); return {}; }, quad() {} };
+  const step = (goal, flown = 0) => fluid.step(paint, { dt: 1 / 60, cam: camera, vw: W, vh: H, mood: { uLayer: [1, 0, 1] }, uniforms: { uFlown: flown, uCloud: [0, 0] } }, goal);
+  return { passes, fluid, hold, step };
+}
+/** a finger strokes, is lifted, and another one rests where the fog is a little farther off */
+function resting() {
+  const { fluid, hold, step } = solver(), at = i => [W * (0.55 + 0.005 * i), H * 0.33];
+  for (let i = 0; i < 20; i++) step(at(i));
+  const stroked = fluid.quiet === 0;
+  // it is lifted while a question to the gpu is on its way
+  for (let i = 20; !fluid.asked; i++) step(at(i));
+  hold.dropped = 0;
+  step(null);
+  const dropped = hold.dropped;
+  hold.far *= 0.95;
+  fluid.quiet = 20;
+  for (let i = 0; i < 30; i++) step(at(5));
+  return { stroked, dropped, pushed: fluid.quiet < 20 };
+}
+/** the land flies, the page is scrolled away meanwhile, and nobody asks the solver until all is home */
+function holed() {
+  const { passes, step } = solver(), beds = () => passes.splice(0).filter(name => name === "fluidBed").length, goal = [W / 2, H / 3];
+  step(goal); step(goal, 1); beds();
+  step(goal);
+  const mended = beds();
+  step(goal);
+  return [mended, beds()];
+}
 const lost = refuses => programs(notes({ lost: true, refuses }), { whirl: WHIRL }, () => {}).catch(() => ({ alive: false }));
 
 // after the landing the pointer goes through the land. then the owner pulls the fog slider to 0
@@ -178,5 +241,7 @@ console.log(JSON.stringify({ slow, played: {
 }, refused: {
   whirl: await stubborn("whirl", 1), light: await stubborn("light", 1), twice: await stubborn("light", 2),
   lost: await stubborn("whirl", 1, lost),
-}, taken: await taken() }));
+}, taken: await taken(), resting: resting(), holed: holed(), hand: {
+  all: await handed(undefined, 260), fog: await handed("fog", 260), turned: await handed("all", 1300, { 230: "fog", 1200: "all" }),
+} }));
 process.exit(0);

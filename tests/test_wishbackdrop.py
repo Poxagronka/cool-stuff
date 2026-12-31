@@ -14,7 +14,7 @@ STATIC = Path(wishweb.__file__).parent / "static" / "wish"
 # the few parts of the page that backdrop.js touches
 PAGE = """
 export const sent = [], shown = [], said = [], on = {}, error = { textContent: "" };
-export const values = { coast: "cove", auto: "false", light: "day", weather: "calm", fog: "20" };
+export const values = { coast: "cove", auto: "false", light: "day", weather: "calm", fog: "20", hand: "all" };
 export const page = { open: true };
 const answers = [];
 export const send = (path, look) => {
@@ -49,7 +49,7 @@ globalThis.FormData = class { * [Symbol.iterator]() { yield* Object.entries(valu
 RUN = """
 import { answer, error, on, page, pick, said, sent, shown, values } from "./page.mjs";
 import { start } from "./backdrop.mjs";
-start({ id: 1, backdrop: { coast: "cove", auto: false, light: "day", weather: "calm", fog: 20 } });
+start({ id: 1, backdrop: { coast: "cove", auto: false, light: "day", weather: "calm", fog: 20, hand: "all" } });
 const out = {}, names = list => list.map(look => look.weather);
 await pick("rain"); await pick("storm"); await pick("snow");
 out.busy = names(sent);
@@ -70,7 +70,9 @@ out.again = names(sent.slice(before));
 await answer(true);
 out.lost = [values.weather, said.length];
 before = sent.length;
+values.hand = "fog";
 await pick("calm"); await answer(false, 0); await answer(false, 0);
+out.hand = [sent.at(-1).hand, shown.at(-1).hand, values.hand];
 out.dead = [values.weather, said.length, sent.length - before];
 page.old = true;
 await pick("storm"); await answer(false);
@@ -104,7 +106,7 @@ def test_the_last_choice_is_saved_and_a_refused_one_is_taken_back(tmp_path):
     assert done.returncode == 0, done.stderr
     out = json.loads(done.stdout)
     assert out["first"] == {"coast": "cove", "auto": False, "light": "day", "weather": "rain",
-                            "fog": 20}
+                            "fog": 20, "hand": "all"}
     # one request at a time, and what was passed over is never sent
     assert out["busy"] == ["rain"] and out["queued"] == ["rain", "snow"]
     # the panel and the scene go back to what the server has
@@ -116,6 +118,7 @@ def test_the_last_choice_is_saved_and_a_refused_one_is_taken_back(tmp_path):
     assert out["newer"] == ["snow", "snow"]
     # a lost answer is asked for once more, and only then the choice is taken back
     assert out["again"] == ["rain", "rain"] and out["lost"] == ["rain", 1]
+    assert out["hand"] == ["fog", "all", "all"]
     assert out["dead"] == ["rain", 2, 2]
     # a browser without popovers says it in the toast, and an error never stops the saving
     assert out["old"] == ["rain", 3]
