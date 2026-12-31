@@ -111,11 +111,13 @@ class Scene {
   }
 
   // the browser may give the context back, and to a hidden page only when it is seen again.
-  // if it does not, the guest gets the still picture
+  // if it does not, the guest gets the still picture. only a page that is seen may wait: webkit
+  // runs a late timer of a hidden one before it says that the page is back
   doubt() {
     clearTimeout(this.doubts);
+    if (document.hidden) return;
     this.doubts = setTimeout(() => {
-      if (this.gone || document.hidden || !this.gl.isContextLost()) return;
+      if (this.gone || !this.gl.isContextLost()) return;
       this.destroy();
       this.failed?.();
     }, 5000);

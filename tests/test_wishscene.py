@@ -75,3 +75,7 @@ def test_a_program_that_is_refused_twice_leaves_the_page_its_still_picture(openi
 
 def test_nothing_is_built_again_on_a_context_that_is_lost(opening):
     assert opening["refused"]["lost"] == {"alive": False, "links": {"whirl": 1}, "said": []}
+
+
+def test_a_canvas_that_was_taken_from_a_hidden_page_may_come_back(opening):
+    assert opening["taken"] == {"given": 0, "drawn": True}
