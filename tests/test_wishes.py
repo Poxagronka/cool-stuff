@@ -144,6 +144,7 @@ def test_a_database_from_before_the_retries_opens(conn, mine):
     """Its empty gifts get one more reading, and only once."""
     wish = add(conn, mine, known={"title": "shop.example"})
     full = add(conn, mine, f"{URL}/2", known={"title": "Shoes"})
+    conn.execute("UPDATE wish SET status = 'ready'")
     conn.execute("ALTER TABLE wish DROP COLUMN retry_at")
     wishes.setup(conn)
     assert wishfetch.due(wishes.wish_by_id(conn, wish["id"]))
