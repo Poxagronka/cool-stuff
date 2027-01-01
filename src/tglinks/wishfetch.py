@@ -88,9 +88,14 @@ def from_card(state, url: str) -> dict | None:
     return {"title": card.title or card.domain, "description": card.description,
             # notes from before 2026-12-30 can name the picture relative to the page
             "image": card.image and urljoin(card.url, card.image), "tags": card.tags,
-            # the index does not carry the price, and a card from the chat has the
-            # price of the head, which is not the price of the variant
-            "price": note["price"] or "" if note and not prices.names_variant(url) else ""}
+            # the index does not carry the price
+            "price": _sure_price(note, url)}
+
+
+def _sure_price(note: sqlite3.Row | None, url: str) -> str:
+    """The price of a card, or nothing when the page has to be asked. A card from
+    the chat has the price of the head, which is not the price of the variant."""
+    return note["price"] or "" if note and not prices.names_variant(url, note["url"]) else ""
 
 
 async def _work(state, wish_id: int) -> None:
@@ -126,20 +131,28 @@ async def _fill(state, wish: sqlite3.Row) -> None:
             return
     # another gift with the same link may have become a card in the meantime
     found = from_card(state, wish["url"]) or {}
+    if found:
+        found["price"] = found["price"] or (await _look(wish, deadline, True)).get("price", "")
+        if wish["status"] == "loading" and wish["retry_at"]:
+            # the rest is on the gift since it was added, and the owner may have cleared it
+            found = {"price": found["price"]}
     # out of time means out of time: a second reading would be as slow again
-    if not (found and found["price"]) and clock() < deadline:
-        try:
-            async with asyncio.timeout_at(deadline):
-                if found:
-                    at = (pipeline.note_of(state.conn, wish["url"]) or wish)["url"]
-                    found["price"] = prices.pick(await enrich.full_page(at), at)
-                else:
-                    await _read(wish["url"], found)
-        except pipeline.Refused:
-            log.info("wish %s: refused for now", wish["id"])
-        except Exception:
-            log.exception("wish %s: the page could not be read", wish["id"])
+    elif clock() < deadline:
+        found = await _look(wish, deadline)
     wishes.finish(state.conn, wish["id"], found, again=not found)
+
+
+async def _look(wish: sqlite3.Row, deadline: float, price_only: bool = False) -> dict:
+    """What the page says, as far as it got before the deadline."""
+    found = {}
+    try:
+        async with asyncio.timeout_at(deadline):
+            await _read(wish["url"], found, price_only)
+    except pipeline.Refused:
+        log.info("wish %s: refused for now", wish["id"])
+    except Exception:
+        log.exception("wish %s: the page could not be read", wish["id"])
+    return found
 
 
 async def _put_in(state, wish: sqlite3.Row) -> tuple[bool | None, float]:
@@ -188,7 +201,8 @@ async def _put_in(state, wish: sqlite3.Row) -> tuple[bool | None, float]:
             # is not the gift's, so its row goes and can never take the note along
             conn.execute("DELETE FROM link WHERE chat_id = ? AND msg_id = ?",
                          (pipeline.SITE_CHAT, wish_id))
-            wishes.finish(conn, wish_id, _fields(entry))
+            price = _sure_price(entry, url) or (await _look(wish, deadline, True)).get("price", "")
+            wishes.finish(conn, wish_id, {**_fields(entry), "price": price})
             return True, deadline
         if path is None:
             if refused:
@@ -234,16 +248,18 @@ def _fields(entry: sqlite3.Row) -> dict:
     return {**found, "tags": json.loads(entry["tags"] or "[]")}
 
 
-async def _read(url: str, found: dict) -> None:
+async def _read(url: str, found: dict, price_only: bool = False) -> None:
     """Fill `found` step by step, so running out of time keeps what is in already."""
     meta = await enrich.enrich(url)
     if pipeline.refused(meta):
         raise pipeline.Refused(url)
     resolved = enrich.final_url(url, meta)
     found.update(title=meta.title, description=meta.description,
-                 price="" if prices.names_variant(url) else meta.price)
+                 price="" if prices.names_variant(url, meta.landed) else meta.price)
     page = await pipeline.fill_gaps(meta, resolved, gift=True)
     found["price"] = meta.price
+    if price_only:
+        return
     if meta.image:
         found["image"] = meta.image
     result = await categorize.classify(resolved, pipeline.facts(meta, resolved, page), [])

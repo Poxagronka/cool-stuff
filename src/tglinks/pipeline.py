@@ -455,7 +455,7 @@ async def fill_gaps(meta: enrich.Meta, resolved: str, gift: bool = False) -> str
     want_image = not meta.image
     # only a wishlist shows the price. a known endpoint has said all it knows of it
     want_price = gift and meta.tier not in ("site", "oembed") and (
-        not meta.price or prices.names_variant(base))
+        not meta.price or prices.names_variant(meta.url, base))
     if not dead and (want_text or want_image or want_price):
         raw = await enrich.full_page(resolved)
         if raw and want_text:
@@ -463,7 +463,7 @@ async def fill_gaps(meta: enrich.Meta, resolved: str, gift: bool = False) -> str
         if raw and want_image:
             meta.image = pictures.pick(raw, base)
         if want_price:
-            meta.price = prices.pick(raw, base)
+            meta.price = prices.pick(raw, base, meta.url)
     if not meta.image and not dead:
         # a profile page gives up nothing, but the account name is the brand and
         # the brand has a site of its own that does

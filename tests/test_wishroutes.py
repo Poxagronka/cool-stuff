@@ -224,7 +224,7 @@ async def test_a_card_is_copied_and_a_hidden_one_is_not(conn):
     owner = browser(conn, "Darina")
     _, list_id = await new_list(owner)
     wish = await new_wish(owner, list_id)
-    assert (wish["status"], wish["title"]) == ("ready", "Beta Jacket")
+    assert (wish["status"], wish["title"]) == ("loading", "Beta Jacket")
     assert (wish["image"], wish["tags"]) == ("https://example.test/coat.jpg", ["outdoor"])
     # this card has no price, so that alone is looked up behind it
     assert started == [wish["id"]]
@@ -246,7 +246,7 @@ async def test_a_new_list_from_the_save_menu_holds_the_card(conn):
     assert (one["name"], one["public"], one["count"], one["has"]) == ("Birthday", False, 1, True)
     assert (await owner.get("/api/wishlists", params={"url": CARD})).json() == [one]
     item, = (await owner.get(f"/w/{one['token']}/state")).json()["items"]
-    assert (item["status"], item["title"]) == ("ready", "Beta Jacket")
+    assert (item["status"], item["title"]) == ("loading", "Beta Jacket")
     assert set(started) == {item["id"]}
     assert (await guest.get(f"/w/{one['token']}")).status_code == 404
 

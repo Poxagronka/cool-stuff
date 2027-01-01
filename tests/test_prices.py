@@ -1,6 +1,7 @@
 """Reading a price off a product page. The markup is cut from real shops, 2027-01-01."""
 
 import json
+import time
 
 import pytest
 
@@ -49,6 +50,20 @@ def test_the_shop_that_names_its_price_only_in_the_body():
 def test_the_variant_in_the_address_has_its_own_price(query, said):
     offers = [offer(p, url=f"{VEGDOG}?variant={n}") for n, p in ((1, 30.99), (2, 11.49), (3, 66.99))]
     assert prices.pick(page(product(offers, url=VEGDOG)), VEGDOG + query) == said
+    # the redirect of a shop can lose the variant that was asked for
+    assert prices.pick(page(product(offers, url=VEGDOG)), VEGDOG, VEGDOG + query) == said
+
+
+@pytest.mark.parametrize("offers", [
+    {"@type": "AggregateOffer", "lowPrice": 11.49, "highPrice": 128.99, "priceCurrency": "EUR"},
+    [offer(11.49, url=VEGDOG + "?variant=1")],
+    [offer(11.49, url=VEGDOG + "?variant=1"), offer(11.49, url=VEGDOG + "?variant=2")],
+    offer(11.49),
+])
+def test_a_price_that_does_not_name_the_variant_is_not_its_price(offers):
+    micro = '<meta itemprop="price" content="11.49"><meta itemprop="priceCurrency" content="EUR">'
+    for blocks in ([product(offers)], [product(offers, url=VEGDOG)], []):
+        assert prices.pick(page(*blocks) + micro, VEGDOG + "?variant=3") == ""
 
 
 def test_a_group_of_colours_gives_the_one_on_the_page():
@@ -69,7 +84,14 @@ def test_a_group_of_colours_gives_the_one_on_the_page():
     ({**offer("130.0"), "priceSpecification": {
         "priceType": "https://schema.org/StrikethroughPrice", "price": "165.0",
         "priceCurrency": "GBP"}}, "130 EUR"),
-    ({"@type": "Offer", "price": "90"}, "90"),
+    # without a currency it is half a price
+    ({"@type": "Offer", "price": "90"}, ""), (offer(5, ["EUR"]), ""), (offer(5, "\ud800"), ""),
+    (offer(5, "A" * 300_000), ""),
+    ([{**offer(40), "priceValidUntil": "2020-01-01"}, offer(60)], "60 EUR"),
+    ([{**offer(40), "availability": "https://schema.org/Discontinued"}, offer(60)], "60 EUR"),
+    ({"@type": "Offer", "priceSpecification": [
+        {"@type": "DeliveryChargeSpecification", "price": "4.99", "priceCurrency": "EUR"},
+        {"@type": "UnitPriceSpecification", "price": "60", "priceCurrency": "EUR"}]}, "60 EUR"),
     # one offer for each market, and no word about which one is ours
     ([offer(10, "USD"), offer(9, "EUR")], ""),
     (offer("0.00"), ""), (offer("1.299"), ""), (offer("from 5"), ""), (offer(None), ""),
@@ -86,6 +108,10 @@ def test_a_neighbour_on_the_page_never_lends_its_price():
     assert prices.pick(page(other, product(offer(65.95))), HERETIC) == "65.95 EUR"
     assert prices.pick(page({**product(offer(1)), "name": "A"}, {**product(offer(2)), "name": "B"}),
                        HERETIC) == ""
+    unnamed = [{"@type": "Product", "offers": offer(p)} for p in (99, 5)]
+    assert prices.pick(page(*unnamed), HERETIC) == ""
+    micro = '<span itemprop="price">12</span><meta itemprop="priceCurrency" content="EUR">'
+    assert prices.pick(page(other) + micro, HERETIC) == ""
     related = {"@type": "Product", "name": "Lamp", "isRelatedTo": [product(offer(5))]}
     assert prices.pick(page(related), HERETIC) == ""
     # the shop took the product down and sent us to its front page
@@ -100,7 +126,22 @@ def test_microdata_counts_when_it_names_one_price():
     assert prices.pick(one.format("33,99") + one.format("48,77"), HERETIC) == ""
 
 
-@pytest.mark.parametrize("block", ["{broken", "[" * 100_000, "null", '{"@type": ["Product"], "url": 5}'])
+@pytest.mark.parametrize("html", [
+    '<span itemprop="price">1' * 20_000,
+    page(product([offer(n + 1, url=f"{HERETIC}?variant={n}") for n in range(60_000)])),
+    page([product(offer(5), url=f"/products/p{n}") for n in range(50_000)]),
+])
+def test_a_huge_page_does_not_hold_the_server(html):
+    start = time.perf_counter()
+    assert prices.pick(html, HERETIC) == ""
+    assert time.perf_counter() - start < 1   # about 0.2 s here, it was up to 20 s
+
+
+@pytest.mark.parametrize("block", [
+    "{broken", "[" * 100_000, "null", '{"@type": ["Product"], "url": 5}',
+    '{"@type": "Product", "offers": ' + '{"offers": ' * 900 + "1" + "}" * 901,
+    '{"@type": "Product", "offers": ' + "[" * 900 + "]" * 900 + "}",
+])
 def test_broken_markup_is_no_price(block):
     assert prices.pick(page(block), HERETIC) == ""
     assert prices.pick(page(block, product(offer(5))), HERETIC) == "5 EUR"

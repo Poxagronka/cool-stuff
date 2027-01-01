@@ -209,9 +209,11 @@ the `</head>` where the ladder stops. 13 of 19 product pages, picked mostly amon
 without a price, had none in a meta tag, and 11 of these had it there (2027-01-01). So a gift without a price reads the whole page (`prices.pick`),
 and a chat link does not, because only a wishlist shows the price. The price in the
 head of a Shopify page is the one of the cheapest variant: for a link with
-`?variant=` it was 11.49 where the page said 128.99. There only the offer with the same address
-counts, and no price is better than another variant's. Traps in real markup: the
+`?variant=` it was 11.49 where the page said 128.99. There only an offer that names
+the variant counts, in the link that was posted or where it ended, and no price is
+better than another variant's. Traps in real markup: the
 struck-through price in `priceSpecification`, in the currency of another market;
 colours of one `ProductGroup` at different prices; a dead product that redirects to a
-front page full of other prices. Two products without an address, two currencies or
-`1.299` give nothing. No case needed `/products/<handle>.js`: it names no currency.
+front page full of other prices. Two products without an address, two currencies, none at
+all or `1.299` give nothing. The markup is a stranger's: `pick` caps what it walks, because
+the text of nested nodes held the server for 20 seconds. No case needed `/products/<handle>.js`: it names no currency.

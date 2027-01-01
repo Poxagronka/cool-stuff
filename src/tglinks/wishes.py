@@ -363,8 +363,9 @@ def add(conn: sqlite3.Connection, owner: int, list_id: int, url: str,
         known: dict | None = None) -> sqlite3.Row | str:
     """The new wish, or a sentence saying why there is none.
 
-    With `known` the wish is complete at once, and only a missing price is looked
-    up behind it. Without it the page is still to be read. The url has been through `web_url` already.
+    With `known` the wish is complete at once, without it the page is still to be
+    read. A card without a price is there at once and `loading`, and its `retry_at`
+    is the mark that the price is all it still needs. The url has been through `web_url` already.
     """
     row = list_by_id(conn, list_id)
     if row is None or row["owner"] != owner:
@@ -378,8 +379,8 @@ def add(conn: sqlite3.Connection, owner: int, list_id: int, url: str,
     values = {
         "list_id": list_id, "url": url, "added_at": _now(),
         "domain": (urlsplit(url).hostname or "").removeprefix("www."),
-        "status": "loading" if known is None else "ready",
-        "retry_at": _now() if known and not known.get("price") else "",
+        "status": "ready" if known and known.get("price") else "loading",
+        "retry_at": "" if known is None or known.get("price") else _now(),
         "kept_out": int(known is None and too_private(url)), **cleaned(known or {}),
     }
     cur = conn.execute(
