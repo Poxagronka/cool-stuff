@@ -217,3 +217,18 @@ the hand took 2.0 to 3.4 ms, all passes of the solver 0.2 to 1 ms. Fewer steps s
 lines in the fog, so save on what one step reads, and only what the eye cannot miss.
 Compare two builds in one run, frame by turns: between runs the numbers drift by more
 than most changes give.
+
+**R23.** The direction of the light has one home, the disc as the page shows it
+(2027-01-01). `sky()` of a coast places the disc, `lane()` finds the water under it, and
+`aim()` in `scene-day.js` turns that into the key: from the middle of the land to the range
+under the disc. The disc is a lamp over a diorama. The ray from the eye to the disc is no
+direction of light, because the camera of the cove looks down and that ray points under the
+horizon. Only the height is a curve of the hour, and it has the shape of the arc of the disc.
+Move a disc in `sky()`, and the shadows, the lit edge of the clouds and the beams follow. Do not
+give any of them an angle of its own: the first version had one, and it stood up to 98 degrees
+to the left while the disc hung near the middle. Starlight has no disc and keeps a fixed
+direction. How hard the shadows are is `hardness()` in `scene-moods.js`, also in one place.
+The march of a shadow steps over what is low and narrow: it starts 0.026 above the ground and its
+first steps are 0.06 to 0.12 long at full quality. So `bakeLight()` gives every loose stone a skirt in the green channel,
+where the firs are. Do not darken the sand beside a stone in the land, that shadow never turns.
+The way of the beams is the `FAN` of a coast: the place they fall to and the angle between them.

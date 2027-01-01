@@ -1,7 +1,7 @@
 // the diorama behind a wishlist: a stormy coast under a high range, made of
 // points. a reservation is answered by the weather.
-import { Camera, CELL, heroHeight, MOVE, rngOf, sky } from "./scene-coast.js";
-import { lane } from "./scene-day.js";
+import { BOX, Camera, CELL, heroHeight, MOVE, RIDGE, rngOf, sky } from "./scene-coast.js";
+import { aim, lane } from "./scene-day.js";
 import { Moods } from "./scene-moods.js";
 import { stepWeather } from "./scene-weather.js";
 import { Motes } from "./scene-motes.js";
@@ -12,6 +12,8 @@ import { Gather, raise, release, STRIKE } from "./scene-gather.js";
 import { hire } from "./scene-hire.js";
 
 const PIXELS = 1440 * 900 * 4; // a big screen is drawn softer than a small one
+// all that the sky asks of the land. the eddy turns in this light before the land is there
+const DRAFT = { shore: { arch: { x: -0.09, z: 0.2, crown: 0.22 } } };
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
 const smooth = (a, b, x) => {
@@ -220,6 +222,9 @@ class Scene {
     this.time += dt;
     this.blow(dt);
     this.cam.update(this.vw, this.vh, scroll, this.time);
+    const { value } = this.moods.light, place = this.sky = sky(this.cam, this.land ?? DRAFT, value);
+    place.uLane = lane(this.cam.vp, value.moon ? place.uMoon : place.uBody);
+    this.key = aim(value, place.uLane, BOX, RIDGE.plane);
     this.push = this.stir.step(dt, this.cam);
     if (this.gather?.flight < 0) return this.pace.probe(real);
     if (!this.reduced && !this.gather) {
@@ -229,7 +234,7 @@ class Scene {
     this.squall += dt;
     this.clear += dt;
     this.trees = Math.floor(this.mesh.trees.count * this.pace.look.extra);
-    this.mood = this.moods.frame(scroll, this.vw);
+    this.mood = this.moods.frame(scroll, this.vw, this.key);
     const { weather } = this.moods;
     this.storm.request(!!weather.to.storm, weather.remaining);
     // the opening gives the first lightning its cue. until then none may strike
@@ -270,15 +275,14 @@ class Scene {
   }
 
   render(scroll, near, dt) {
-    const { cam, vw, vh, dpr } = this, t = this.squall, c = this.clear, { value } = this.moods.light, place = sky(cam, this.land, value);
-    place.uLane = lane(cam.vp, value.moon ? place.uMoon : place.uBody);
+    const { cam, vw, vh, dpr } = this, t = this.squall, c = this.clear;
     this.paint.draw({
       cam, vw, vh, dpr, scroll, near, dt,
       // without strength a push lifts nothing, and the fog still knows where the hand is
       push: this.push && this.hand === "fog" ? { ...this.push, strength: 0 } : this.push,
       trees: this.trees, storm: this.storm, ...this.pace.look,
       time: this.time, whole: this.reduced, air: this.wind, mouse: this.mouse, motes: this.specks,
-      mood: this.mood, gather: this.gather?.frame(this, scroll, this.mood), sky: place,
+      mood: this.mood, gather: this.gather?.frame(this, scroll, this.mood), sky: this.sky,
       squall: [
         smooth(0, 0.7, t) * (1 - smooth(2.1, 3.6, t)), t < 30 ? t : -1, // the sand dries that long
         smooth(0.1, 0.9, c) * (1 - smooth(1.7, 3.3, c)),

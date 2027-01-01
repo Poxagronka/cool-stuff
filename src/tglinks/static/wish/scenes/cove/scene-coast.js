@@ -27,7 +27,7 @@
 // p is xyz, omitted on moving firs. origin(kind,hit,rnd) and retry(source,
 // hit,attempt,rnd) return xyz above the site. sea?.height(x,z,time) is in world units.
 // glsl exports are COAST (land, fade, acrossArch, moonLane), SHORE (sandy,
-// beach, reef, shoreDistance, beat, wash), SKY (stage, disc, skyMask, skyWindow, ceiling)
+// beach, reef, shoreDistance, beat, wash), SKY (stage, FAN, disc, skyMask, skyWindow, ceiling)
 // and FLOOR (LO, HI, BOX_MIN, BOX_MAX, BASIN_LIP, spillEntry, outsideBasin, inlet, poolLimit, floorAt, bankRadius).
 // weather uses rngOf(seed) and sampler(land)(x,z,channel).
 // TITLE bounds the dark under the title. a bridge with relief normals has the w tag -2.25.
@@ -203,6 +203,8 @@ uniform vec3 uBody, uMoon, uStage;
 uniform vec2 uGlow;
 uniform float uAspect;
 in vec2 vUv;
+// where the middle beam goes on the stage, the land, and the angle to the next one
+const vec3 FAN = vec3(0.0, 0.0, 0.42);
 vec2 stage(vec2 uv) { return (uv - uStage.xy) * vec2(uAspect, 1.0) / uStage.z; }
 vec2 disc(vec2 uv) {
   vec3 body = uSky.w > 0.0 ? uMoon : uBody;

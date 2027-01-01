@@ -45,6 +45,11 @@ export const PLACE = `${AIR}${SKYLIGHT}`;
 
 export const STONE = `${PLACE}
 const vec3 ORIGINAL = vec3(${RELIEF.join(", ")});
+// a closed sky lights the rock from round the edge too, or its face is flat under a light behind it
+float facingKey(vec3 n) {
+  float soft = 0.5 * uCloud.x * (1.0 - hardness());
+  return max(0.0, dot(n, uKey.xyz) + soft * length(uKey.xyz)) / (1.0 + soft);
+}
 // preserve the seeded ridge highlights when the key moves
 float relight(float tone, vec3 n, float facing) {
   float old = max(0.0, dot(n, ORIGINAL));
@@ -139,7 +144,7 @@ void main() {
   }
   vec3 ray = incoming();
   float steep = 1.0 - abs(n.y), light = shade(vPos) * ray.r;
-  float facing = max(0.0, dot(n, uKey.xyz));
+  float facing = facingKey(n);
   if (vHem < -1.5) {
     float wet = 1.0 - smoothstep(0.014, 0.048, vPos.y - m.r);
     float grit = grain(floor((vPos.xz + vPos.y * vec2(0.27, 0.84)) * 840.0));
@@ -207,7 +212,7 @@ void drawRock() {
   // the solid is a little coarser than the points, so they stand off it
   gl_Position.z -= 0.0027 * gl_Position.w;
   vec3 n = 2.0 * aNormal - 1.0;
-  float lit = max(0.0, dot(n, uKey.xyz)), tone = relight(aMeta.x, n, lit);
+  float lit = facingKey(n), tone = relight(aMeta.x, n, lit);
   vec3 ray = pointLight(gl_Position);
   float light = shade(p) * mix(0.36, 1.0, ray.r);
   float a = tone * mix(light, uKey.w, step(0.001, hang)) * 1.42;

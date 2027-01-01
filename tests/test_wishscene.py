@@ -21,7 +21,7 @@ def scene(request, tmp_path_factory):
     folder = tmp_path_factory.mktemp("scene")
     shutil.copytree(SCENES / "engine", folder, dirs_exist_ok=True)
     shutil.copytree(request.param, folder, dirs_exist_ok=True)
-    for script in ("scene_opening.mjs", "scene_impact.mjs"):
+    for script in ("scene_opening.mjs", "scene_impact.mjs", "scene_light.mjs", "scene_stones.mjs"):
         shutil.copy(Path(__file__).parent / "fixtures" / script, folder)
     (folder / "package.json").write_text('{"type": "module"}')
     return folder
@@ -36,6 +36,47 @@ def opening(scene):
 
 def test_strikes_overlap_and_fade_on_their_own_clocks(scene):
     subprocess.run(["node", "scene_impact.mjs"], cwd=scene, check=True, timeout=30)
+
+
+@pytest.fixture(scope="module")
+def light(scene):
+    done = subprocess.run(["node", "scene_light.mjs"], cwd=scene, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def test_a_loose_stone_casts_a_shadow_and_changes_nothing_else(scene):
+    done = subprocess.run(["node", "scene_stones.mjs"], cwd=scene, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    for mesh in json.loads(done.stdout):
+        assert mesh["stones"] > 20 and mesh["cells"] > 100
+        assert mesh["low"] == mesh["far"] == mesh["other"] == 0, mesh
+
+
+def test_the_light_comes_from_the_disc_on_the_page(light):
+    # the stars have no disc. a phone keeps the disc on the page, and the light comes from there
+    assert {step["page"] for step in light} == {"1440+0", "1440+200", "390+0", "390+200"}
+    assert max(step["off"] for step in light if step["source"] != "stars") < 0.5
+
+
+def test_the_light_does_not_turn_at_once(light):
+    # a whole round has 1440 steps, and one source gives way to the next when both are out
+    assert max(step["turn"] for step in light) < 1
+    assert max(abs(step["strength"] - step["due"]) for step in light) < 1e-9
+
+
+@pytest.mark.parametrize("source", ["sun", "moon"])
+def test_the_light_climbs_and_falls_with_its_disc(light, source):
+    for page in ("1440+0", "390+0"):
+        arc = [step for step in light if step["source"] == source and step["page"] == page]
+        # the circle starts after the sunrise, so the arc is put in order first
+        arc.sort(key=lambda step: step["hour"])
+        top = max(range(len(arc)), key=lambda i: arc[i]["up"])
+        assert abs(arc[top]["hour"]) < 0.15 and arc[top]["high"] > max(step["high"] for step in arc) - 12
+        rising, falling = arc[:top + 1], arc[top:][::-1]
+        for way in (rising, falling):
+            assert all(a["up"] <= b["up"] for a, b in zip(way, way[1:]))
+            assert way[0]["high"] < way[-1]["high"] - 50
 
 
 def test_no_pipeline_is_built_after_the_whirl(opening):

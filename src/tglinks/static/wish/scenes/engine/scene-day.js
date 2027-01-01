@@ -45,13 +45,6 @@ function curve(v) {
 }
 const CURVES = Object.entries(LIGHT).map(([key, v]) => [key, curve(v)]);
 
-// a direction out of degrees: to the left of straight ahead, and above the horizon.
-// a source on the horizon still shines a little downwards
-function towards(left, up) {
-  const a = left * Math.PI / 180, b = up * Math.PI / 180, y = (Math.sin(b) + Math.hypot(Math.sin(b), 0.12)) / 2;
-  const flat = Math.sqrt(1 - y * y);
-  return [-Math.sin(a) * flat, y, -Math.cos(a) * flat];
-}
 const STARLIGHT = [-0.48, 0.40, -0.78].map((v, _, all) => v / Math.hypot(...all));
 
 /** all of the light at a place of the circle */
@@ -67,10 +60,9 @@ export function lightAt(place) {
   l.shine = ramp(2.5 * l.sun);
   l.full = ramp(2.5 * l.moon);
   l.starlight = ramp((p - STARS[0]) / 0.036) * ramp((STARS[1] - p) / 0.05);
-  // under the lid of the overcast hour no disc shows, and a light low from the side draws the rock
-  const h = l.hour, u = l.lunar, lid = Math.max(0, 1 - (1.5 * h - 0.5) ** 2) ** 2;
-  l.key = l.sun ? towards(21 + 19 * h + 41 * (1 - h * h) + 34 * lid, 70.8 + 8.8 * h - 53 * h * h + 26 * (h ** 3 - h) - 22 * lid)
-    : l.moon ? towards(32 + 25 * u, 50 - 38 * u * u) : STARLIGHT;
+  // degrees above the horizon. the side it comes from is that of its disc, see `aim`
+  const h = l.hour;
+  l.up = l.moon ? 50 - 38 * l.lunar ** 2 : 70.8 + 8.8 * h - 53 * h * h;
   l.strength = l.sun + l.moon + l.starlight;
   return l;
 }
@@ -79,6 +71,18 @@ export function lightAt(place) {
 export function lane(vp, [x]) {
   const n = 2 * x - 1, [a, b, c] = [0, 8, 12].map((i) => vp[i] - n * vp[i + 3]);
   return [-c / a, -b / a];
+}
+
+/**
+ * the way to the light, as long as it is strong: no light turns when its source does. the disc is a
+ * lamp over the range, `lane` is the water under it, so a shadow runs away from the disc on the page
+ */
+export function aim({ starlight, strength, up }, [a, b], { x0, z0, w, d }, range) {
+  if (starlight) return STARLIGHT.map((v) => v * strength);
+  // a source on the horizon still shines a little downwards
+  const s = Math.sin(up * Math.PI / 180), y = (s + Math.hypot(s, 0.12)) / 2;
+  const x = a + b * range - x0 - w / 2, z = range - z0 - d / 2, flat = strength * Math.sqrt(1 - y * y) / Math.hypot(x, z);
+  return [x * flat, y * strength, z * flat];
 }
 
 /** a name or a place on the circle, and the clock that carries it on */

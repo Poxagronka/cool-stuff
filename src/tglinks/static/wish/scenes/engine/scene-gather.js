@@ -75,13 +75,13 @@ export class Gather extends Opening {
     this.leads = [Math.min(rock.count, this.count - n), n];
   }
 
-  uniforms({ vw, vh, cam, dpr, mouse, wind, moods, stir, push }, scroll) {
+  uniforms({ vw, vh, cam, dpr, mouse, wind, moods, stir, push, key }, scroll) {
     const l = moods.light.value, w = moods.air, wide = vw >= 760, unit = cam.scale ?? cam.unit;
     const at = stir.inside ? stir : mouse;
     const left = wide ? 0.41 : -0.15, base = heroHeight(vh) * (wide ? 1.27 : 0.78);
     return {
       uFlow: [this.spin, Math.max(0, this.flight), this.salt, w.wind],
-      uLens: [unit * dpr, l.power * w.dim, l.key[0] * l.strength, l.key[1] * l.strength],
+      uLens: [unit * dpr, l.power * w.dim, key[0], key[1]],
       uHand: [2 * at.x / vw - 1, 1 - 2 * at.y / vh, push?.radius ?? 0.25, Math.max(wind.force, push?.strength || 0)],
       uFrame: [vw / (2 * unit), vh / (2 * unit), 2 * left - 1, 1 - 2 * (base - scroll) / vh],
       uLeads: this.leads,
