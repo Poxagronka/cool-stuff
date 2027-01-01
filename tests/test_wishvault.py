@@ -493,6 +493,46 @@ def test_a_card_gives_its_price_and_a_whole_picture(site):
     assert (got["price"], got["image"]) == ("90 EUR", "https://shop.example/a.jpg")
 
 
+LAMP = ('<script type="application/ld+json">{"@type": "Product", "offers":'
+        ' {"price": 65.95, "priceCurrency": "EUR"}}</script>')
+
+
+@pytest.mark.parametrize("url, head, said", [
+    (URL, "", "65.95 EUR"), (URL, "90 EUR", "90 EUR"),
+    # the head of a shop names the cheapest variant, whichever one the link is about
+    (URL + "?variant=3", "11,49 EUR", "65.95 EUR"),
+])
+@pytest.mark.parametrize("first", ["gift", "private gift", "chat"])
+def test_a_price_the_head_does_not_know_is_read_from_the_page(site, monkeypatch, url, head, said, first):
+    bodies = []
+
+    async def enriched(url, preview=None):
+        return enrich.Meta(url=url, title="Shoes", description="Red. " * 20, price=head,
+                           image="/a.jpg", http_status=200)
+
+    async def body(url):
+        bodies.append(url)
+        return LAMP
+
+    monkeypatch.setattr(enrich, "enrich", enriched)
+    monkeypatch.setattr(enrich, "full_page", body)
+
+    async def go():
+        if first == "chat":
+            await posted(site, url=url)
+            site.index.load()
+            # a link from the chat shows no price, so nobody pays for a second fetch
+            assert bodies == []
+        elif first == "private gift":
+            monkeypatch.setattr(wishes, "too_private", lambda url: True)
+        return await give(site, url)
+
+    wish = asyncio.run(go())
+    assert answer(site, wish)["price"] == said
+    assert len(bodies) == (said != head)
+    assert not wishfetch.due(wishes.wish_by_id(site.conn, wish["id"]))
+
+
 @pytest.mark.parametrize("url", [URL, "https://paypal.com/x"])
 @pytest.mark.parametrize("answered", [
     {"http_status": 429},

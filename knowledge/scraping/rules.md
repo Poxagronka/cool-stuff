@@ -203,3 +203,15 @@ read has one too, from the model or from the domain. A chat link with nothing ye
 `key` and `domain` answer with an empty string and `canon.absolute` does the same for
 what a page names in its markup, so no caller needs a guard of its own. Python raises
 `ValueError` for these, and one such link stopped the saved pull for good.
+
+**R22.** A shop can name its price only in the JSON-LD or microdata of the page, past
+the `</head>` where the ladder stops. 13 of 19 product pages, picked mostly among cards
+without a price, had none in a meta tag, and 11 of these had it there (2027-01-01). So a gift without a price reads the whole page (`prices.pick`),
+and a chat link does not, because only a wishlist shows the price. The price in the
+head of a Shopify page is the one of the cheapest variant: for a link with
+`?variant=` it was 11.49 where the page said 128.99. There only the offer with the same address
+counts, and no price is better than another variant's. Traps in real markup: the
+struck-through price in `priceSpecification`, in the currency of another market;
+colours of one `ProductGroup` at different prices; a dead product that redirects to a
+front page full of other prices. Two products without an address, two currencies or
+`1.299` give nothing. No case needed `/products/<handle>.js`: it names no currency.

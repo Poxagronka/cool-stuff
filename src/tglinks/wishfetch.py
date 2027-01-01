@@ -17,7 +17,7 @@ import sqlite3
 from datetime import datetime, timezone
 from urllib.parse import urljoin
 
-from . import canon, categorize, enrich, gitvault, pipeline, wishes
+from . import canon, categorize, enrich, gitvault, pipeline, prices, wishes
 
 log = logging.getLogger("tglinks")
 
@@ -88,8 +88,9 @@ def from_card(state, url: str) -> dict | None:
     return {"title": card.title or card.domain, "description": card.description,
             # notes from before 2026-12-30 can name the picture relative to the page
             "image": card.image and urljoin(card.url, card.image), "tags": card.tags,
-            # the index does not carry the price
-            "price": note["price"] or "" if note else ""}
+            # the index does not carry the price, and a card from the chat has the
+            # price of the head, which is not the price of the variant
+            "price": note["price"] or "" if note and not prices.names_variant(url) else ""}
 
 
 async def _work(state, wish_id: int) -> None:
@@ -126,10 +127,14 @@ async def _fill(state, wish: sqlite3.Row) -> None:
     # another gift with the same link may have become a card in the meantime
     found = from_card(state, wish["url"]) or {}
     # out of time means out of time: a second reading would be as slow again
-    if not found and clock() < deadline:
+    if not (found and found["price"]) and clock() < deadline:
         try:
             async with asyncio.timeout_at(deadline):
-                await _read(wish["url"], found)
+                if found:
+                    at = (pipeline.note_of(state.conn, wish["url"]) or wish)["url"]
+                    found["price"] = prices.pick(await enrich.full_page(at), at)
+                else:
+                    await _read(wish["url"], found)
         except pipeline.Refused:
             log.info("wish %s: refused for now", wish["id"])
         except Exception:
@@ -235,8 +240,10 @@ async def _read(url: str, found: dict) -> None:
     if pipeline.refused(meta):
         raise pipeline.Refused(url)
     resolved = enrich.final_url(url, meta)
-    found.update(title=meta.title, description=meta.description, price=meta.price)
-    page = await pipeline.fill_gaps(meta, resolved)
+    found.update(title=meta.title, description=meta.description,
+                 price="" if prices.names_variant(url) else meta.price)
+    page = await pipeline.fill_gaps(meta, resolved, gift=True)
+    found["price"] = meta.price
     if meta.image:
         found["image"] = meta.image
     result = await categorize.classify(resolved, pipeline.facts(meta, resolved, page), [])

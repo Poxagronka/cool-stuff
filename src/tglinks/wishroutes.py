@@ -151,7 +151,7 @@ def list_json(row: sqlite3.Row, count: int, has: bool) -> dict:
 
 
 def put_wish(request: Request, row: sqlite3.Row, url: str) -> sqlite3.Row:
-    """The link on the list. A card already on the site needs no second reading."""
+    """The link on the list. A card already on the site is there at once."""
     state = request.app.state
     wish = wishes.add(state.conn, row["owner"], row["id"], url, wishfetch.from_card(state, url))
     if isinstance(wish, str):
