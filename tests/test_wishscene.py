@@ -21,7 +21,7 @@ def scene(request, tmp_path_factory):
     folder = tmp_path_factory.mktemp("scene")
     shutil.copytree(SCENES / "engine", folder, dirs_exist_ok=True)
     shutil.copytree(request.param, folder, dirs_exist_ok=True)
-    for script in ("scene_opening.mjs", "scene_impact.mjs", "scene_light.mjs"):
+    for script in ("scene_opening.mjs", "scene_impact.mjs", "scene_light.mjs", "scene_stones.mjs"):
         shutil.copy(Path(__file__).parent / "fixtures" / script, folder)
     (folder / "package.json").write_text('{"type": "module"}')
     return folder
@@ -43,6 +43,14 @@ def light(scene):
     done = subprocess.run(["node", "scene_light.mjs"], cwd=scene, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
+
+
+def test_a_loose_stone_casts_a_shadow_and_changes_nothing_else(scene):
+    done = subprocess.run(["node", "scene_stones.mjs"], cwd=scene, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    for mesh in json.loads(done.stdout):
+        assert mesh["stones"] > 20 and mesh["cells"] > 100
+        assert mesh["low"] == mesh["far"] == mesh["other"] == 0, mesh
 
 
 def test_the_light_comes_from_the_disc_on_the_page(light):

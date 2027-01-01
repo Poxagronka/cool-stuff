@@ -81,9 +81,9 @@ vec2 beams(vec2 p) {
   float broken = smoothstep(0.09, 0.40, uCloud.x) * (1.0 - smoothstep(0.70, 0.88, uCloud.x));
   float power = (0.95 * uLight.x + 1.25 * uLight.y + 0.50 * uSky.w) * broken;
   if (power <= 0.0) return vec2(0.0);
-  // the rays meet in the disc and fall from it to the land, to both sides of that way
+  // the rays meet in the disc and fall from it to the FAN of the coast, to both sides of that way
   vec3 body = uSky.w > 0.0 ? uMoon : uBody;
-  vec2 disc = stage(body.xy), d = p - disc, axis = normalize(-disc);
+  vec2 disc = stage(body.xy), d = p - disc, axis = normalize(FAN.xy - disc);
   float fall = dot(d, axis), size = body.z / uStage.z;
   if (fall <= 0.0) return vec2(0.0);
   // and leave its face alone
@@ -95,7 +95,7 @@ vec2 beams(vec2 p) {
     float life = fract(t + 0.37 * i), turn = floor(t + 0.37 * i);
     vec2 own = vec2(grain(vec2(turn, 3.0 * i)), grain(vec2(turn + 9.0, 5.0 * i)));
     float on = smoothstep(0.0, 0.36, life) * (1.0 - smoothstep(0.64, 1.0, life)) * mix(0.6, 1.0, own.x);
-    float x = lean - 0.42 * (i - 1.0) - 0.14 * (own.y - 0.5) - 0.2 * (life - 0.5);
+    float x = lean - FAN.z * (i - 1.0) - 0.14 * (own.y - 0.5) - 0.2 * (life - 0.5);
     x /= mix(0.15, 0.31, own.y) * (1.0 - 0.45 * uSky.w);
     // the edge of the bank is not level
     on *= smoothstep(0.08, 0.50, fall + 0.13 * uLight.y + 0.3 * (own.x - 0.5) + 0.2 * (dust - 0.5));

@@ -241,15 +241,5 @@ export async function buildLand(seed, cell, rest = pause) {
     }
   }
   await rest();
-  // the sand is dark round the foot of a stone. its shadow comes from the height map, with the light
-  for (const { x, z, r } of stones) {
-    const near = Math.ceil((r * 1.4) / cell), k0 = Math.round((x - BOX.x0) / cell), j0 = Math.round((z - BOX.z0) / cell);
-    for (let j = Math.max(0, j0 - near); j <= Math.min(H - 1, j0 + near); j++) {
-      for (let k = Math.max(0, k0 - near); k <= Math.min(W - 1, k0 + near); k++) {
-        const d = Math.hypot(BOX.x0 + k * cell - x, BOX.z0 + j * cell - z);
-        map[(j * W + k) * 4 + 3] *= 1 - 0.75 * (1 - smooth(r * 0.9, r * 1.4, d));
-      }
-    }
-  }
   return { seed, map, W, H, cell, weight, grit, wood, box: BOX, rnd, n, shore, stones, sun: SUN };
 }

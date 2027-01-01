@@ -2,7 +2,7 @@
 import { BOX, geography } from "./scene-coast.js";
 
 // red holds stone and terrain, green a separate canopy so that it can
-// cast partial shadows, blue open sky, alpha reflected sand light.
+// cast partial shadows (firs, and the loose stones again), blue open sky, alpha reflected sand light.
 export async function bakeLight(land, { trees, solid }, rest) {
   const { map, W, H, cell, grit } = land;
   const [base, span, top] = geography(land).uHeights;
@@ -55,6 +55,17 @@ export async function bakeLight(land, { trees, solid }, rest) {
       cache[4 * k + 1] = crown[k] * (255 / top);
       cache[4 * k + 2] = sky * (255 / 8);
       cache[4 * k + 3] = sand / steps.length;
+    }
+  }
+  // the march to the key steps over a stone on the sand, so a stone gets a skirt in the canopy.
+  // it comes after the open sky, which would be dark under it
+  const skirt = 0.025, n = Math.ceil(skirt / cell);
+  for (let i = 0; i < v.length; i += 4) {
+    const k = grid(v[i], v[i + 2]), up = v[i + 1] - map[4 * k];
+    if (v[i + 3] !== -2 || up < 0.012 || up > 0.1) continue;
+    for (let z = -n; z <= n; z++) for (let x = -n; x <= n; x++) {
+      const q = 4 * (k + x + z * W) + 1, d = Math.hypot(x, z) * cell;
+      if (d <= skirt) cache[q] = Math.max(cache[q], (v[i + 1] + 0.015 - 1.5 * d) * (255 / top));
     }
   }
   return new Uint8Array(cache.buffer);

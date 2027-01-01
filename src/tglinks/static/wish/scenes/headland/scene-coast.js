@@ -192,6 +192,8 @@ uniform vec3 uBody, uMoon, uStage;
 uniform vec2 uGlow;
 uniform float uAspect;
 in vec2 vUv;
+// where the middle beam goes on the stage, and the angle to the next one. further left the arch hides them
+const vec3 FAN = vec3(0.55, -0.1, 0.45);
 vec2 stage(vec2 uv) { return (uv - uStage.xy) * vec2(uAspect, 1.0) / uStage.z; }
 vec2 disc(vec2 uv) {
   vec3 body = uSky.w > 0.0 ? uMoon : uBody;

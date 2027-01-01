@@ -37,7 +37,8 @@ float visibility(vec3 p, vec3 delta, float softness, float steps) {
     float w = 0.006 + s * softness;
     float y = q.y + 0.011;
     float low = min(vis, smoothstep(-w, w, y - h.r));
-    low = min(low, 1.0 - 0.81 * smoothstep(0.01, 0.063, h.g) * smoothstep(-w, w, h.g - y));
+    // the ray starts above the ground, so the ground does not shade itself. a canopy counts from the ground
+    low = min(low, 1.0 - 0.81 * smoothstep(0.004, 0.02, h.g) * smoothstep(-w, w, h.g - y + 0.026));
     vis = mix(vis, low, min(1.0, part));
   }
   return vis;

@@ -228,3 +228,7 @@ Move a disc in `sky()`, and the shadows, the lit edge of the clouds and the beam
 give any of them an angle of its own: the first version had one, and it stood up to 98 degrees
 to the left while the disc hung near the middle. Starlight has no disc and keeps a fixed
 direction. How hard the shadows are is `hardness()` in `scene-moods.js`, also in one place.
+The march of a shadow steps over what is low and narrow: it starts 0.026 above the ground and its
+steps are 0.06 to 0.12 long. So `bakeLight()` gives every loose stone a skirt in the green channel,
+where the firs are. Do not darken the sand beside a stone in the land, that shadow never turns.
+The way of the beams is the `FAN` of a coast: the place they fall to and the angle between them.
