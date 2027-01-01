@@ -201,6 +201,8 @@ async def _put_in(state, wish: sqlite3.Row) -> tuple[bool | None, float]:
             # is not the gift's, so its row goes and can never take the note along
             conn.execute("DELETE FROM link WHERE chat_id = ? AND msg_id = ?",
                          (pipeline.SITE_CHAT, wish_id))
+            # now, and not in `finish`: the look for the price waits for the network
+            conn.commit()
             price = _sure_price(entry, url) or (await _look(wish, deadline, True)).get("price", "")
             wishes.finish(conn, wish_id, {**_fields(entry), "price": price})
             return True, deadline

@@ -26,6 +26,8 @@ NUMBER = re.compile(r"[0-9]{1,9}(?:\.(?:[0-9]{1,2}|[0-9]{4,9}))?")
 NOT_THE_PRICE = {"priceType", "referenceQuantity", "validForMemberTier"}
 # a page with more of them than this is not worth the time it holds the server
 MOST_OFFERS, MOST_PRODUCTS, DEEPEST = 2000, 200, 12
+# characters: one address, and all the different ones together
+LONGEST, MOST_TEXT = 2000, 300_000
 
 
 def names_variant(*urls: str) -> bool:
@@ -56,11 +58,12 @@ def _offers(node: object, base: str, at: str = "", depth: int = 0) -> Iterator[t
         return
     if isinstance(node.get("url"), str):
         at = canon.absolute(node["url"], base) or at
-    inner = False
-    for inner in _offers([node.get("offers"), node.get("hasVariant")], base, at, depth + 1):
-        yield inner
-    until = str(node.get("priceValidUntil") or "9")[:10]
-    if inner or until < date.today().isoformat() or "Discontinued" in str(node.get("availability")):
+    if inner := [node[key] for key in ("offers", "hasVariant") if node.get(key)]:
+        # the price around them can be the one of an offer that is over
+        yield from _offers(inner, base, at, depth + 1)
+        return
+    until = re.match(r"\d{4}-\d\d-\d\d", str(node.get("priceValidUntil")))
+    if until and until[0] < date.today().isoformat() or "Discontinued" in str(node.get("availability")):
         return
     specs = node.get("priceSpecification")
     for said in (node, *(specs if isinstance(specs, list) else [specs])):
@@ -91,6 +94,7 @@ def _products(tree: HTMLParser) -> Iterator[dict]:
 
 def _money(amounts: set[str], currencies: set[str]) -> str:
     """The lowest amount, when everybody names the same currency."""
+    currencies = {one.strip().upper() for one in currencies}
     if len(currencies) != 1 or not re.fullmatch("[A-Z]{3}", currency := currencies.pop()):
         return ""
     return f"{min(amounts, key=float)} {currency}"
@@ -101,7 +105,7 @@ def _from_jsonld(tree: HTMLParser, base: str, asked: dict[str, str]) -> str | No
     def same(url: str) -> bool:
         return not canon.is_bare_root(url) and canon.same_page(url, base)
 
-    ours, unsigned, seen = [], {}, 0
+    ours, unsigned, seen, text = [], {}, 0, 0
     for count, product in enumerate(_products(tree)):
         offers = list(islice(_offers(product, base), MOST_OFFERS + 1))
         seen += len(offers)
@@ -109,6 +113,9 @@ def _from_jsonld(tree: HTMLParser, base: str, asked: dict[str, str]) -> str | No
             return ""
         own, name = product.get("url"), product.get("name")
         urls = {at for at, _, _ in offers} | {canon.absolute(own, base) if isinstance(own, str) else ""}
+        text += sum(map(len, urls))
+        if text > MOST_TEXT or max(map(len, urls)) > LONGEST:
+            return ""
         if any(map(same, urls - {""})):
             ours += offers
         elif urls == {""} and offers:
@@ -124,17 +131,20 @@ def _from_jsonld(tree: HTMLParser, base: str, asked: dict[str, str]) -> str | No
         query = dict(parse_qsl(urlsplit(url).query))
         return len(query) if url and same(url) and query.items() <= asked.items() else -1
 
+    # once for each address: thousands of offers can share a long one
+    fits = {at: fit(at) for at in {one[0] for one in ours}}
     if "variant" in asked:
-        ours = [one for one in ours if names_variant(one[0]) and fit(one[0]) > 0]
-    fits = [fit(at) for at, _, _ in ours]
-    ours = [one for one, its in zip(ours, fits) if its == max(fits)]
+        fits = {at: its for at, its in fits.items() if its > 0 and names_variant(at)}
+    best = max(fits.values(), default=0)
+    ours = [one for one in ours if fits.get(one[0]) == best]
     return _money({one[1] for one in ours}, {one[2] for one in ours})
 
 
 def _from_microdata(tree: HTMLParser) -> str:
-    # its own text only: with the text of everything inside, nested nodes take seconds
+    # a price in pieces is not put together: 129<sup>99</sup> is not 12999
     amounts, currencies = (
-        {(node.attributes.get("content") or node.text(deep=False, strip=True))[:40]
+        {node.attributes.get("content") or ("" if any(one.tag != "_comment" for one in node.iter())
+                                             else node.text(strip=True))
          for node in tree.css(f'[itemprop="{name}"]')} for name in ("price", "priceCurrency"))
     if len(amounts) != 1 or not (amount := _amount(amounts.pop())):
         return ""

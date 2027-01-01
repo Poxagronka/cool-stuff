@@ -77,6 +77,8 @@ def test_a_group_of_colours_gives_the_one_on_the_page():
     # mammut, and what woocommerce prints for a product with several sizes
     ({"@type": "AggregateOffer", "lowPrice": 29, "highPrice": 31, "priceCurrency": "EUR"}, "29 EUR"),
     ({"@type": "AggregateOffer", "lowPrice": 9, "offers": [offer("10.5")]}, "10.50 EUR"),
+    ({"@type": "AggregateOffer", "lowPrice": 9, "priceCurrency": "EUR",
+      "offers": [{**offer(9), "availability": "https://schema.org/Discontinued"}]}, ""),
     ({"@type": "Offer", "priceSpecification": [
         {"price": "70", "priceCurrency": "EUR", "priceType": "https://schema.org/ListPrice"},
         {"price": "60.00", "priceCurrency": "EUR"}]}, "60 EUR"),
@@ -88,6 +90,11 @@ def test_a_group_of_colours_gives_the_one_on_the_page():
     ({"@type": "Offer", "price": "90"}, ""), (offer(5, ["EUR"]), ""), (offer(5, "\ud800"), ""),
     (offer(5, "A" * 300_000), ""),
     ([{**offer(40), "priceValidUntil": "2020-01-01"}, offer(60)], "60 EUR"),
+    ({**offer(40), "priceValidUntil": "2020-01-01T00:00:00Z"}, ""),
+    # a date in another spelling says nothing we can trust
+    ({**offer(40), "priceValidUntil": "01/31/2028"}, "40 EUR"),
+    ({**offer(40), "priceValidUntil": 1830000000}, "40 EUR"),
+    ([offer(5, "eur "), offer(6)], "5 EUR"),
     ([{**offer(40), "availability": "https://schema.org/Discontinued"}, offer(60)], "60 EUR"),
     ({"@type": "Offer", "priceSpecification": [
         {"@type": "DeliveryChargeSpecification", "price": "4.99", "priceCurrency": "EUR"},
@@ -126,15 +133,31 @@ def test_microdata_counts_when_it_names_one_price():
     assert prices.pick(one.format("33,99") + one.format("48,77"), HERETIC) == ""
 
 
+@pytest.mark.parametrize("text, said", [
+    ("299<!-- -->.90", "299.90 PLN"),
+    # with its own text only these were 1 and 129, with all of it the last one was 12999
+    ("1<span> 299</span>", ""), ("1 <b>299,00</b>", ""), ("129<sup>99</sup>", ""),
+    ("129" + " " * 50 + "99", ""),
+])
+def test_a_price_in_pieces_is_not_put_together(text, said):
+    assert prices.pick(f'<span itemprop="price">{text}</span>'
+                       '<meta itemprop="priceCurrency" content="PLN">', HERETIC) == said
+
+
+LONG = "/products/werwulf-discovery-set?" + "a=1&" * 490
+
+
 @pytest.mark.parametrize("html", [
     '<span itemprop="price">1' * 20_000,
+    page(product([offer(5)] * 2000, url=LONG * 20)),
+    page(product([offer(5, url=f"{LONG}n={n}") for n in range(2000)])),
     page(product([offer(n + 1, url=f"{HERETIC}?variant={n}") for n in range(60_000)])),
     page([product(offer(5), url=f"/products/p{n}") for n in range(50_000)]),
 ])
 def test_a_huge_page_does_not_hold_the_server(html):
     start = time.perf_counter()
     assert prices.pick(html, HERETIC) == ""
-    assert time.perf_counter() - start < 1   # about 0.2 s here, it was up to 20 s
+    assert time.perf_counter() - start < 1   # below 0.3 s here, it was up to 69 s
 
 
 @pytest.mark.parametrize("block", [

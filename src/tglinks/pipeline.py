@@ -1,5 +1,6 @@
 """Ties the stages together: dedup, enrich, categorise, write a note."""
 
+import asyncio
 import json
 import logging
 import os
@@ -32,6 +33,10 @@ TRIAGE_CHAIN = os.getenv(
 # gift of the site took over the first list that scripts/unpack.py had filed
 BY_HAND = 0
 SITE_CHAT = 1 << 62
+
+
+# seconds. a shop that answers at all takes one or two
+PRICE_PATIENCE = 10
 
 
 class Refused(Exception):
@@ -457,7 +462,12 @@ async def fill_gaps(meta: enrich.Meta, resolved: str, gift: bool = False) -> str
     want_price = gift and meta.tier not in ("site", "oembed") and (
         not meta.price or prices.names_variant(meta.url, base))
     if not dead and (want_text or want_image or want_price):
-        raw = await enrich.full_page(resolved)
+        try:
+            # alone the price must not use up the time of the gift
+            async with asyncio.timeout(None if want_text or want_image else PRICE_PATIENCE):
+                raw = await enrich.full_page(resolved)
+        except TimeoutError:
+            raw = ""
         if raw and want_text:
             page = pagetext.extract(raw)
         if raw and want_image:

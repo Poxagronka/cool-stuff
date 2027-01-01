@@ -215,5 +215,5 @@ better than another variant's. Traps in real markup: the
 struck-through price in `priceSpecification`, in the currency of another market;
 colours of one `ProductGroup` at different prices; a dead product that redirects to a
 front page full of other prices. Two products without an address, two currencies, none at
-all or `1.299` give nothing. The markup is a stranger's: `pick` caps what it walks, because
-the text of nested nodes held the server for 20 seconds. No case needed `/products/<handle>.js`: it names no currency.
+all or `1.299` give nothing. The markup is a stranger's: `pick` caps what it walks, also the
+length of the addresses, because one page held the server for 20 seconds and another for 69. No case needed `/products/<handle>.js`: it names no currency.

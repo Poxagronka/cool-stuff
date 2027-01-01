@@ -585,6 +585,41 @@ def test_a_short_link_to_a_card_gets_the_price_of_the_page(site, monkeypatch, qu
     assert len(notes(site)) == 1
 
 
+def test_nothing_is_left_open_while_the_page_is_read(site, monkeypatch):
+    shop(monkeypatch, landed=URL)
+    seen = []
+
+    async def body(url):
+        seen.append(site.conn.in_transaction)
+        # the owner takes the gift off the list during the wait
+        wishes.remove(site.conn, 1, site.mine["id"], 1)
+        return LAMP
+
+    async def go():
+        await posted(site)
+        site.index.load()
+        monkeypatch.setattr(enrich, "full_page", body)
+        await give(site, "https://sho.rt/abc")
+
+    asyncio.run(go())
+    assert seen == [False] and not site.conn.in_transaction
+    assert site.conn.execute("SELECT COUNT(*) FROM link").fetchone()[0] == 1
+
+
+def test_a_slow_page_costs_only_the_price(site, monkeypatch):
+    shop(monkeypatch)
+    monkeypatch.setattr(pipeline, "PRICE_PATIENCE", 0.05, raising=False)
+    monkeypatch.setattr(wishfetch, "PATIENCE", 1)
+
+    async def body(url):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(enrich, "full_page", body)
+    got = answer(site, asyncio.run(give(site)))
+    assert (got["title"], got["price"], got["tags"]) == ("Red shoes", "", ["shoes"])
+    assert got["image"] and len(notes(site)) == 1
+
+
 def test_a_known_endpoint_is_not_asked_for_its_page(site, monkeypatch):
     bodies = shop(monkeypatch, tier="oembed")
 
