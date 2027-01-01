@@ -183,6 +183,6 @@ uniform vec4 uCloud;  // cover, clock, shear, ceiling drop
 uniform vec4 uSea;    // height against a storm, reach, spray, wind
 uniform vec4 uFall;   // wetness, rain, snow, thunder
 uniform vec3 uLayer;  // optical depth, flood, underbank
-// how sharply the disc draws: the sun in full, a clear moon too, and less through cloud
-float hardness() { return min(1.0, uLight.x + uLight.y + uSky.w * (1.0 - 0.4 * uCloud.x)); }
+// how sharply the disc draws: the sun in full, a clear moon too, and both less under bad weather
+float hardness() { return min(1.0, uLight.x + uLight.y + min(uSky.w, uLight.z)); }
 `;
