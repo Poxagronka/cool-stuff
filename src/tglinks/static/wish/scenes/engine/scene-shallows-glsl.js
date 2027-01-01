@@ -60,7 +60,7 @@ vec2 spill(vec3 p, vec4 m, vec2 gust, vec3 rise, float strength, float lift) {
   float crest = 1.0 - 0.91 * wet * smoothstep(0.004, 0.044, surface);
   float depth = (8.9 - 3.3 * wet + 3.1 * pier) * run * (uCold + 0.47 * uFall.w);
   float d = fill * mix(1.0, smoothstep(0.0, 0.008, top), sunk) * mix(depth, 3.9 + 3.5 * vein, flood) * front * crest * (1.0 - smoothstep(0.122, 0.174, p.y - max(lift, 0.0)));
-  float shade = 0.27 - 0.17 * min(1.0, uLight.x + uLight.y) * (1.0 - wet);
+  float shade = 0.27 - 0.17 * hardness() * (1.0 - wet);
   float lit = 0.76 + 0.17 * fold.g + 0.036 * throat;
   float lum = mix(mix(lit, shade, shadow), 0.40 + 0.18 * vein + 0.10 * (1.0 - shadow), flood) * uExposure;
   if (uSky.w > 0.0) {

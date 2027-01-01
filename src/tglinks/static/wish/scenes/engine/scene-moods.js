@@ -142,7 +142,7 @@ export class Moods {
     this.flow += dt * speed * (1 + 0.64 * storm * ((gust ?? mean) - mean));
   }
 
-  frame(scroll, width = 760) {
+  frame(scroll, width = 760, key = [0, 0, 0]) {
     const l = this.light.value, w = this.air, f = this.fog;
     // a night without a moon is paler on a coast that asks for it: under the stars, and under a lid of cloud
     // it is added and not multiplied, so from the moon to the night the light goes one way
@@ -158,8 +158,7 @@ export class Moods {
     return {
       uLift: lift,
       uExposure: power,
-      // the vector is as long as the key is strong, so that no light turns when its source does
-      uKey: [...l.key.map(v => v * l.strength), power * l.strength],
+      uKey: [...key, power * l.strength],
       uSky: [pale("sky"), pale("horizon"), l.stars, l.full],
       uLight: [l.high * direct * l.shine, l.low * direct * l.shine, path * direct, (l.rim + lift) * w.dim],
       uCloud: [cover, this.flow, w.tear, w.lowCloud],
@@ -184,4 +183,6 @@ uniform vec4 uCloud;  // cover, clock, shear, ceiling drop
 uniform vec4 uSea;    // height against a storm, reach, spray, wind
 uniform vec4 uFall;   // wetness, rain, snow, thunder
 uniform vec3 uLayer;  // optical depth, flood, underbank
+// how sharply the disc draws: the sun in full, the moon softer, and less through cloud
+float hardness() { return min(1.0, uLight.x + uLight.y + uSky.w * (0.72 - 0.4 * uCloud.x)); }
 `;

@@ -206,7 +206,7 @@ ${slope ? shallowRay(slope) : `    // centre the thin layer a little more to kee
       vec3 probe = uEye + rd * (start.x + moment / mass);
       vec2 pass = airShadow(probe);
       pass.x = max(pass.x, smoothstep(0.0, 0.5, flown(probe.xz)));
-      float hard = min(1.0, uLight.x + uLight.y);
+      float hard = hardness();
       float exposure = mix(1.0, 0.15 + 0.96 * pass.x, 0.14 + 0.86 * hard);
       radiance *= mix(exposure, 0.94, 0.64 * uLayer.y);
       if (uFlash.w > 0.0) radiance = mass * expose(radiance / mass, pass.y * 0.51 * electric(probe));

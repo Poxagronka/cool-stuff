@@ -231,7 +231,9 @@ void drawSea() {
   vec3 ray = pointLight(gl_Position);
   float light = shade(p) * mix(0.44, 1.0, ray.r);
   float slope = max(dot(n, uKey.xyz), 0.0);
-  float a = (0.04 + 0.49 * slope * slope * slope) * light * (1.0 - 0.72 * uLight.x) + white * (foamSky() + 0.41 * light);
+  // under a high sun and under a closed sky the grains must not show one by one
+  float quiet = max(uLight.x, smoothstep(0.45, 0.8, uCloud.x));
+  float a = (0.04 + 0.49 * slope * slope * slope) * light * (1.0 - 0.72 * quiet) + white * (foamSky() + 0.41 * light);
   a += (0.57 * pathLight(aPos.xz) * aMeta.y + 0.86 * ray.g) * (0.13 + slope);
   a *= (0.25 + 0.75 * smoothstep(-0.35, 0.3, y / (HIGH_SEA * (0.2 + uSea.x)))) * aMeta.x * 1.15;
   if (back < 0.28) a *= 0.33 + 0.67 * min(1.0, white);

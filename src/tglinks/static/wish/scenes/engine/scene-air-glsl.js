@@ -74,7 +74,10 @@ export const BANKS = `
   vec2 wind = nz(turned(vec3(path.x * 0.32 - t * 0.64, h * 0.54, 0.3 + t * 0.17)));
   vec3 q = turned(vec3(path.x * 0.43 - t, h * (0.90 + 0.34 * shear) + 0.11, 0.25 * h + t * 0.13));
   vec2 billow = nz(q);
-  float edge = nz(q + turned(vec3(uKey.xy * 0.062, 0.03))).r;
+  // the edge towards the disc is the lit one. starlight has no disc, and no path on the water
+  vec2 sunward = stage((uSky.w > 0.0 ? uMoon : uBody).xy) - p;
+  sunward = uLight.z > 0.0 ? length(uKey.xyz) * sunward / (0.05 + length(sunward)) : uKey.xy;
+  float edge = nz(q + turned(vec3(sunward * 0.062, 0.03))).r;
   vec2 apron = mix(p, path, 0.59);
   vec2 tuft = nz(turned(vec3(apron.x * 0.53 - 1.72 * t,
     1.91 * ceiling(apron) + 0.08, 0.31 + t * 0.24)));
@@ -154,7 +157,7 @@ vec2 spill(vec3 p, vec4 m, vec2 gust, vec2 roll, float limit, float strength, fl
   float d = density * fill * hold * mix(1.0, smoothstep(0.0, 0.012, thick), sunk) * smoothstep(0.015, 0.18 + 0.16 * flood * (roll.g - 0.5), m.a);
   d *= 1.0 - smoothstep(0.122, 0.174, p.y - max(lift, 0.0));
   // the bottom absorbs direct light on pale sand, the upper folds catch it
-  float daylight = min(1.0, uLight.x + uLight.y);
+  float daylight = hardness();
   float shade = mix(0.53 - 0.34 * daylight + 0.24 * shear, 0.33 + 0.26 * shear, wet);
   float lum = (mix(shade, 0.43, flood) + 0.13 * wisps + (0.22 + 0.16 * wet) * (1.0 - fill)) * uExposure;
   if (uSky.w > 0.0) {

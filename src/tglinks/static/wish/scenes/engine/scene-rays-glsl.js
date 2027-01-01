@@ -172,7 +172,7 @@ void drawRays() {
   float bounce = 0.5 * (readWorld(p.xz + d).a + readWorld(p.xz - d).a);
   // reserve crisp shadows for a visible sun. the same horizon still
   // occludes diffuse skylight under a closed ceiling.
-  float hard = min(1.0, uLight.x + uLight.y);
+  float hard = hardness();
   float direct = mix(1.0, key, 0.16 + 0.76 * hard) * mix(1.0, sky, 0.54);
   direct *= 1.0 + 0.038 * ambientSky();
   if (uFlash.w > 0.0) shift = pin(uPin, uImpact.xyz);
