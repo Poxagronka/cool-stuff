@@ -85,8 +85,8 @@ ${slope ? SHALLOW_SAMPLE : `  float top = m.g > 0.0 ? 0.047 + 0.027 * min(1.0, u
   }
   // a heap shades its own foot and has a light crest, or it would be grey on the grey of the sand
   float heap = smoothstep(0.01, 0.05, w.x);
-${FOG.model ? `  // on pale sand that is not enough: the side away from the light is dark
-  float face = heap > 0.0 ? clamp(0.5 + 13.0 * (mid.x - wake(p.xz + 0.04 * normalize(uKey.xz + 1e-3)).x), 0.0, 1.0) : 1.0;
+${FOG.model ? `  // on pale sand that is not enough: the side away from the light is dark, as far as there is a light
+  float face = heap > 0.0 ? clamp(0.5 + 13.0 * length(uKey.xyz) * (mid.x - wake(p.xz + 0.04 * normalize(uKey.xz + 1e-3)).x), 0.0, 1.0) : 1.0;
   v *= (1.0 + 0.44 * pool.z) * mix(1.0, mix(1.35, 0.3, smoothstep(0.0, 0.9, h / (w.x + 0.02))) * (0.6 + 0.6 * face), heap);` : `  v *= (1.0 + 0.44 * pool.z) * mix(1.0, 0.5 + 1.15 * lit, heap);`}
   v *= 1.0 - 0.44 * throat * (1.0 - gate);
   float glow = (0.6 + uExposure) * (1.0 - 0.41 * uLayer.y * uExposure);
