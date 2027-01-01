@@ -1,5 +1,6 @@
 """Ties the stages together: dedup, enrich, categorise, write a note."""
 
+import asyncio
 import json
 import logging
 import os
@@ -8,7 +9,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import canon, categorize, containers, enrich, llm, pagetext, pictures, triage, vault
+from . import canon, categorize, containers, enrich, llm, pagetext, pictures, prices, triage, vault
 
 log = logging.getLogger("tglinks")
 
@@ -32,6 +33,10 @@ TRIAGE_CHAIN = os.getenv(
 # gift of the site took over the first list that scripts/unpack.py had filed
 BY_HAND = 0
 SITE_CHAT = 1 << 62
+
+
+# seconds. a shop that answers at all takes one or two
+PRICE_PATIENCE = 10
 
 
 class Refused(Exception):
@@ -436,9 +441,9 @@ def after_refusal(entry: sqlite3.Row, meta: enrich.Meta) -> enrich.Meta:
                        http_status=meta.http_status if meta.http_status >= 400 else 403)
 
 
-async def fill_gaps(meta: enrich.Meta, resolved: str) -> str:
+async def fill_gaps(meta: enrich.Meta, resolved: str, gift: bool = False) -> str:
     """The text of the page when its head said too little, and a picture on
-    `meta` when the head named none that can be fetched."""
+    `meta` when the head named none that can be fetched. A gift gets its price too."""
     # the document is the one the redirects ended at, also inside one shop: its
     # relative addresses and its own product are told by that address
     base = meta.landed or resolved
@@ -453,12 +458,22 @@ async def fill_gaps(meta: enrich.Meta, resolved: str) -> str:
     # and a shop that forgot og:image still shows the product further down the
     # document. the head stopped short of it; the body has it
     want_image = not meta.image
-    if not dead and (want_text or want_image):
-        raw = await enrich.full_page(resolved)
+    # only a wishlist shows the price. a known endpoint has said all it knows of it
+    want_price = gift and meta.tier not in ("site", "oembed") and (
+        not meta.price or prices.names_variant(meta.url, base))
+    if not dead and (want_text or want_image or want_price):
+        try:
+            # alone the price must not use up the time of the gift
+            async with asyncio.timeout(None if want_text or want_image else PRICE_PATIENCE):
+                raw = await enrich.full_page(resolved)
+        except TimeoutError:
+            raw = ""
         if raw and want_text:
             page = pagetext.extract(raw)
         if raw and want_image:
             meta.image = pictures.pick(raw, base)
+        if want_price:
+            meta.price = prices.pick(raw, base, meta.url)
     if not meta.image and not dead:
         # a profile page gives up nothing, but the account name is the brand and
         # the brand has a site of its own that does
@@ -530,7 +545,7 @@ async def process_entry(conn: sqlite3.Connection, cluster_id: int, vault_root: P
     domain = canon.domain(resolved)
 
     # a site that has just refused is not asked for more
-    page = "" if turned_away else await fill_gaps(meta, resolved)
+    page = "" if turned_away else await fill_gaps(meta, resolved, gift)
 
     context = context_for_cluster(conn, cluster_id)
     saved = private_only(conn, cluster_id)

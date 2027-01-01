@@ -493,6 +493,165 @@ def test_a_card_gives_its_price_and_a_whole_picture(site):
     assert (got["price"], got["image"]) == ("90 EUR", "https://shop.example/a.jpg")
 
 
+LAMP = ('<script type="application/ld+json">{"@type": "Product", "offers":'
+        ' {"price": 65.95, "priceCurrency": "EUR", "url": "/red-shoes?variant=3"}}</script>')
+
+
+@pytest.mark.parametrize("url, head, said", [
+    (URL, "", "65.95 EUR"), (URL, "90 EUR", "90 EUR"),
+    # the head of a shop names the cheapest variant, whichever one the link is about
+    (URL + "?variant=3", "11,49 EUR", "65.95 EUR"),
+])
+@pytest.mark.parametrize("first", ["gift", "private gift", "chat"])
+def test_a_price_the_head_does_not_know_is_read_from_the_page(site, monkeypatch, url, head, said, first):
+    bodies = []
+
+    async def enriched(url, preview=None):
+        return enrich.Meta(url=url, title="Shoes", description="Red. " * 20, price=head,
+                           image="/a.jpg", http_status=200)
+
+    async def body(url):
+        bodies.append(url)
+        return LAMP
+
+    monkeypatch.setattr(enrich, "enrich", enriched)
+    monkeypatch.setattr(enrich, "full_page", body)
+
+    async def go():
+        if first == "chat":
+            await posted(site, url=url)
+            site.index.load()
+            # a link from the chat shows no price, so nobody pays for a second fetch
+            assert bodies == []
+        elif first == "private gift":
+            monkeypatch.setattr(wishes, "too_private", lambda url: True)
+        return await give(site, url)
+
+    wish = asyncio.run(go())
+    assert answer(site, wish)["price"] == said
+    assert len(bodies) == (said != head)
+    assert not wishfetch.due(wishes.wish_by_id(site.conn, wish["id"]))
+
+
+def shop(monkeypatch, head="", landed="", html=LAMP, tier="chrome"):
+    """A page whose head and body can disagree about the price."""
+    bodies = []
+
+    async def enriched(url, preview=None):
+        return enrich.Meta(url=url, title="Shoes", description="Red. " * 20, price=head, tier=tier,
+                           image="/a.jpg", http_status=200, landed=landed or url)
+
+    async def body(url):
+        bodies.append(url)
+        return html
+
+    monkeypatch.setattr(enrich, "enrich", enriched)
+    monkeypatch.setattr(enrich, "full_page", body)
+    return bodies
+
+
+@pytest.mark.parametrize("carded", [True, False])
+@pytest.mark.parametrize("landed, query, html, said", [
+    # the product is gone, and the price on the front page is of something else
+    ("https://shop.example/", "", LAMP.replace(', "url": "/red-shoes?variant=3"', ""), ""),
+    # the variant is lost on the way, so the head is not to be believed
+    ("https://shop.example/en/red-shoes", "?variant=3", "", ""),
+    ("https://shop.example/en/red-shoes", "?variant=3", LAMP, "65.95 EUR"),
+])
+def test_the_price_goes_by_the_link_and_by_where_it_ended(
+        site, monkeypatch, carded, landed, query, html, said):
+    shop(monkeypatch, head="11,49 EUR" if query else "", landed=landed, html=html)
+
+    async def go():
+        if carded:
+            await posted(site, url=URL + query)
+            site.index.load()
+        return await give(site, URL + query)
+
+    assert answer(site, asyncio.run(go()))["price"] == said
+
+
+@pytest.mark.parametrize("query, head", [("?variant=3", "11,49 EUR"), ("", "")])
+def test_a_short_link_to_a_card_gets_the_price_of_the_page(site, monkeypatch, query, head):
+    shop(monkeypatch, head=head, landed=URL + query)
+
+    async def go():
+        await posted(site, url=URL + query)
+        site.index.load()
+        return await give(site, "https://sho.rt/abc")
+
+    got = answer(site, asyncio.run(go()))
+    assert (got["status"], got["title"], got["price"]) == ("ready", "Red shoes", "65.95 EUR")
+    assert len(notes(site)) == 1
+
+
+def test_nothing_is_left_open_while_the_page_is_read(site, monkeypatch):
+    shop(monkeypatch, landed=URL)
+    seen = []
+
+    async def body(url):
+        seen.append(site.conn.in_transaction)
+        # the owner takes the gift off the list during the wait
+        wishes.remove(site.conn, 1, site.mine["id"], 1)
+        return LAMP
+
+    async def go():
+        await posted(site)
+        site.index.load()
+        monkeypatch.setattr(enrich, "full_page", body)
+        await give(site, "https://sho.rt/abc")
+
+    asyncio.run(go())
+    assert seen == [False] and not site.conn.in_transaction
+    assert site.conn.execute("SELECT COUNT(*) FROM link").fetchone()[0] == 1
+
+
+def test_a_slow_page_costs_only_the_price(site, monkeypatch):
+    shop(monkeypatch)
+    monkeypatch.setattr(pipeline, "PRICE_PATIENCE", 0.05, raising=False)
+    monkeypatch.setattr(wishfetch, "PATIENCE", 1)
+
+    async def body(url):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(enrich, "full_page", body)
+    got = answer(site, asyncio.run(give(site)))
+    assert (got["title"], got["price"], got["tags"]) == ("Red shoes", "", ["shoes"])
+    assert got["image"] and len(notes(site)) == 1
+
+
+def test_a_known_endpoint_is_not_asked_for_its_page(site, monkeypatch):
+    bodies = shop(monkeypatch, tier="oembed")
+
+    async def go():
+        await posted(site)
+        site.index.load()
+        return await give(site)
+
+    assert answer(site, asyncio.run(go()))["price"] == "" and bodies == []
+
+
+@pytest.mark.parametrize("typed, said", [("70 EUR", "70 EUR"), ("", "65.95 EUR")])
+def test_the_look_for_a_price_brings_nothing_else_back(site, monkeypatch, typed, said):
+    shop(monkeypatch)
+
+    async def go():
+        await posted(site)
+        site.index.load()
+        wish = wishes.add(site.conn, 1, site.mine["id"], URL, wishfetch.from_card(site, URL))
+        # the card is there at once, and `loading` is what makes the page ask again
+        now = answer(site, wish)
+        assert (now["status"], now["title"], now["tags"]) == ("loading", "Red shoes", ["shoes"])
+        wishes.edit(site.conn, 1, site.mine["id"], wish["id"], {
+            "title": "Mine", "price": typed, "description": "", "tags": [], "image": ""})
+        await settle(site, wish)
+        return wish
+
+    got = answer(site, asyncio.run(go()))
+    assert (got["status"], got["title"], got["price"]) == ("ready", "Mine", said)
+    assert (got["description"], got["tags"], got["image"]) == ("", [], "")
+
+
 @pytest.mark.parametrize("url", [URL, "https://paypal.com/x"])
 @pytest.mark.parametrize("answered", [
     {"http_status": 429},
